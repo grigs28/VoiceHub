@@ -842,6 +842,22 @@
         }
 
         .navbar-console { display: none !important; }
+
+        body.log-collapsed { --vh-log: 0px; }
+        body.log-collapsed .vh-log-rail {
+            width: 44px; height: 44px; bottom: auto; padding: 0;
+            border-radius: 12px; overflow: hidden;
+        }
+        body.log-collapsed .vh-log-rail .vh-log-title,
+        body.log-collapsed .vh-log-rail .badge,
+        body.log-collapsed .vh-log-rail select,
+        body.log-collapsed .vh-log-rail .vh-log-body,
+        body.log-collapsed .vh-log-rail .vh-log-foot,
+        body.log-collapsed .vh-log-rail .px-2 { display: none !important; }
+        body.log-collapsed .vh-log-rail .vh-log-head { padding: 6px; border: 0; }
+        body.log-collapsed .vh-log-rail .vh-log-head .ms-auto { margin: 0 !important; }
+        body.log-collapsed .vh-content { margin-right: 76px; padding-right: 16px; }
+        .vh-content, .navbar-console { transition: margin-right .2s ease; }
         .vh-inline-log-hidden { display: none !important; }
         .vh-content { margin-top: 0; padding-top: 24px; }
         .vh-log-rail { top: 16px; }
@@ -6295,12 +6311,22 @@
             try { localStorage.setItem('voicehub_theme', dark ? 'dark' : 'light'); } catch (e) {}
         }
 
+        function vhSetLogCollapsed(collapsed) {
+            const rail = document.getElementById('vh-log-rail');
+            if (!rail) return;
+            rail.classList.toggle('collapsed', collapsed);
+            document.body.classList.toggle('log-collapsed', collapsed);
+            const btn = rail.querySelector('.vh-log-head button');
+            if (btn) btn.textContent = collapsed ? '+' : '−';
+            try { localStorage.setItem('voicehub_log_collapsed', collapsed ? '1' : '0'); } catch (e) {}
+        }
+
         function vhToggleLogRail(collapse) {
             const rail = document.getElementById('vh-log-rail');
             if (!rail) return;
-            if (collapse === true) rail.classList.add('collapsed');
-            else rail.classList.toggle('collapsed');
-            if (window.innerWidth <= 1300) rail.classList.toggle('is-open');
+            const target = collapse === true ? true : !rail.classList.contains('collapsed');
+            vhSetLogCollapsed(target);
+            if (window.innerWidth <= 1300) rail.classList.toggle('is-open', !target);
         }
 
         function vhLogTaskOptions() {
@@ -6413,6 +6439,9 @@
         }
 
         async function vhInit() {
+            try {
+                if (localStorage.getItem('voicehub_log_collapsed') === '1') vhSetLogCollapsed(true);
+            } catch (e) {}
             vhHideInlineLogs();
             vhMoveTopNav();
             vhPrepareScriptSplit();
