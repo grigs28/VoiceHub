@@ -768,6 +768,8 @@
   var SKIP = {"SCRIPT": 1, "STYLE": 1, "CODE": 1, "PRE": 1, "TEXTAREA": 1};
   function translateString(s) {
     if (!s) return s;
+    var ts = s.match(/^(\s*\[\d{2}:\d{2}:\d{2}\]\s*)([\s\S]*)$/);
+    if (ts && ts[2]) return ts[1] + translateString(ts[2]);
     var m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
     if (!m || !m[2]) return s;
     var lead = m[1], core = m[2], trail = m[3];
@@ -859,6 +861,8 @@
   }
   function enTranslateString(s) {
     if (!s) return s;
+    var ts = s.match(/^(\s*\[\d{2}:\d{2}:\d{2}\]\s*)([\s\S]*)$/);
+    if (ts && ts[2]) return ts[1] + enTranslateString(ts[2]);
     var m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
     if (!m || !m[2]) return s;
     var lead = m[1], core = m[2], trail = m[3];

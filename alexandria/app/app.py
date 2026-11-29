@@ -19,6 +19,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from typing import List, Optional, Dict
 import re
 import time
+import datetime
 import queue
 import threading
 import zipfile
@@ -41,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.14"
+APP_VERSION = "0.0.15"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -817,6 +818,10 @@ process_state = {
     "batch_preparer": {"running": False, "logs": [], "cancel": False, "tasks": [], "current_task_idx": -1},
 }
 
+def _task_log(state, message):
+    state["logs"].append(f"[{datetime.datetime.now():%H:%M:%S}] {message}")
+
+
 def run_process(command: List[str], task_name: str):
     """Run a subprocess and stream its output into process_state logs."""
     state = process_state[task_name]
@@ -825,20 +830,21 @@ def run_process(command: List[str], task_name: str):
     state["cancel"] = False
 
     logger.info(f"Starting task {task_name}: {' '.join(command)}")
+    _task_log(state, f"开始执行任务：{task_name}")
 
     try:
         return_code = _stream_subprocess_to_logs(command, BASE_DIR, state)
 
         if state.get("cancel"):
-            state["logs"].append(f"Task {task_name} cancelled.")
+            _task_log(state, f"Task {task_name} cancelled.")
         elif return_code == 0:
-            state["logs"].append(f"Task {task_name} completed successfully.")
+            _task_log(state, f"Task {task_name} completed successfully.")
         else:
-            state["logs"].append(f"Task {task_name} failed with return code {return_code}.")
+            _task_log(state, f"Task {task_name} failed with return code {return_code}.")
 
     except Exception as e:
         logger.error(f"Error running {task_name}: {e}")
-        state["logs"].append(f"Error: {str(e)}")
+        _task_log(state, f"Error: {str(e)}")
     finally:
         state["process"] = None
         state["running"] = False
@@ -889,7 +895,8 @@ def _stream_subprocess_to_logs(command: List[str], cwd: str, state: dict, log_pr
             break
         log_line = line.strip()
         if log_line:
-            entry = f"{log_prefix}{log_line}" if log_prefix else log_line
+            ts = datetime.datetime.now().strftime("%H:%M:%S")
+            entry = f"[{ts}] {log_prefix}{log_line}"
             state["logs"].append(entry)
             if len(state["logs"]) > max_logs:
                 state["logs"].pop(0)

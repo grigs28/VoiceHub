@@ -3,6 +3,7 @@ import sys
 import json
 import re
 import argparse
+import time
 from openai import OpenAI
 from default_prompts import DEFAULT_SYSTEM_PROMPT, DEFAULT_USER_PROMPT
 
@@ -438,6 +439,17 @@ def read_book_text(path):
             return f.read()
 
 
+def _fmt_duration(seconds):
+    total = int(max(0, seconds))
+    h, rem = divmod(total, 3600)
+    m, sec = divmod(rem, 60)
+    if h:
+        return f"{h} 小时 {m} 分 {sec} 秒"
+    if m:
+        return f"{m} 分 {sec} 秒"
+    return f"{sec} 秒"
+
+
 def load_config():
     config_path = (os.environ.get("ALEXANDRIA_CONFIG_PATH")
                    or os.path.join(os.path.dirname(__file__), "config.json"))
@@ -534,6 +546,8 @@ def run_chapter_mode(args, config):
     print(f"Using model: {model_name}")
     print(f"Chunk size: {chunk_size} chars, Max tokens: {max_tokens}")
     print(f"Chapter mode: {len(targets)} selected chapters")
+    print(f"开始时间：{time.strftime('%Y-%m-%d %H:%M:%S')}")
+    run_start = time.time()
 
     client = OpenAI(base_url=base_url, api_key=api_key)
     failed = []
@@ -559,6 +573,7 @@ def run_chapter_mode(args, config):
 
         progress[str(idx)] = {"status": "running", "entries": 0, "error": ""}
         _save_json(args.progress_file, {"source": source, "chapters": progress})
+        chapter_start = time.time()
 
         try:
             entries = []
@@ -595,12 +610,15 @@ def run_chapter_mode(args, config):
             _save_json(part, entries)
             progress[str(idx)] = {"status": "done", "entries": len(entries), "error": ""}
             _save_json(args.progress_file, {"source": source, "chapters": progress})
-            print(f"  完成：{len(entries)} 条")
+            elapsed = time.time() - chapter_start
+            print(f"  完成：{len(entries)} 条，本章用时 {elapsed:.1f} 秒，"
+                  f"累计 {_fmt_duration(time.time() - run_start)}")
         except Exception as e:
             progress[str(idx)] = {"status": "failed", "entries": 0, "error": str(e)}
             _save_json(args.progress_file, {"source": source, "chapters": progress})
             failed.append((idx, title, str(e)))
-            print(f"  本章失败：{e}；继续下一章")
+            elapsed = time.time() - chapter_start
+            print(f"  本章失败：{e}；本章用时 {elapsed:.1f} 秒，继续下一章")
 
     # 按章节顺序拼装最终脚本
     all_entries = []
@@ -615,6 +633,7 @@ def run_chapter_mode(args, config):
         sys.exit(1)
 
     _write_script_output(all_entries)
+    print(f"结束时间：{time.strftime('%Y-%m-%d %H:%M:%S')}，总用时 {_fmt_duration(time.time() - run_start)}")
     if failed:
         print(f"完成，但有 {len(failed)} 章失败：")
         for idx, title, err in failed:
@@ -716,8 +735,10 @@ def main():
     total_chunks = len(chunks)
 
     all_entries = []
+    run_start = time.time()
     for i, chunk in enumerate(chunks, 1):
         print(f"Processing chunk {i}/{total_chunks} ({len(chunk)} chars)...")
+        chunk_start = time.time()
 
         previous = all_entries if len(all_entries) > 0 else None
         entries = process_chunk(
@@ -734,13 +755,14 @@ def main():
             banned_tokens=banned_tokens
         )
         all_entries.extend(entries)
-        print(f"  Got {len(entries)} entries")
+        print(f"  完成：{len(entries)} 条，本节用时 {time.time() - chunk_start:.1f} 秒")
 
     if not all_entries:
         print("Error: No script entries generated")
         sys.exit(1)
 
     _write_script_output(all_entries)
+    print(f"全部完成，总用时 {_fmt_duration(time.time() - run_start)}")
 
 
 if __name__ == '__main__':
