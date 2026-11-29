@@ -194,40 +194,80 @@ def fix_mojibake(text):
 
     return text
 
-def split_into_chunks(text, max_size=3000):
-    """Split text into chunks at paragraph/sentence boundaries."""
-    paragraphs = re.split(r'\n\s*\n', text)
+def _split_sentences(text):
+    """按中英文句末标点切分，保留标点。"""
+    parts = re.split(r'(?<=[。！？!?；;…])', text)
+    return [p for p in parts if p]
 
+
+def _hard_split(text, max_size):
+    """无标点的超长文本：优先在逗号/空格处硬切，保证不超过 max_size。"""
+    out = []
+    while len(text) > max_size:
+        cut = max(text.rfind("，", 0, max_size),
+                  text.rfind(",", 0, max_size),
+                  text.rfind("、", 0, max_size),
+                  text.rfind(" ", 0, max_size))
+        cut = cut + 1 if cut >= max_size // 2 else max_size
+        out.append(text[:cut])
+        text = text[cut:]
+    if text:
+        out.append(text)
+    return out
+
+
+def split_into_chunks(text, max_size=3000):
+    """按段落/句子边界切分文本，保证每个分段不超过 max_size，且不丢字。
+
+    中文网文常用单换行分段；若整段超长，再按句末标点切，仍超长才硬切。
+    """
+    paragraphs = [p.strip() for p in re.split(r'\n\s*\n', text) if p.strip()]
     chunks = []
-    current_chunk = ""
+    current = ""
+
+    def flush():
+        nonlocal current
+        if current.strip():
+            chunks.append(current.strip())
+        current = ""
 
     for para in paragraphs:
-        para = para.strip()
-        if not para:
+        if len(para) <= max_size and len(current) + len(para) + 2 <= max_size:
+            current = current + "\n\n" + para if current else para
             continue
 
-        if len(current_chunk) + len(para) + 2 > max_size:
-            if current_chunk:
-                chunks.append(current_chunk.strip())
-                current_chunk = ""
+        flush()
+        if len(para) <= max_size:
+            current = para
+            continue
 
-            if len(para) > max_size:
-                sentences = re.split(r'(?<=[.!?])\s+', para)
-                for sentence in sentences:
-                    if len(current_chunk) + len(sentence) + 1 > max_size:
-                        if current_chunk:
-                            chunks.append(current_chunk.strip())
-                        current_chunk = sentence
-                    else:
-                        current_chunk += " " + sentence if current_chunk else sentence
-            else:
-                current_chunk = para
-        else:
-            current_chunk += "\n\n" + para if current_chunk else para
+        # 超长段落：先按单行拆，再按句子拆，最后硬切
+        units = []
+        for line in para.split("\n"):
+            line = line.strip()
+            if not line:
+                continue
+            if len(line) <= max_size:
+                units.append(line)
+                continue
+            for sent in _split_sentences(line):
+                sent = sent.strip()
+                if not sent:
+                    continue
+                if len(sent) <= max_size:
+                    units.append(sent)
+                else:
+                    units.extend(_hard_split(sent, max_size))
 
-    if current_chunk:
-        chunks.append(current_chunk.strip())
+        for unit in units:
+            if len(current) + len(unit) + 1 > max_size:
+                flush()
+                if len(unit) > max_size:
+                    chunks.extend(_hard_split(unit, max_size))
+                    continue
+            current = current + "\n" + unit if current else unit
 
+    flush()
     return chunks
 
 def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_entries=None, max_retries=2, system_prompt=None, user_prompt_template=None, max_tokens=4096, temperature=0.6, top_p=0.8, top_k=0, min_p=0, presence_penalty=0.0, banned_tokens=None):

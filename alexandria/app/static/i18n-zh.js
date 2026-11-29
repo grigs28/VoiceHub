@@ -160,7 +160,7 @@
   "Prompt Settings (Advanced)": "提示词设置（高级）",
   "Generation Settings": "生成设置",
   "Chunk Size (characters)": "分段大小（字符）",
-  "Size of text chunks sent to LLM (characters). Smaller = more precise, larger = more context.": "发送给 LLM 的文本分段大小（字符）。越小越精确，越大上下文越多。",
+  "Size of text chunks sent to LLM (characters). Split at paragraph/sentence boundaries without dropping text; smaller = more precise, larger = more context.": "发送给 LLM 的文本分段大小（字符）。按段落/句末标点切分，不会丢字；越小越精确，越大上下文越多。",
   "Max Tokens (response)": "最大 Token 数（响应）",
   "Maximum tokens for LLM response. Increase if output is being truncated.": "LLM 响应的最大 Token 数。如果输出被截断，请调大。",
   "LLM Sampling Parameters": "LLM 采样参数",
