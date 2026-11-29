@@ -40,13 +40,14 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.3"
+APP_VERSION = "0.0.4"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 CONFIG_PATH = os.environ.get("ALEXANDRIA_CONFIG_PATH") or os.path.join(BASE_DIR, "config.json")
+DATA_DIR = os.path.dirname(CONFIG_PATH)
 VOICE_CONFIG_PATH = os.path.join(ROOT_DIR, "voice_config.json")
 SCRIPT_PATH = os.path.join(ROOT_DIR, "annotated_script.json")
 AUDIOBOOK_PATH = os.path.join(ROOT_DIR, "cloned_audiobook.mp3")
@@ -124,6 +125,7 @@ if not _SESSION_SECRET:
 
 
 def _session_secret():
+    assert _SESSION_SECRET, "会话密钥未初始化"
     return _SESSION_SECRET
 
 
@@ -455,8 +457,8 @@ def check_disk_space(path, required_gb):
 async def get_system_stats():
     """Return GPU and Disk statistics."""
     gpu = get_gpu_stats()
-    # Check root dir for disk space
-    has_space, free_gb = check_disk_space(ROOT_DIR, 1.0) # 1GB threshold for generic warning
+    # 统计数据目录所在磁盘（/app/data 通常挂载到大容量盘）
+    has_space, free_gb = check_disk_space(DATA_DIR, 1.0)
     
     return {
         "gpu": gpu,
@@ -2748,7 +2750,7 @@ async def preparer_start(
     except Exception as e:
         raise HTTPException(status_code=422, detail=f"Invalid config: {e}")
 
-    has_space, free_gb = check_disk_space(ROOT_DIR, 2.0)
+    has_space, free_gb = check_disk_space(DATA_DIR, 2.0)
     if not has_space:
         raise HTTPException(status_code=400, detail=f"Insufficient disk space ({free_gb} GB free, 2 GB required).")
 
@@ -2857,7 +2859,7 @@ async def preparer_batch_start(request: BatchPreparerRequest, background_tasks: 
         t.audio_filename = _safe_preparer_name(t.audio_filename)
         t.output_filename = _safe_preparer_name(t.output_filename)
 
-    has_space, free_gb = check_disk_space(ROOT_DIR, 5.0)
+    has_space, free_gb = check_disk_space(DATA_DIR, 5.0)
     if not has_space:
         raise HTTPException(status_code=400, detail=f"Insufficient disk space ({free_gb} GB free, 5 GB recommended).")
 
