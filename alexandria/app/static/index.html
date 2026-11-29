@@ -1198,7 +1198,7 @@
             border-color: var(--teal);
             color: var(--on-primary);
         }
-        .vh-novel-actions { display: flex; gap: 8px; margin-top: 8px; }
+        .vh-novel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
         /* 工作区顶部 */
         .vh-workspace-head {
@@ -1941,6 +1941,7 @@
         .vh-type-edit { color: var(--amber); border-color: rgba(240, 180, 92, 0.4); }
         .vh-type-sys { color: var(--muted); border-color: var(--border); }
         .vh-log-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .vh-log-ts { margin-right: 4px; color: var(--muted); opacity: 0.75; }
         .vh-log-line.is-error .vh-log-text { color: #ffa39c; }
         .vh-log-line.is-warn .vh-log-text { color: var(--status-warning-text); }
         .vh-log-foot {
@@ -7233,6 +7234,7 @@
 
         // ── 统一日志中心 ──────────────────────────────────────────
         const LOG_TASK_LABELS = {
+            pipeline: '一键转录',
             script: '脚本生成',
             review: '脚本复查',
             persona: '角色音色',
@@ -7254,7 +7256,7 @@
             auth: '登录认证'
         };
         const LOG_TASK_GROUPS = [
-            {label: '生成任务', items: ['script', 'review', 'persona', 'audio',
+            {label: '生成任务', items: ['pipeline', 'script', 'review', 'persona', 'audio',
                 'dataset_gen', 'dataset_builder', 'lora_training', 'preparer',
                 'batch_preparer', 'design', 'audacity_export', 'm4b_export']},
             {label: '编辑与配置', items: ['novel', 'chapters', 'script_edit',
@@ -7478,6 +7480,8 @@
         let VH_STEP = 1;
         let VH_VIEW = 'library';
         let VH_LOG_TASK = 'all';
+        let VH_PIPELINE = {running: false, novel_id: '', stage: '', error: ''};
+        let VH_PIPELINE_POLL = null;
 
         const VH_STEP_TABS = {1: 'setup', 2: 'script', 3: 'script', 4: 'voices', 5: 'editor', 6: 'audio'};
         const VH_STEP_LABELS = {1: '解析配置', 2: '上传拆分章节', 3: '生成脚本', 4: '角色音色', 5: '音频编辑', 6: '合并与导出'};
@@ -7542,6 +7546,9 @@
             }
             grid.innerHTML = list.map(n => {
                 const rank = VH_PHASE_RANK[n.phase] || 0;
+                const pipeThis = VH_PIPELINE.running && VH_PIPELINE.novel_id === n.id;
+                const pipeBusy = VH_PIPELINE.running;
+                const canRun = !!(n.source_file || n.chapter_count);
                 const pills = [1,2,3,4,5,6].map(i => {
                     const cls = rank >= i ? 'done' : (i === vhChooseStep(n) ? 'active' : '');
                     return '<span class="vh-stage-pill ' + cls + '">' + i + ' ' + VH_STEP_LABELS[i] + '</span>';
@@ -7551,10 +7558,16 @@
                     '<div class="vh-novel-file">' + escapeHtml(n.source_file || '未上传源文件') + '</div>' +
                     '<div class="vh-novel-meta"><span>' + (n.chapter_count || 0) + ' 章</span>' +
                     '<span>' + (n.script_entries || 0) + ' 条脚本</span>' +
-                    '<span>' + (n.chunk_done || 0) + '/' + (n.chunk_total || 0) + ' 分段</span></div>' +
+                    '<span>' + (n.chunk_done || 0) + '/' + (n.chunk_total || 0) + ' 分段</span>' +
+                    (pipeThis ? '<span class="badge bg-info">' + escapeHtml(VH_PIPELINE.stage || '运行中') + '</span>' : '') +
+                    '</div>' +
                     '<div class="vh-novel-stages">' + pills + '</div>' +
                     '<div class="vh-novel-actions">' +
                     '<button class="btn btn-sm btn-primary" onclick="event.stopPropagation();vhOpenNovel(\'' + n.id + '\')">' + vhNextLabel(n) + '</button>' +
+                    '<button class="btn btn-sm btn-outline-primary" onclick="event.stopPropagation();vhRunPipeline(\'' + n.id + '\')" ' +
+                    (pipeBusy || !canRun ? 'disabled ' : '') +
+                    'title="' + (canRun ? '自动完成未完成的步骤并输出分章音频' : '请先上传源文件') + '">' +
+                    '<i class="fas fa-bolt me-1"></i>' + (pipeThis ? '转录中…' : '一键转录') + '</button>' +
                     '<button class="btn btn-sm btn-outline-danger" onclick="event.stopPropagation();vhDeleteNovel(\'' + n.id + '\')">删除</button>' +
                     '</div></article>';
             }).join('');
@@ -7700,6 +7713,59 @@
                 u.searchParams.delete('step');
                 history.replaceState(null, '', u);
             } catch (e) {}
+        }
+
+        async function vhRefreshPipelineState(notify) {
+            if (document.hidden) return;
+            const prev = VH_PIPELINE;
+            try {
+                const st = await API.get('/api/status/pipeline');
+                VH_PIPELINE = {
+                    running: !!st.running,
+                    novel_id: st.novel_id || '',
+                    stage: st.stage || '',
+                    error: st.error || ''
+                };
+            } catch (e) {
+                return;
+            }
+            if (prev.running && !VH_PIPELINE.running) {
+                if (VH_PIPELINE.error) {
+                    showToast('一键转录失败：' + VH_PIPELINE.error, 'error', 8000);
+                } else {
+                    showToast('一键转录完成', 'success', 6000);
+                }
+                vhLoadNovels();
+            } else if (VH_PIPELINE.running && prev.stage !== VH_PIPELINE.stage) {
+                if (VH_NOVELS.length) vhRenderNovels();
+            }
+        }
+
+        async function vhRunPipeline(id) {
+            if (VH_PIPELINE.running) {
+                showToast('一键转录正在运行：' + (VH_PIPELINE.stage || '处理中'), 'info');
+                return;
+            }
+            try {
+                await API.post('/api/novels/' + encodeURIComponent(id) + '/open', {});
+                VH_ACTIVE = id;
+                await API.post('/api/pipeline/start', {novel_id: id});
+                VH_PIPELINE = {running: true, novel_id: id, stage: '准备', error: ''};
+                VH_LOG_TASK = 'pipeline';
+                vhLogTaskOptions();
+                const sel = document.getElementById('vh-log-task');
+                if (sel) sel.value = 'pipeline';
+                vhRenderLogRail(true);
+                if (window.innerWidth <= 1300) {
+                    const rail = document.getElementById('vh-log-rail');
+                    if (rail) rail.classList.add('is-open');
+                    vhSetLogCollapsed(false);
+                }
+                vhRenderNovels();
+                showToast('一键转录已开始，只处理未完成的步骤', 'success', 6000);
+            } catch (e) {
+                showToast('启动一键转录失败：' + e.message, 'error', 8000);
+            }
         }
 
         async function vhOpenNovel(id) {
@@ -7942,7 +8008,7 @@
             rows.sort((a, b) => {
                 const ta = (a.line.match(/^\[([^\]]+)\]/) || [])[1] || '';
                 const tb = (b.line.match(/^\[([^\]]+)\]/) || [])[1] || '';
-                return ta.localeCompare(tb) || a.line.localeCompare(b.line);
+                return ta.localeCompare(tb);
             });
             return rows;
         }
@@ -7959,8 +8025,13 @@
                 tag = '<span class="vh-log-type vh-type-' + kind + '">' +
                     escapeHtml(LOG_TASK_LABELS[task] || task) + '</span>';
             }
+            const match = line.match(/^(\[[^\]]+\])\s*([\s\S]*)$/);
+            const stamp = match
+                ? '<span class="vh-log-ts">' + escapeHtml(match[1]) + '</span>'
+                : '';
+            const text = match ? match[2] : line;
             return '<div class="vh-log-line' + level + '">' + tag +
-                '<span class="vh-log-text">' + escapeHtml(line) + '</span></div>';
+                '<span class="vh-log-text">' + stamp + escapeHtml(text) + '</span></div>';
         }
 
         function vhLogTaskOptions() {
@@ -8138,6 +8209,7 @@
             vhPrepareScriptSplit();
             vhPreparePromptDrawer();
             vhLogTaskOptions();
+            await vhRefreshPipelineState(false);
             await vhLoadNovels();
             const params = new URLSearchParams(location.search);
             const wanted = params.get('novel');
@@ -8153,6 +8225,7 @@
                 vhShowLibrary();
             }
             setInterval(() => { vhRenderLogRail(false); }, 2000);
+            setInterval(() => { vhRefreshPipelineState(true); }, 5000);
         }
         // Init
         loadConfig();

@@ -69,6 +69,8 @@
     "还没有解析结果，请先点“生成标注脚本”。": "No parsed script yet. Generate an annotated script first.",
     "用户名或密码错误": "Incorrect username or password",
     "运行日志": "Run logs",
+    "一键转录": "One-click production",
+    "转录中…": "Producing…",
     "全部": "All",
     "生成任务": "Generation tasks",
     "编辑与配置": "Editing & settings",

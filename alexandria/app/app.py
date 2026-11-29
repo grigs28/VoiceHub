@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.36"
+APP_VERSION = "0.0.37"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -68,7 +68,7 @@ NOVELS_ROOT = os.path.join(DATA_DIR, "novels")
 NOVELS_INDEX = os.path.join(DATA_DIR, "novels.json")
 NOVEL_ITEMS = [
     "chapters.json", "chapter_progress.json", "annotated_script.json",
-    "chunks.json", "voice_config.json", "state.json",
+    "chunks.json", "voice_config.json", "state.json", "config.json",
     "cloned_audiobook.mp3", "audiobook.m4b",
     "script_parts", "uploads", "voicelines", "designed_voices",
     "clone_voices", "merge_assets", "chapter_audio", "logs",
@@ -79,6 +79,20 @@ NOVEL_ITEMS = [
 
 def _novel_dir(novel_id: str) -> str:
     return os.path.join(NOVELS_ROOT, novel_id)
+
+
+def _ensure_novel_config(novel_id: str):
+    """每个小说独立的 config.json；首次创建/打开时从当前配置继承。"""
+    target = os.path.join(_novel_dir(novel_id), "config.json")
+    if os.path.exists(target):
+        return
+    try:
+        source = os.path.realpath(CONFIG_PATH)
+        if os.path.isfile(source) and os.path.realpath(target) != source:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copy2(source, target)
+    except OSError:
+        pass
 
 
 def _novels_index():
@@ -202,6 +216,7 @@ def ensure_novels():
         active = index["novels"][0]["id"]
     index["active"] = active
     _save_novels_index(index)
+    _ensure_novel_config(active)
     _switch_novel_links(active)
     return active
 
@@ -1185,6 +1200,8 @@ process_state = {
     "dataset_builder": {"running": False, "logs": TaskLog("dataset_builder"), "cancel": False},
     "preparer": {"running": False, "logs": TaskLog("preparer"), "cancel": False, "process": None, "status": "idle", "output_file": None},
     "batch_preparer": {"running": False, "logs": TaskLog("batch_preparer"), "cancel": False, "tasks": [], "current_task_idx": -1},
+    "pipeline": {"running": False, "logs": TaskLog("pipeline"), "cancel": False,
+                 "novel_id": "", "stage": "", "error": ""},
     # 事件型日志：同步操作没有子进程，只记录关键动作。
     "novel": {"running": False, "logs": TaskLog("novel")},
     "chapters": {"running": False, "logs": TaskLog("chapters")},
@@ -1246,6 +1263,243 @@ def run_process(command: List[str], task_name: str):
         state["process"] = None
         state["running"] = False
 
+
+
+def _pipeline_log(message):
+    state = process_state["pipeline"]
+    state.setdefault("logs", TaskLog("pipeline")).append(str(message))
+
+
+def _pipeline_stage(stage, message):
+    state = process_state["pipeline"]
+    state["stage"] = stage
+    _pipeline_log(f"[{stage}] {message}")
+
+
+def _pipeline_cancelled():
+    return bool(process_state["pipeline"].get("cancel"))
+
+
+def _pipeline_ensure_chapters():
+    """没有章节时按源文件自动拆章；已有章节直接复用。"""
+    doc = _load_json_file(CHAPTERS_PATH, None)
+    if isinstance(doc, dict) and doc.get("chapters"):
+        _pipeline_log(f"章节已存在：{len(doc['chapters'])} 章，跳过解析")
+        return doc
+    state = _load_json_file(os.path.join(ROOT_DIR, "state.json"), {}) or {}
+    source = state.get("input_file_path")
+    if not source or not os.path.exists(source):
+        raise RuntimeError("没有可用的源文件，请先在 STEP 02 上传小说")
+    text = _read_text_auto(source)
+    keyword = (doc or {}).get("keyword", "第*章") if isinstance(doc, dict) else "第*章"
+    chapters = _split_chapters(text, keyword or "第*章")
+    if not chapters:
+        body = text.strip()
+        chapters = [{"index": 1, "title": "全文", "text": body,
+                     "chars": len(body), "selected": True}]
+        _pipeline_log(f"未识别到「{keyword}」，整本作为 1 章")
+    else:
+        _pipeline_log(f"自动解析章节：{len(chapters)} 章")
+    include_title = bool(doc.get("include_chapter_title")) if isinstance(doc, dict) else False
+    doc = {"keyword": keyword or "第*章", "source": source,
+           "include_chapter_title": include_title, "chapters": chapters}
+    atomic_json_write(doc, CHAPTERS_PATH)
+    _save_chapter_progress({}, source)
+    _clear_script_parts()
+    _log_event("chapters", f"一键转录自动解析章节：{len(chapters)} 章")
+    return doc
+
+
+def _pipeline_script_stage(doc, selected):
+    progress = _load_chapter_progress()
+
+    def status(index):
+        return (progress.get(str(index)) or {}).get("status", "pending")
+
+    script_ok = os.path.exists(SCRIPT_PATH) and os.path.getsize(SCRIPT_PATH) > 2
+    pending = [i for i in selected if status(i) != "done"]
+    if not pending and script_ok:
+        _pipeline_log("脚本已完成，跳过生成")
+        return
+    targets = pending or selected
+    _pipeline_stage("脚本", f"生成脚本：{len(targets)} 章（已完成 {len(selected) - len(pending)} 章）")
+    cmd = [sys.executable, "-u", "generate_script.py",
+           "--chapters-file", CHAPTERS_PATH,
+           "--progress-file", CHAPTER_PROGRESS_PATH,
+           "--parts-dir", SCRIPT_PARTS_DIR,
+           "--chapter-indices", ",".join(str(i) for i in targets)]
+    if doc.get("include_chapter_title"):
+        cmd.append("--include-chapter-title")
+    run_process(cmd, "script")
+    if _pipeline_cancelled():
+        return
+    progress = _load_chapter_progress()
+    failed = [i for i in targets
+              if (progress.get(str(i)) or {}).get("status") == "failed"]
+    if failed:
+        _pipeline_log(f"脚本完成，失败 {len(failed)} 章：{', '.join(str(i) for i in failed[:20])}")
+    else:
+        _pipeline_log("脚本生成完成")
+
+
+def _pipeline_voice_stage(chapters_with_script):
+    if not os.path.exists(SCRIPT_PATH):
+        return
+    script = _load_json_file(SCRIPT_PATH, [])
+    if not isinstance(script, list) or not script:
+        return
+    speakers = set()
+    for entry in script:
+        speaker = (entry.get("speaker") or entry.get("type") or "").strip()
+        if speaker:
+            speakers.add(speaker)
+    voice_config = _load_json_file(VOICE_CONFIG_PATH, {}) or {}
+    missing = sorted(s for s in speakers if not voice_config.get(s))
+    if not missing:
+        _pipeline_log("音色配置已齐全，跳过角色音色")
+        return
+    _pipeline_stage("音色", f"生成角色音色：缺少 {len(missing)} 个角色（{', '.join(missing[:12])}）")
+    cmd = [sys.executable, "-u", "generate_personas.py", "--new-only"]
+    if chapters_with_script:
+        cmd.extend(["--chapters", ",".join(str(i) for i in chapters_with_script)])
+    run_process(cmd, "persona")
+    if _pipeline_cancelled():
+        return
+    _pipeline_log("角色音色生成结束")
+
+
+def _pipeline_audio_stage(chapters_with_script):
+    chunks = project_manager.load_chunks()
+    chapter_set = set(chapters_with_script)
+    targets = []
+    for chunk in chunks:
+        if chunk.get("status") == "done" or not str(chunk.get("text") or "").strip():
+            continue
+        try:
+            chapter_index = int(chunk.get("chapter"))
+        except (TypeError, ValueError):
+            chapter_index = None
+        if chapter_set and chapter_index not in chapter_set:
+            continue
+        targets.append(chunk)
+    if not targets:
+        _pipeline_log("音频已全部渲染，跳过音频渲染")
+        return
+    indices = [c["id"] for c in targets]
+    _pipeline_stage("音频", f"渲染音频：{len(indices)} 个未完成分段")
+    audio_state = process_state["audio"]
+    audio_state["running"] = True
+    audio_state["cancel"] = False
+    audio_state["logs"] = TaskLog("audio")
+    audio_state["logs"].append(f"一键转录：开始渲染 {len(indices)} 个分段")
+
+    def progress_callback(completed, failed, total):
+        done = completed + failed
+        if done == total or done % 10 == 0:
+            audio_state["logs"].append(
+                f"Progress: {done}/{total} ({completed} done, {failed} failed)")
+
+    def cancel_check():
+        return _pipeline_cancelled() or bool(audio_state.get("cancel"))
+
+    cfg = _load_json_file(CONFIG_PATH, {}) or {}
+    tts_cfg = cfg.get("tts", {}) if isinstance(cfg, dict) else {}
+    mode = tts_cfg.get("mode", "local")
+    try:
+        if mode == "external":
+            workers = max(1, min(int(tts_cfg.get("parallel_workers", 2) or 2), 8))
+            results = project_manager.generate_chunks_parallel(
+                indices, workers, progress_callback, cancel_check=cancel_check)
+        else:
+            seed = tts_cfg.get("batch_seed")
+            seed = -1 if seed is None or seed == "" else int(seed)
+            batch_size = max(1, int(tts_cfg.get("parallel_workers", 4) or 4))
+            results = project_manager.generate_chunks_batch(
+                indices, seed, batch_size, progress_callback,
+                batch_group_by_type=bool(tts_cfg.get("batch_group_by_type", False)),
+                cancel_check=cancel_check)
+        completed = len(results.get("completed", []))
+        failed = results.get("failed", [])
+        audio_state["logs"].append(
+            f"一键转录：音频渲染完成 {completed} 个，失败 {len(failed)} 个")
+        _pipeline_log(f"音频渲染完成：成功 {completed}，失败 {len(failed)}")
+    finally:
+        audio_state["running"] = False
+        audio_state["cancel"] = False
+
+
+def _pipeline_merge_stage(chapters_with_script):
+    chunks = project_manager.load_chunks()
+    by_chapter = {}
+    for chunk in chunks:
+        try:
+            chapter = int(chunk.get("chapter"))
+        except (TypeError, ValueError):
+            continue
+        by_chapter.setdefault(chapter, []).append(chunk)
+    eligible = []
+    for index in chapters_with_script:
+        items = by_chapter.get(index, [])
+        if items and all(c.get("status") == "done" for c in items):
+            eligible.append(index)
+    if not eligible:
+        _pipeline_log("没有可合并的完整章节，跳过合并")
+        return
+    _pipeline_stage("合并", f"按章合并：{len(eligible)} 章")
+    success, result = project_manager.merge_audio(
+        chapters=eligible, include_intro=False, include_outro=False,
+        per_chapter=True, chapter_gap_ms=1000)
+    if success:
+        count = len(result.get("chapters", [])) if isinstance(result, dict) else 0
+        _pipeline_log(f"按章合并完成：{count} 个章节文件")
+    else:
+        _pipeline_log(f"合并失败：{result}")
+
+
+def _pipeline_run(novel_id):
+    state = process_state["pipeline"]
+    try:
+        _pipeline_log(f"开始一键转录：{novel_id}（只处理未完成部分）")
+        if _pipeline_cancelled():
+            raise RuntimeError("已取消")
+        doc = _pipeline_ensure_chapters()
+        selected = [int(ch["index"]) for ch in doc.get("chapters", [])
+                    if ch.get("selected", True)]
+        if not selected:
+            raise RuntimeError("没有选中章节")
+        _pipeline_log(f"章节范围：{len(selected)}/{len(doc.get('chapters', []))} 章")
+        _pipeline_script_stage(doc, selected)
+        if _pipeline_cancelled():
+            raise RuntimeError("已取消")
+        script = _load_json_file(SCRIPT_PATH, [])
+        chapters_in_script = set()
+        if isinstance(script, list):
+            for entry in script:
+                try:
+                    chapters_in_script.add(int(entry.get("chapter")))
+                except (TypeError, ValueError):
+                    pass
+        if not chapters_in_script:
+            chapters_in_script = set(selected)
+        chapters_with_script = sorted(chapters_in_script & set(selected))
+        _pipeline_voice_stage(chapters_with_script)
+        if _pipeline_cancelled():
+            raise RuntimeError("已取消")
+        _pipeline_audio_stage(chapters_with_script)
+        if _pipeline_cancelled():
+            raise RuntimeError("已取消")
+        _pipeline_merge_stage(chapters_with_script)
+        _pipeline_stage("完成", "一键转录完成")
+    except Exception as exc:
+        if _pipeline_cancelled():
+            _pipeline_stage("取消", "一键转录已取消")
+        else:
+            state["error"] = str(exc)
+            _pipeline_stage("失败", f"一键转录失败：{exc}")
+            logger.error("Pipeline failed: %s", exc)
+    finally:
+        state["running"] = False
+        state["cancel"] = False
 
 
 def _stream_subprocess_to_logs(command: List[str], cwd: str, state: dict, log_prefix: str = "", max_logs: int = 5000) -> int:
@@ -1347,6 +1601,7 @@ async def create_novel(request: NovelCreateRequest):
         "id": nid, "name": name, "created_at": now,
         "updated_at": now, "source_file": "",
     })
+    _ensure_novel_config(nid)
     _save_novels_index(index)
     _log_event("novel", f"创建小说：{name}（{nid}）")
     return {"status": "ok", "novel": _novel_public(index["novels"][-1])}
@@ -1359,7 +1614,9 @@ async def open_novel(novel_id: str):
         raise HTTPException(status_code=404, detail="小说不存在")
     if any(st.get("running") for st in process_state.values()):
         raise HTTPException(status_code=400, detail="有任务正在运行，暂时不能切换小说")
+    _ensure_novel_config(novel_id)
     _switch_novel_links(novel_id)
+    project_manager.engine = None
     index["active"] = novel_id
     for item in index["novels"]:
         if item.get("id") == novel_id:
@@ -2288,6 +2545,35 @@ async def get_all_logs():
     return out
 
 
+class PipelineStartRequest(BaseModel):
+    novel_id: Optional[str] = None
+
+
+@app.post("/api/pipeline/start")
+async def pipeline_start(payload: PipelineStartRequest = PipelineStartRequest()):
+    """一键转录：自动解析章节 → 脚本 → 音色 → 音频 → 按章合并。"""
+    state = process_state["pipeline"]
+    if state.get("running"):
+        raise HTTPException(status_code=400, detail="一键转录已在运行")
+    busy = [name for name, st in process_state.items()
+            if name != "pipeline" and st.get("running")]
+    if busy:
+        raise HTTPException(status_code=400, detail=f"有任务正在运行：{', '.join(busy)}")
+    active = active_novel_id()
+    if not active:
+        raise HTTPException(status_code=400, detail="没有打开的小说")
+    if payload.novel_id and payload.novel_id != active:
+        raise HTTPException(status_code=400, detail="请先打开要转录的小说")
+    state["running"] = True
+    state["cancel"] = False
+    state["logs"] = TaskLog("pipeline")
+    state["novel_id"] = active
+    state["stage"] = "准备"
+    state["error"] = ""
+    threading.Thread(target=_pipeline_run, args=(active,), daemon=True).start()
+    return {"status": "started", "novel_id": active}
+
+
 class ClientLogEventRequest(BaseModel):
     task: str
     message: str
@@ -2322,6 +2608,19 @@ async def stop_task(task_name: str):
         return {"status": "not_running"}
     st["cancel"] = True
     st.setdefault("logs", []).append("收到停止请求，正在终止任务...")
+    if task_name == "pipeline":
+        for child_name in ("script", "persona", "audio"):
+            child = process_state.get(child_name)
+            if not child or not child.get("running"):
+                continue
+            child["cancel"] = True
+            child_proc = child.get("process")
+            if child_proc is not None and getattr(child_proc, "poll", lambda: 0)() is None:
+                try:
+                    child_proc.terminate()
+                except Exception:
+                    pass
+        return {"status": "stopping"}
     proc = st.get("process")
     terminated = False
     if proc is not None and getattr(proc, "poll", lambda: 0)() is None:
