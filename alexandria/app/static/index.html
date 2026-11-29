@@ -5249,7 +5249,7 @@
                 document.getElementById('storage-audio').textContent =
                     host ? `${host}/voicelines` : (s.voicelines || '—');
                 document.getElementById('storage-config').textContent =
-                    host ? `${host}/config.json` : '—';
+                    s.config || (host ? `${host}/config.json` : '—');
                 const d = s.disk || {};
                 document.getElementById('storage-disk').textContent =
                     d.total ? `${formatBytes(d.free)} 可用 / ${formatBytes(d.total)} 总` : '—';
