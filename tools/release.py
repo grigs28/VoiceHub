@@ -86,12 +86,37 @@ def build(ver):
          "-t", f"{IMAGE}:{ver}", "alexandria"])
 
 
+def _push_with_token():
+    """从 origin URL 取 token，用 GIT_ASKPASS 推送（避免重定向丢凭据）。"""
+    url = subprocess.check_output(
+        ["git", "remote", "get-url", "origin"], cwd=str(ROOT),
+        text=True).strip()
+    m = re.match(r"https://([^@]+)@(.+)$", url)
+    if not m:
+        run(["git", "push", "origin", "main"])
+        return
+    token, canonical = m.group(1), m.group(2)
+    tmp = Path(tempfile.mkdtemp(prefix="voicehub-push-"))
+    askpass = tmp / "askpass.sh"
+    askpass.write_text(
+        '#!/bin/sh\ncase "$1" in\n  *Username*) echo x-access-token ;;\n'
+        '  *) echo "$GIT_TOKEN" ;;\nesac\n', encoding="utf-8")
+    askpass.chmod(0o700)
+    try:
+        env = dict(os.environ, GIT_TOKEN=token,
+                   GIT_ASKPASS=str(askpass), GIT_TERMINAL_PROMPT="0")
+        run(["git", "-c", "credential.helper=", "push",
+             f"https://{canonical}", "HEAD:main"], env=env)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def git_release(ver, message, do_push):
     run(["git", "add", "-A"])
     run(["git", "commit", "-m",
          f"release: {ver} {message}\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>"])
     if do_push:
-        run(["git", "push", "origin", "main"])
+        _push_with_token()
 
 
 def deploy(ver):
