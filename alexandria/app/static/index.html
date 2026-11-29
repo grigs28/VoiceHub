@@ -1358,6 +1358,72 @@
         }
         .vh-step-actions .btn { min-width: 84px; }
 
+        /* 章节范围条 + 章节抽匣 */
+        .vh-range-bar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            padding: 10px 12px;
+            margin-bottom: 12px;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+        .vh-range-label { color: var(--muted); font-size: var(--fs-small); }
+        .vh-range-mode { color: var(--ink); font-size: var(--fs-small); font-weight: 600; }
+        .vh-range-info { color: var(--muted); font-size: var(--fs-small); }
+        .vh-chapter-drawer {
+            --bs-offcanvas-width: min(760px, 96vw);
+            background: var(--surface);
+            border-left: 4px solid var(--teal);
+            color: var(--ink);
+        }
+        .vh-chapter-drawer .offcanvas-header { border-bottom: 1px solid var(--border); }
+        .vh-chapter-drawer .offcanvas-title { font-size: var(--fs-section); font-weight: 600; }
+        .vh-chapter-drawer .offcanvas-body { display: flex; flex-direction: column; min-height: 0; }
+        .vh-drawer-summary {
+            margin-bottom: 10px;
+            padding: 10px 12px;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--muted);
+            font-size: var(--fs-small);
+        }
+        .vh-drawer-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .vh-drawer-table-wrap {
+            flex: 1 1 auto;
+            min-height: 0;
+            max-height: calc(100vh - 300px);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: auto;
+        }
+        .vh-drawer-table-wrap thead th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: var(--paper);
+        }
+        .vh-drawer-foot {
+            position: sticky;
+            bottom: 0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 12px;
+            padding: 10px 0 2px;
+            background: var(--surface);
+            border-top: 1px solid var(--border);
+        }
+
         /* 卡片 / 面板 */
         .card {
             margin-bottom: 20px;
@@ -2293,6 +2359,12 @@
 
         <!-- Script Tab -->
         <div id="script-tab" class="tab-content">
+            <div class="vh-range-bar" id="vh-range-step3" style="display:none;">
+                <span class="vh-range-label">章节范围</span>
+                <span class="vh-range-mode">已选章节</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(3)">选择章节…</button>
+                <span class="vh-range-info" id="vh-range-info-3"></span>
+            </div>
             <div class="card">
                 <div class="card-header">
                     <h4><span class="step-indicator step-active">1</span>Generate Script</h4>
@@ -2446,6 +2518,12 @@
                 </div>
                 <div class="card-body">
                     <p>Voices are detected from the generated script. Changes are saved automatically.</p>
+                    <div class="vh-range-bar">
+                        <span class="vh-range-label">章节范围</span>
+                        <span class="vh-range-mode">已选章节</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
+                        <span class="vh-range-info" id="vh-range-info-4"></span>
+                    </div>
                     <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
                         <button class="btn btn-outline-primary" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
                         <div class="form-check form-switch m-0">
@@ -2946,6 +3024,7 @@
                              <option value="selected">已选章节</option>
                              <option value="all">全部章节</option>
                          </select>
+                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(5)">选择章节…</button>
                          <span id="editor-scope-info" class="small text-muted"></span>
                      </div>
                      <!-- Full Progress Bar -->
@@ -2977,6 +3056,29 @@
 
         <!-- Audio Result Tab -->
         <div id="audio-tab" class="tab-content" style="display:none;">
+            <div class="card">
+                <div class="card-header">
+                    <h4><span class="step-indicator step-active">6</span>合并与导出</h4>
+                </div>
+                <div class="card-body">
+                    <div class="vh-range-bar">
+                        <span class="vh-range-label">章节范围</span>
+                        <select id="vh-merge-scope" class="form-select form-select-sm" style="max-width:220px;">
+                            <option value="selected">已选章节</option>
+                            <option value="current">当前编辑器范围</option>
+                            <option value="all">全部章节</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
+                        <span class="vh-range-info" id="vh-merge-scope-info"></span>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-primary" onclick="document.getElementById('btn-merge').click()">
+                            <i class="fas fa-file-audio me-1"></i>合并设置…
+                        </button>
+                        <span class="form-text mb-0">按章输出、整本合并、片头片尾与章节间停顿在合并设置中调整。</span>
+                    </div>
+                </div>
+            </div>
             <div class="card">
                 <div class="card-header">
                     <h4><span class="step-indicator step-active">4</span>Final Result</h4>
@@ -3648,12 +3750,20 @@
             const batchInput = document.getElementById('persona-batch-size');
             const advanced = !!(advancedToggle && advancedToggle.checked);
             const batchSize = Math.max(1, Math.min(parseInt(batchInput?.value || '40', 10) || 40, 200));
+            let chapters = null;
+            if (CHAPTER_META && CHAPTER_META.status === 'ok' && CHAPTERS.length) {
+                chapters = CHAPTERS.filter(c => c.selected).map(c => c.index);
+                if (!chapters.length) {
+                    showToast('请至少选择一个章节', 'warning');
+                    return;
+                }
+            }
             try {
                 statusSpan.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i>${advanced ? 'Starting advanced...' : 'Starting...'}`;
                 if (cancelButton) {
                     cancelButton.style.display = '';
                 }
-                await API.post('/api/generate_personas', { advanced, batch_size: batchSize });
+                await API.post('/api/generate_personas', { advanced, batch_size: batchSize, chapters });
                 pollPersonaStatus();
             } catch (e) {
                 showToast('Failed to start persona generation: ' + e.message, 'error');
@@ -4808,11 +4918,25 @@
         function initMergeUI() {
             const mergeBtn = document.getElementById('btn-merge');
             if (!mergeBtn) return;
+            const vhMergeScope = document.getElementById('vh-merge-scope');
+            const modalScope = document.getElementById('merge-scope');
+            if (vhMergeScope && modalScope) {
+                vhMergeScope.addEventListener('change', () => {
+                    modalScope.value = vhMergeScope.value;
+                    vhUpdateRangeSummaries();
+                });
+                modalScope.addEventListener('change', () => {
+                    vhMergeScope.value = modalScope.value;
+                    vhUpdateRangeSummaries();
+                });
+            }
             mergeBtn.addEventListener('click', async () => {
+                if (vhMergeScope && modalScope) modalScope.value = vhMergeScope.value;
                 bootstrap.Modal.getOrCreateInstance(
                     document.getElementById('mergeModal')).show();
                 await loadMergeAssets();
                 document.getElementById('merge-result').textContent = '';
+                vhUpdateRangeSummaries();
             });
             document.getElementById('merge-intro-file').addEventListener('change', (e) => {
                 uploadMergeAsset('intro', e.target);
@@ -6591,6 +6715,10 @@
         const CHAPTER_PAGE_SIZE = 50;
         let chapterSearch = '';
         let chapterEditIndex = null;
+        let vhCdSelected = new Set();
+        let vhCdPageIndex = 0;
+        let vhCdSearchText = '';
+        const VH_CD_PAGE_SIZE = 50;
 
         const CHAPTER_STATUS = {
             pending: ['待生成', 'bg-secondary'],
@@ -6677,6 +6805,7 @@
                     !!data.include_chapter_title;
             }
             renderChapterList();
+            if (typeof vhUpdateRangeSummaries === 'function') vhUpdateRangeSummaries();
         }
 
         async function loadChapters(silent) {
@@ -6722,6 +6851,185 @@
                 applyChapterData(data);
             } catch (e) {
                 showToast('更新选择失败：' + e.message, 'error');
+            }
+        }
+
+        function vhChapterStats(chapters) {
+            const indices = new Set((chapters || []).map(c => c.index));
+            let chunks = 0;
+            let done = 0;
+            let entries = 0;
+            (chapters || []).forEach(c => { entries += c.entries || 0; });
+            if (editorAllChunks && editorAllChunks.length) {
+                editorAllChunks.forEach(chunk => {
+                    if (!indices.has(chunk.chapter)) return;
+                    chunks += 1;
+                    if (chunk.status === 'done') done += 1;
+                });
+            } else {
+                (chapters || []).forEach(c => {
+                    chunks += c.chunk_total || 0;
+                    done += c.chunk_done || 0;
+                });
+            }
+            return {chunks, done, entries};
+        }
+
+        function vhSelectedChapters() {
+            return CHAPTERS.filter(c => c.selected);
+        }
+
+        function vhChaptersForMergeScope(scope) {
+            if (scope === 'all') return CHAPTERS;
+            if (scope === 'current') {
+                if (editorScope === 'all') return CHAPTERS;
+                if (editorScope === 'selected') return vhSelectedChapters();
+                const idx = parseInt(editorScope, 10);
+                return CHAPTERS.filter(c => c.index === idx);
+            }
+            return vhSelectedChapters();
+        }
+
+        function vhUpdateRangeSummaries() {
+            const selected = vhSelectedChapters();
+            const selStats = vhChapterStats(selected);
+            const total = CHAPTERS.length;
+            const el3 = document.getElementById('vh-range-info-3');
+            if (el3) {
+                el3.textContent = selected.length
+                    ? `已选 ${selected.length}/${total} 章 · ${selStats.chunks} 段 · 已完成 ${selStats.done}`
+                    : '尚未选择章节';
+            }
+            const el4 = document.getElementById('vh-range-info-4');
+            if (el4) {
+                el4.textContent = selected.length
+                    ? `已选 ${selected.length}/${total} 章 · 脚本 ${selStats.entries} 条`
+                    : '尚未选择章节';
+            }
+            const mergeEl = document.getElementById('vh-merge-scope-info');
+            if (mergeEl) {
+                const scope = (document.getElementById('vh-merge-scope') || {}).value || 'selected';
+                const chapters = vhChaptersForMergeScope(scope);
+                const stats = vhChapterStats(chapters);
+                mergeEl.textContent = chapters.length
+                    ? `${chapters.length} 章 · ${stats.chunks} 段 · 已完成 ${stats.done}`
+                    : '尚未选择章节';
+            }
+        }
+
+        function vhCdFiltered() {
+            const q = vhCdSearchText.trim().toLowerCase();
+            return CHAPTERS.filter(c => !q || (c.title || '').toLowerCase().includes(q));
+        }
+
+        function vhCdRender() {
+            const tbody = document.getElementById('vh-cd-body');
+            if (!tbody) return;
+            const filtered = vhCdFiltered();
+            const pages = Math.max(1, Math.ceil(filtered.length / VH_CD_PAGE_SIZE));
+            if (vhCdPageIndex >= pages) vhCdPageIndex = pages - 1;
+            const start = vhCdPageIndex * VH_CD_PAGE_SIZE;
+            const slice = filtered.slice(start, start + VH_CD_PAGE_SIZE);
+            tbody.innerHTML = slice.length ? slice.map(c => {
+                const chunkText = (c.chunk_total || 0) > 0
+                    ? `${c.chunk_done || 0}/${c.chunk_total}`
+                    : '—';
+                return '<tr>' +
+                    '<td><input class="form-check-input" type="checkbox" ' +
+                        (vhCdSelected.has(c.index) ? 'checked ' : '') +
+                        'onchange="vhCdToggle(' + c.index + ', this.checked)"></td>' +
+                    '<td class="text-muted small">' + c.index + '</td>' +
+                    '<td>' + escapeHtml(c.title || '(无标题)') + '</td>' +
+                    '<td class="small">' + (c.chars || 0) + '</td>' +
+                    '<td>' + chapterStatusBadge(c.status) + '</td>' +
+                    '<td class="small text-muted">' + chunkText + '</td>' +
+                    '</tr>';
+            }).join('') : '<tr><td colspan="6" class="text-center text-muted py-3">没有章节</td></tr>';
+
+            const selected = CHAPTERS.filter(c => vhCdSelected.has(c.index));
+            const chars = selected.reduce((sum, c) => sum + (c.chars || 0), 0);
+            const stats = vhChapterStats(selected);
+            const summaryEl = document.getElementById('vh-cd-summary');
+            if (summaryEl) {
+                summaryEl.textContent =
+                    `共 ${CHAPTERS.length} 章 · 已选 ${selected.length} 章 · 约 ${chars.toLocaleString()} 字 · ` +
+                    `${stats.chunks} 段 · 已完成 ${stats.done}`;
+            }
+            const info = document.getElementById('vh-cd-page-info');
+            if (info) {
+                info.textContent = `第 ${vhCdPageIndex + 1}/${pages} 页 · ${filtered.length} 章`;
+            }
+            const prev = document.getElementById('vh-cd-prev');
+            const next = document.getElementById('vh-cd-next');
+            if (prev) prev.disabled = vhCdPageIndex <= 0;
+            if (next) next.disabled = vhCdPageIndex >= pages - 1;
+        }
+
+        function vhCdToggle(index, checked) {
+            if (checked) vhCdSelected.add(index);
+            else vhCdSelected.delete(index);
+            vhCdRender();
+        }
+
+        function vhCdSelectAll(completedOnly) {
+            vhCdSelected = new Set(CHAPTERS
+                .filter(c => !completedOnly || c.status === 'done')
+                .map(c => c.index));
+            vhCdRender();
+        }
+
+        function vhCdSelectNone() {
+            vhCdSelected = new Set();
+            vhCdRender();
+        }
+
+        function vhCdSearch(value) {
+            vhCdSearchText = value || '';
+            vhCdPageIndex = 0;
+            vhCdRender();
+        }
+
+        function vhCdPage(delta) {
+            const filtered = vhCdFiltered();
+            const pages = Math.max(1, Math.ceil(filtered.length / VH_CD_PAGE_SIZE));
+            vhCdPageIndex = Math.min(Math.max(0, vhCdPageIndex + delta), pages - 1);
+            vhCdRender();
+        }
+
+        function vhOpenChapterDrawer(context) {
+            if (!CHAPTERS.length) {
+                showToast('还没有章节列表，请先在 STEP 02 解析章节', 'warning');
+                return;
+            }
+            const running = Object.keys(LOG_STATE || {}).some(task => LOG_STATE[task] && LOG_STATE[task].running);
+            if (running) showToast('任务运行中：修改章节选择不会影响已启动的任务', 'info');
+            vhCdSelected = new Set(CHAPTERS.filter(c => c.selected).map(c => c.index));
+            vhCdPageIndex = 0;
+            vhCdSearchText = '';
+            const search = document.getElementById('vh-cd-search');
+            if (search) search.value = '';
+            vhCdRender();
+            const title = document.getElementById('chapterDrawerTitle');
+            if (title) title.textContent = '选择章节 · STEP ' + String(context || VH_STEP).padStart(2, '0');
+            bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('chapterDrawer')).show();
+        }
+
+        async function vhCdApply() {
+            try {
+                const data = await API.post('/api/chapters/selection', {
+                    mode: 'set',
+                    selected_indices: [...vhCdSelected]
+                });
+                applyChapterData(data);
+                const drawer = bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('chapterDrawer'));
+                drawer.hide();
+                vhUpdateRangeSummaries();
+                if (VH_STEP === 5 && editorScope === 'selected' && typeof loadChunks === 'function') {
+                    loadChunks(true);
+                }
+                showToast('已更新章节选择：' + data.selected + '/' + data.total, 'success');
+            } catch (e) {
+                showToast('应用章节选择失败：' + e.message, 'error');
             }
         }
 
@@ -7263,16 +7571,19 @@
                 el.style.display = (VH_STEP === 3 ? '' : 'none');
             });
             if (panel) {
-                // STEP 02 上传拆章；STEP 03 生成脚本前在这里选章节（全选/全不选）。
-                panel.style.display = (VH_STEP === 2 || VH_STEP === 3) ? '' : 'none';
+                // STEP 02 上传拆章；STEP 03 用章节抽匣选择生成范围。
+                panel.style.display = (VH_STEP === 2) ? '' : 'none';
                 const uploadBlock = panel.querySelector('.vh-upload-block');
                 if (uploadBlock) uploadBlock.style.display = (VH_STEP === 2 ? '' : 'none');
                 const parseRow = panel.querySelector('.vh-chapter-parse-row');
-                if (parseRow) parseRow.style.display = (VH_STEP === 3 ? 'none' : '');
+                if (parseRow) parseRow.style.display = '';
             }
+            const range3 = document.getElementById('vh-range-step3');
+            if (range3) range3.style.display = (VH_STEP === 3) ? '' : 'none';
             vhUpdateWorkspaceHeader();
             vhUpdateStepHead();
             vhUpdateStepActions();
+            vhUpdateRangeSummaries();
             if (syncUrl) {
                 try {
                     const u = new URL(location.href);
@@ -7910,6 +8221,50 @@
             </div>
         </div>
     </div>
+    <div class="offcanvas offcanvas-end vh-chapter-drawer" tabindex="-1" id="chapterDrawer"
+         aria-labelledby="chapterDrawerTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="chapterDrawerTitle">选择章节</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body">
+            <div id="vh-cd-summary" class="vh-drawer-summary"></div>
+            <div class="vh-drawer-toolbar">
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdSelectAll(false)">全选</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdSelectAll(true)">全选已完成</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdSelectNone()">全不选</button>
+                <input type="search" class="form-control form-control-sm ms-auto" id="vh-cd-search"
+                       placeholder="搜索章节标题" style="max-width:240px;" oninput="vhCdSearch(this.value)">
+            </div>
+            <div class="table-responsive vh-drawer-table-wrap">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width:40px;"></th>
+                            <th style="width:60px;">#</th>
+                            <th>章节标题</th>
+                            <th style="width:80px;">字数</th>
+                            <th style="width:90px;">状态</th>
+                            <th style="width:80px;">分段</th>
+                        </tr>
+                    </thead>
+                    <tbody id="vh-cd-body"></tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <span id="vh-cd-page-info" class="small text-muted"></span>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="vh-cd-prev" onclick="vhCdPage(-1)">上一页</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="vh-cd-next" onclick="vhCdPage(1)">下一页</button>
+                </div>
+            </div>
+            <div class="vh-drawer-foot">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="offcanvas">取消</button>
+                <button type="button" class="btn btn-primary" onclick="vhCdApply()">应用</button>
+            </div>
+        </div>
+    </div>
+
     <div class="offcanvas offcanvas-end parsed-drawer" tabindex="-1" id="parsedDrawer"
          aria-labelledby="parsedDrawerTitle">
         <div class="offcanvas-header">

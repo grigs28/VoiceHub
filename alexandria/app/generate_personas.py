@@ -632,6 +632,7 @@ def main():
     parser.add_argument("--advanced", action="store_true", help="Batch the full script into per-character reference files before compiling voice personas")
     parser.add_argument("--batch-size", type=int, default=40, help="Script entries per advanced discovery batch")
     parser.add_argument("--speakers", default="", help="Optional comma-separated speaker allowlist")
+    parser.add_argument("--chapters", default="", help="Optional comma-separated chapter index allowlist")
     parser.add_argument("--narration-window", type=int, default=4, help="How many preceding narrator lines to include as intro context")
     args = parser.parse_args()
 
@@ -647,6 +648,24 @@ def main():
 
     with open(script_path, "r", encoding="utf-8") as f:
         script = json.load(f)
+
+    if args.chapters:
+        wanted_chapters = {
+            int(value) for value in str(args.chapters).split(",") if value.strip()
+        }
+        if wanted_chapters:
+            before = len(script)
+            scoped = []
+            for entry in script:
+                try:
+                    chapter_index = int(entry.get("chapter"))
+                except (TypeError, ValueError):
+                    continue
+                if chapter_index in wanted_chapters:
+                    scoped.append(entry)
+            script = scoped
+            print(f"Chapter scope: {sorted(wanted_chapters)} -> "
+                  f"{len(script)}/{before} script entries")
 
     # Collect sample lines per speaker + first-appearance narrator context
     samples = {}

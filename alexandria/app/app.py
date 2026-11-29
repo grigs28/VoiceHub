@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.33"
+APP_VERSION = "0.0.34"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -957,6 +957,7 @@ class ContextualReviewRequest(BaseModel):
 class GeneratePersonasRequest(BaseModel):
     advanced: bool = False
     batch_size: int = 40
+    chapters: Optional[List[int]] = None
 
 class PreparerConfig(BaseModel):
     audio_filename: str
@@ -1688,8 +1689,9 @@ class ChapterUpdateRequest(BaseModel):
 
 
 class ChapterSelectionRequest(BaseModel):
-    mode: str = "indices"  # all | none | indices
+    mode: str = "indices"  # all | none | indices | set
     indices: List[int] = []
+    selected_indices: Optional[List[int]] = None
     parsed_only: bool = False
     selected: Optional[bool] = None
 
@@ -1828,6 +1830,10 @@ async def select_chapters(request: ChapterSelectionRequest):
     elif request.mode == "none":
         for ch in doc["chapters"]:
             ch["selected"] = False
+    elif request.mode == "set":
+        wanted = set(request.selected_indices or [])
+        for ch in doc["chapters"]:
+            ch["selected"] = ch.get("index") in wanted
     else:
         wanted = set(request.indices)
         for ch in doc["chapters"]:
@@ -2230,6 +2236,11 @@ async def generate_personas(background_tasks: BackgroundTasks, request: Generate
         gc.collect()
 
     command = [sys.executable, "-u", "generate_personas.py"]
+    if request.chapters is not None:
+        wanted = sorted({int(c) for c in request.chapters})
+        if not wanted:
+            raise HTTPException(status_code=400, detail="请至少选择一个章节")
+        command.extend(["--chapters", ",".join(str(c) for c in wanted)])
     if request.advanced:
         batch_size = max(1, min(int(request.batch_size or 40), 200))
         command.extend(["--advanced", "--batch-size", str(batch_size)])
@@ -2839,9 +2850,27 @@ def _clear_script_parts():
 
 def _chapter_payload(doc):
     progress = _load_chapter_progress()
+    chunk_stats = {}
+    chunks = _load_json_file(CHUNKS_PATH, [])
+    if isinstance(chunks, list):
+        for chunk in chunks:
+            chapter_index = chunk.get("chapter")
+            if chapter_index is None:
+                continue
+            try:
+                key = int(chapter_index)
+            except (TypeError, ValueError):
+                continue
+            stat = chunk_stats.setdefault(key, {"total": 0, "done": 0, "failed": 0})
+            stat["total"] += 1
+            if chunk.get("status") == "done":
+                stat["done"] += 1
+            elif chunk.get("status") == "error":
+                stat["failed"] += 1
     chapters = []
     for ch in doc.get("chapters", []):
         p = progress.get(str(ch.get("index")), {})
+        stat = chunk_stats.get(ch["index"], {"total": 0, "done": 0, "failed": 0})
         chapters.append({
             "index": ch["index"],
             "title": ch.get("title", ""),
@@ -2850,6 +2879,9 @@ def _chapter_payload(doc):
             "status": p.get("status", "pending"),
             "entries": p.get("entries", 0),
             "error": p.get("error", ""),
+            "chunk_total": stat["total"],
+            "chunk_done": stat["done"],
+            "chunk_failed": stat["failed"],
         })
     return {
         "status": "ok",
