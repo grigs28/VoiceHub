@@ -7052,7 +7052,7 @@
         let VH_ACTIVE = '';
         let VH_STEP = 1;
         let VH_VIEW = 'library';
-        let VH_LOG_TASK = '';
+        let VH_LOG_TASK = 'all';
 
         const VH_STEP_TABS = {1: 'setup', 2: 'script', 3: 'script', 4: 'voices', 5: 'editor', 6: 'audio'};
         const VH_STEP_LABELS = {1: '解析配置', 2: '上传拆分章节', 3: '生成脚本', 4: '角色音色', 5: '音频编辑', 6: '合并与导出'};
@@ -7352,14 +7352,29 @@
             if (window.innerWidth <= 1300) rail.classList.toggle('is-open', !target);
         }
 
+        function vhAllLogLines() {
+            const rows = [];
+            Object.keys(LOG_TASK_LABELS).forEach(task => {
+                const st = LOG_STATE[task] || {};
+                (st.logs || []).forEach(line => rows.push(line));
+            });
+            // 各任务日志都带 [YYYY-MM-DD HH:MM:SS] 前缀，按时间合并。
+            rows.sort((a, b) => {
+                const ta = (String(a).match(/^\[([^\]]+)\]/) || [])[1] || '';
+                const tb = (String(b).match(/^\[([^\]]+)\]/) || [])[1] || '';
+                return ta.localeCompare(tb) || String(a).localeCompare(String(b));
+            });
+            return rows;
+        }
+
         function vhLogTaskOptions() {
             const sel = document.getElementById('vh-log-task');
             if (!sel) return;
             const tasks = Object.keys(LOG_TASK_LABELS);
-            const current = sel.value || VH_LOG_TASK;
-            sel.innerHTML = tasks.map(t => '<option value="' + t + '">' + LOG_TASK_LABELS[t] + '</option>').join('');
-            if (current) sel.value = current;
-            if (!sel.value && tasks.length) sel.value = tasks[0];
+            const current = sel.value || VH_LOG_TASK || 'all';
+            sel.innerHTML = '<option value="all">全部</option>' +
+                tasks.map(t => '<option value="' + t + '">' + LOG_TASK_LABELS[t] + '</option>').join('');
+            sel.value = (current === 'all' || tasks.includes(current)) ? current : 'all';
             VH_LOG_TASK = sel.value;
         }
 
@@ -7368,14 +7383,25 @@
             const body = document.getElementById('vh-log-rail-body');
             const badge = document.getElementById('vh-log-badge');
             if (!sel || !body) return;
-            VH_LOG_TASK = sel.value || VH_LOG_TASK;
+            VH_LOG_TASK = sel.value || VH_LOG_TASK || 'all';
+            let totalCount = 0;
+            let anyRunning = false;
             Object.keys(LOG_TASK_LABELS).forEach(key => {
+                const st = LOG_STATE[key];
+                totalCount += (st && (st.count || (st.logs || []).length)) || 0;
+                if (st && st.running) anyRunning = true;
                 const opt = sel.querySelector('option[value="' + key + '"]');
                 if (!opt) return;
-                const st = LOG_STATE[key];
                 opt.textContent = LOG_TASK_LABELS[key] + (st && st.count ? ' (' + st.count + ')' : '');
             });
-            const st = LOG_STATE[VH_LOG_TASK] || {running: false, logs: []};
+            const allOpt = sel.querySelector('option[value="all"]');
+            if (allOpt) allOpt.textContent = '全部' + (totalCount ? ' (' + totalCount + ')' : '');
+            let st;
+            if (VH_LOG_TASK === 'all') {
+                st = {running: anyRunning, logs: vhAllLogLines(), count: totalCount};
+            } else {
+                st = LOG_STATE[VH_LOG_TASK] || {running: false, logs: []};
+            }
             const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 24;
             body.innerText = (st.logs && st.logs.length) ? st.logs.join('\n') : '暂无日志。';
             if (forceScroll || atBottom) body.scrollTop = body.scrollHeight;
@@ -7386,17 +7412,37 @@
         }
 
         function vhStopLogTask() {
+            if (VH_LOG_TASK === 'all') {
+                const running = Object.keys(LOG_STATE).filter(t => LOG_STATE[t] && LOG_STATE[t].running);
+                if (!running.length) {
+                    showToast('当前没有运行中的任务', 'info');
+                    return;
+                }
+                running.forEach(t => stopTask(t));
+                return;
+            }
             if (VH_LOG_TASK) stopTask(VH_LOG_TASK);
         }
         async function vhClearLogTask() {
+            if (VH_LOG_TASK === 'all') {
+                if (!await showConfirm('清空全部任务的日志？')) return;
+                for (const task of Object.keys(LOG_TASK_LABELS)) {
+                    try { await API.post('/api/logs/' + task + '/clear', {}); } catch (e) {}
+                }
+                await refreshLogs();
+                vhRenderLogRail(true);
+                return;
+            }
             if (VH_LOG_TASK) await clearTaskLogs(VH_LOG_TASK);
         }
         function vhDownloadLogTask() {
-            const st = LOG_STATE[VH_LOG_TASK] || {logs: []};
-            const blob = new Blob([(st.logs || []).join('\n')], {type: 'text/plain'});
+            const logs = VH_LOG_TASK === 'all'
+                ? vhAllLogLines()
+                : ((LOG_STATE[VH_LOG_TASK] || {}).logs || []);
+            const blob = new Blob([logs.join('\n')], {type: 'text/plain'});
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = 'voicehub-' + VH_LOG_TASK + '.log';
+            a.download = 'voicehub-' + (VH_LOG_TASK || 'all') + '.log';
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         }

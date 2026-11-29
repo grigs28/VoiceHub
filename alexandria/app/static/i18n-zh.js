@@ -49,6 +49,7 @@
     "还没有解析结果，请先点“生成标注脚本”。": "No parsed script yet. Generate an annotated script first.",
     "用户名或密码错误": "Incorrect username or password",
     "运行日志": "Run logs",
+    "全部": "All",
     "空闲": "Idle",
     "运行中": "Running",
     "自动滚动": "Auto-scroll",
@@ -162,6 +163,7 @@
   };
   var EN_SKIP = {"SCRIPT": 1, "STYLE": 1, "CODE": 1, "PRE": 1, "TEXTAREA": 1};
   var EN_PATTERNS = [
+    [/^全部 \((\d+)\)$/, function (m) { return "All (" + m[1] + ")"; }],
     [/^第 (\d+)\/(\d+) 页 · 筛选后 (\d+) 条 · 全部 (\d+) 条$/, function (m) {
       return "Page " + m[1] + "/" + m[2] + " · " + m[3] + " filtered · " + m[4] + " total";
     }],
