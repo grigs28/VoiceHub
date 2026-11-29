@@ -5,12 +5,14 @@ import json
 import shutil
 import logging
 import base64
+import hashlib
+import hmac
 import secrets
 import uuid
 from fastapi import (FastAPI, UploadFile, File, Form, HTTPException,
                      BackgroundTasks, Request)
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, RedirectResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 from typing import List, Optional, Dict
@@ -37,6 +39,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
+APP_VERSION = "1.0.8"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -110,8 +113,40 @@ if _startup_chunks:
         print(f"Startup: reset {_reset_count} stuck 'generating' chunk(s) to 'pending'")
     del _startup_chunks, _reset_count
 
-class _BasicAuthMiddleware(BaseHTTPMiddleware):
-    """可选 HTTP Basic Auth；设置 VOICEHUB_AUTH_USER/PASS 后生效。"""
+def _session_secret():
+    return (os.environ.get("VOICEHUB_SESSION_SECRET")
+            or f"{os.environ.get('VOICEHUB_AUTH_USER', '')}:"
+               f"{os.environ.get('VOICEHUB_AUTH_PASS', '')}")
+
+
+def _cookie_secure():
+    return bool(os.environ.get("ALEXANDRIA_TLS_CERT"))
+
+
+def _sign_session(user):
+    exp = int(time.time()) + 7 * 24 * 3600
+    payload = f"{user}|{exp}"
+    sig = hmac.new(_session_secret().encode(), payload.encode(),
+                   hashlib.sha256).hexdigest()
+    return base64.urlsafe_b64encode(f"{payload}|{sig}".encode()).decode()
+
+
+def _verify_session(token):
+    try:
+        raw = base64.urlsafe_b64decode((token or "").encode()).decode()
+        user, exp, sig = raw.rsplit("|", 2)
+        if int(exp) < time.time():
+            return None
+        expected = hmac.new(_session_secret().encode(),
+                            f"{user}|{exp}".encode(),
+                            hashlib.sha256).hexdigest()
+        return user if hmac.compare_digest(sig, expected) else None
+    except Exception:
+        return None
+
+
+class _SessionAuthMiddleware(BaseHTTPMiddleware):
+    """Cookie 会话登录；设置 VOICEHUB_AUTH_USER/PASS 后生效。"""
 
     async def dispatch(self, request, call_next):
         user = os.environ.get("VOICEHUB_AUTH_USER", "")
@@ -119,22 +154,96 @@ class _BasicAuthMiddleware(BaseHTTPMiddleware):
         if not user or not pwd:
             request.state.user = "anonymous"
             return await call_next(request)
-        header = request.headers.get("authorization", "")
-        if header.startswith("Basic "):
-            try:
-                u, p = base64.b64decode(header[6:]).decode("utf-8").split(":", 1)
-            except Exception:
-                u = p = ""
-            if (secrets.compare_digest(u, user)
-                    and secrets.compare_digest(p, pwd)):
-                request.state.user = u
-                return await call_next(request)
-        return Response(
-            "Unauthorized", status_code=401,
-            headers={"WWW-Authenticate": 'Basic realm="VoiceHub"'})
+        path = request.url.path
+        if path == "/login" or path.startswith("/static/") or path == "/favicon.ico":
+            return await call_next(request)
+        session_user = _verify_session(request.cookies.get("voicehub_session"))
+        if session_user and hmac.compare_digest(session_user, user):
+            request.state.user = session_user
+            return await call_next(request)
+        if path.startswith("/api/") or path.startswith("/v1/"):
+            return JSONResponse({"detail": "未登录"}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
 
 
-app.add_middleware(_BasicAuthMiddleware)
+app.add_middleware(_SessionAuthMiddleware)
+
+_LOGIN_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>登录 · VoiceHub 书声</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<div class="container" style="max-width:420px;margin-top:10vh;">
+  <div class="card shadow-sm">
+    <div class="card-body p-4">
+      <h4 class="mb-1"><i class="fas fa-book-open me-2"></i>VoiceHub 书声</h4>
+      <div class="text-muted small mb-4">有声剧生产平台 · v__VERSION__</div>
+      <!--ERROR-->
+      <form method="post" action="/login">
+        <div class="mb-3">
+          <label class="form-label">用户名</label>
+          <input class="form-control" name="username" autocomplete="username" required autofocus>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">密码</label>
+          <input class="form-control" type="password" name="password" autocomplete="current-password" required>
+        </div>
+        <button class="btn btn-primary w-100" type="submit">登录</button>
+      </form>
+    </div>
+  </div>
+</div>
+</body>
+</html>"""
+
+
+def _login_page(error="", status=200):
+    html = _LOGIN_HTML.replace("__VERSION__", APP_VERSION)
+    if error:
+        html = html.replace(
+            "<!--ERROR-->",
+            f'<div class="alert alert-danger py-2">{error}</div>')
+    return Response(html, media_type="text/html", status_code=status)
+
+
+@app.get("/login")
+async def login_page():
+    return _login_page()
+
+
+@app.post("/login")
+async def login_submit(request: Request):
+    form = await request.form()
+    username = str(form.get("username") or "")
+    password = str(form.get("password") or "")
+    user = os.environ.get("VOICEHUB_AUTH_USER", "")
+    pwd = os.environ.get("VOICEHUB_AUTH_PASS", "")
+    if (user and pwd and secrets.compare_digest(username, user)
+            and secrets.compare_digest(password, pwd)):
+        resp = RedirectResponse("/", status_code=303)
+        resp.set_cookie(
+            "voicehub_session", _sign_session(username),
+            max_age=7 * 24 * 3600, httponly=True, samesite="lax",
+            secure=_cookie_secure())
+        return resp
+    return _login_page("用户名或密码错误", 401)
+
+
+@app.get("/logout")
+async def logout():
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie("voicehub_session")
+    return resp
+
+
+@app.get("/api/version")
+async def api_version():
+    return {"name": "VoiceHub 书声", "version": APP_VERSION}
 
 
 @app.get("/api/whoami")

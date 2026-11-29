@@ -61,7 +61,8 @@
 <body>
     <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
         <div class="container">
-            <a class="navbar-brand" href="#"><i class="fas fa-book-open me-2"></i>VoiceHub 书声</a>
+            <a class="navbar-brand" href="#"><i class="fas fa-book-open me-2"></i>VoiceHub 书声
+                <span class="badge bg-secondary ms-2" id="app-version-badge">—</span></a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
                 <span class="navbar-toggler-icon"></span>
             </button>
@@ -72,13 +73,36 @@
                     <li class="nav-item"><a class="nav-link nav-pipeline" data-tab="editor">3. Editor</a></li>
                     <li class="nav-item"><a class="nav-link nav-pipeline" data-tab="audio">4. Result</a></li>
                     <li class="nav-item"><a class="nav-link nav-pipeline" data-tab="setup">5. Setup</a></li>
-                    <li class="nav-item ms-3 border-start border-secondary ps-3"><a class="nav-link nav-advanced" data-tab="user-settings">用户设置</a></li>
-                    <li class="nav-item"><a class="nav-link nav-advanced" data-tab="designer">Designer</a></li>
+                    <li class="nav-item ms-3 border-start border-secondary ps-3"><a class="nav-link nav-advanced" data-tab="designer">Designer</a></li>
                     <li class="nav-item" id="nav-preparer" style="display:none;"><a class="nav-link nav-advanced" data-tab="preparer">Preparer</a></li>
                     <li class="nav-item"><a class="nav-link nav-advanced" data-tab="dataset-builder">Dataset</a></li>
                     <li class="nav-item"><a class="nav-link nav-advanced" data-tab="training">Training</a></li>
                 </ul>
                 <ul class="navbar-nav ms-auto align-items-center">
+                    <li class="nav-item dropdown">
+                        <a class="nav-link dropdown-toggle text-light" href="#" id="userMenu"
+                           role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fas fa-user-circle me-1"></i><span id="nav-user">—</span>
+                            <i class="fas fa-gear ms-2"></i>
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userMenu">
+                            <li><h6 class="dropdown-header">用户设置</h6></li>
+                            <li><span class="dropdown-item-text small">当前用户：<span id="settings-user">—</span></span></li>
+                            <li><span class="dropdown-item-text small">版本：<span id="app-version">—</span></span></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><span class="dropdown-item-text small">界面语言：<span id="settings-lang-current">中文</span></span></li>
+                            <li><button class="dropdown-item" type="button" onclick="setUILang('zh')">中文</button></li>
+                            <li><button class="dropdown-item" type="button" onclick="setUILang('en')">English</button></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><span class="dropdown-item-text small">存储目录：<span id="storage-host">—</span></span></li>
+                            <li><span class="dropdown-item-text small">上传：<span id="storage-uploads">—</span></span></li>
+                            <li><span class="dropdown-item-text small">生成：<span id="storage-audio">—</span></span></li>
+                            <li><span class="dropdown-item-text small">配置：<span id="storage-config">—</span></span></li>
+                            <li><span class="dropdown-item-text small">磁盘：<span id="storage-disk">—</span></span></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item text-danger" href="/logout">退出登录</a></li>
+                        </ul>
+                    </li>
                     <li class="nav-item small d-flex align-items-center" title="System Status">
                         <span id="sys-gpu" class="text-light d-flex align-items-center me-3"><i class="fas fa-microchip me-1 text-secondary"></i><span id="sys-gpu-val" style="font-family: monospace;">N/A</span></span>
                         <span id="sys-disk" class="text-light d-flex align-items-center"><i class="fas fa-hdd me-1 text-secondary"></i><span id="sys-disk-val" style="font-family: monospace;">N/A</span></span>
@@ -326,42 +350,6 @@
 
                         <button type="submit" class="btn btn-primary"><i class="fas fa-save me-2"></i>Save Configuration</button>
                     </form>
-                </div>
-            </div>
-        </div>
-
-        <!-- User Settings Tab -->
-        <div id="user-settings-tab" class="tab-content" style="display:none;">
-            <div class="card">
-                <div class="card-header">
-                    <h4><span class="step-indicator step-active">U</span>用户设置</h4>
-                </div>
-                <div class="card-body">
-                    <div class="mb-3">
-                        <label class="form-label">当前用户</label>
-                        <div id="settings-user" class="form-control-plaintext">—</div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">界面语言</label>
-                        <div>
-                            <button class="btn btn-sm btn-outline-primary me-2" onclick="setUILang('zh')">中文</button>
-                            <button class="btn btn-sm btn-outline-secondary" onclick="setUILang('en')">English</button>
-                        </div>
-                        <div class="form-text">当前：<span id="settings-lang-current">中文</span>；切换后页面会刷新。</div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">存储</label>
-                        <div class="small">
-                            <div>容器内数据目录：<code id="storage-data">—</code></div>
-                            <div>宿主存储目录：<code id="storage-host">—</code></div>
-                            <div>上传（宿主）：<code id="storage-uploads">—</code></div>
-                            <div>生成音频（宿主）：<code id="storage-audio">—</code></div>
-                            <div>配置（宿主）：<code id="storage-config">—</code></div>
-                            <div>磁盘：<span id="storage-disk">—</span></div>
-                        </div>
-                        <div class="form-text">存储路径由部署时的 HDD 挂载决定；配置保存在数据目录的 config.json。</div>
-                    </div>
-                    <div class="form-text">账号密码由管理员在服务端环境变量中配置（VOICEHUB_AUTH_USER / VOICEHUB_AUTH_PASS）。</div>
                 </div>
             </div>
         </div>
@@ -1134,6 +1122,7 @@
         // --- Navigation ---
         document.querySelectorAll('.nav-link').forEach(link => {
             link.addEventListener('click', (e) => {
+                if (e.target.closest('.dropdown')) return;
                 // Remove active class from all links
                 document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
                 // Add active to clicked
@@ -1157,8 +1146,6 @@
                     loadLoraModels();
                 } else if (e.target.dataset.tab === 'dataset-builder') {
                     dsbLoadProjects(dsbCurrentProject);
-                } else if (e.target.dataset.tab === 'user-settings') {
-                    loadUserSettings();
                 }
             });
         });
@@ -3984,20 +3971,32 @@
         }
 
         async function loadUserSettings() {
+            let user = '—';
             try {
                 const d = await API.get('/api/whoami');
-                document.getElementById('settings-user').textContent = d.user || 'anonymous';
+                user = d.user || 'anonymous';
             } catch (e) {
-                document.getElementById('settings-user').textContent = 'N/A';
+                user = 'N/A';
             }
+            document.getElementById('nav-user').textContent = user;
+            document.getElementById('settings-user').textContent = user;
+
+            let version = '—';
+            try {
+                const v = await API.get('/api/version');
+                version = v.version || '—';
+            } catch (e) {}
+            document.getElementById('app-version').textContent = version;
+            const badge = document.getElementById('app-version-badge');
+            if (badge) badge.textContent = version;
+
             let lang = 'zh';
             try { lang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
-            document.getElementById('settings-lang-current').textContent =
-                lang === 'en' ? 'English' : '中文';
+            const langEl = document.getElementById('settings-lang-current');
+            if (langEl) langEl.textContent = lang === 'en' ? 'English' : '中文';
             try {
                 const s = await API.get('/api/storage');
                 const host = s.host_data_dir || '';
-                document.getElementById('storage-data').textContent = s.data_dir || '—';
                 document.getElementById('storage-host').textContent = host || '—';
                 document.getElementById('storage-uploads').textContent =
                     host ? `${host}/uploads` : (s.uploads || '—');
