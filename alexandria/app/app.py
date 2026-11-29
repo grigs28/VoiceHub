@@ -2,6 +2,7 @@ import os
 import sys
 import gc
 import json
+import asyncio
 import shutil
 import logging
 import base64
@@ -39,7 +40,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.2"
+APP_VERSION = "0.0.3"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -180,6 +181,56 @@ def _verify_session(token):
         return None
 
 
+# --- 登录限速（内存态，按客户端 IP；防暴力破解） ---
+_LOGIN_MAX_FAILS = int(os.environ.get("VOICEHUB_LOGIN_MAX_FAILS", "5"))
+_LOGIN_WINDOW = float(os.environ.get("VOICEHUB_LOGIN_WINDOW", "600"))
+_LOGIN_LOCK_BASE = float(os.environ.get("VOICEHUB_LOGIN_LOCK_BASE", "300"))
+_LOGIN_LOCK_MAX = float(os.environ.get("VOICEHUB_LOGIN_LOCK_MAX", "3600"))
+_LOGIN_STATE_MAX = 4096
+_login_fails: Dict[str, list] = {}
+_login_locks: Dict[str, tuple] = {}
+_login_guard = threading.Lock()
+
+
+def _login_key(request):
+    ip = request.client.host if request.client else "unknown"
+    return (ip or "unknown")[:64]
+
+
+def _login_lock_remaining(key):
+    now = time.time()
+    with _login_guard:
+        until = _login_locks.get(key, (0.0, 0.0))[0]
+    return max(0, int(until - now))
+
+
+def _login_fail(key):
+    now = time.time()
+    with _login_guard:
+        fails = [t for t in _login_fails.get(key, []) if now - t < _LOGIN_WINDOW]
+        fails.append(now)
+        if len(fails) >= _LOGIN_MAX_FAILS:
+            _, streak = _login_locks.get(key, (0.0, 0.0))
+            delay = min(_LOGIN_LOCK_MAX,
+                        _LOGIN_LOCK_BASE * (2 ** min(int(streak), 10)))
+            _login_locks[key] = (now + delay, streak + 1)
+            fails = []
+        _login_fails[key] = fails
+        if len(_login_fails) + len(_login_locks) > _LOGIN_STATE_MAX:
+            for k, (until, _s) in list(_login_locks.items()):
+                if until <= now:
+                    _login_locks.pop(k, None)
+            for k, ts in list(_login_fails.items()):
+                if not ts or now - ts[-1] > _LOGIN_WINDOW:
+                    _login_fails.pop(k, None)
+
+
+def _login_success(key):
+    with _login_guard:
+        _login_fails.pop(key, None)
+        _login_locks.pop(key, None)
+
+
 class _SessionAuthMiddleware(BaseHTTPMiddleware):
     """Cookie 会话登录；设置 VOICEHUB_AUTH_USER/PASS 后生效。"""
 
@@ -257,19 +308,29 @@ async def login_page():
 
 @app.post("/login")
 async def login_submit(request: Request):
+    key = _login_key(request)
+    remaining = _login_lock_remaining(key)
+    if remaining:
+        resp = _login_page(
+            f"尝试次数过多，请 {remaining} 秒后再试", 429)
+        resp.headers["Retry-After"] = str(remaining)
+        return resp
     form = await request.form()
-    username = str(form.get("username") or "")
-    password = str(form.get("password") or "")
+    username = str(form.get("username") or "")[:128]
+    password = str(form.get("password") or "")[:1024]
     user = os.environ.get("VOICEHUB_AUTH_USER", "")
     pwd = os.environ.get("VOICEHUB_AUTH_PASS", "")
     if (user and pwd and secrets.compare_digest(username, user)
             and secrets.compare_digest(password, pwd)):
+        _login_success(key)
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(
             "voicehub_session", _sign_session(username),
             max_age=_SESSION_TTL, httponly=True, samesite="lax",
             secure=_cookie_secure())
         return resp
+    _login_fail(key)
+    await asyncio.sleep(0.5)  # 拖慢暴力破解节奏
     return _login_page("用户名或密码错误", 401)
 
 
