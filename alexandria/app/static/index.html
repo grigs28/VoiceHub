@@ -553,6 +553,42 @@
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
         }
         .log-window::selection { background: rgba(216, 185, 124, 0.35); }
+        .log-nav-btn {
+            border: 0;
+            background: transparent;
+            color: rgba(244, 239, 228, 0.7);
+            font-size: 0.82rem;
+            padding: 0.35rem 0.6rem;
+            display: inline-flex;
+            align-items: center;
+            border-radius: 4px;
+        }
+        .log-nav-btn:hover { color: #FFF7E8; background: rgba(244, 239, 228, 0.06); }
+        .log-dot {
+            display: none;
+            width: 7px;
+            height: 7px;
+            margin-left: 6px;
+            border-radius: 50%;
+            background: var(--cinnabar);
+            animation: logPulse 1.6s ease-out infinite;
+        }
+        .log-dot.show { display: inline-block; }
+        @keyframes logPulse {
+            0% { box-shadow: 0 0 0 0 rgba(166, 64, 47, 0.55); }
+            70% { box-shadow: 0 0 0 6px rgba(166, 64, 47, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(166, 64, 47, 0); }
+        }
+        [data-run-task].is-running {
+            background: #98372C !important;
+            border-color: #98372C !important;
+            color: #FFF8E9 !important;
+            box-shadow: 0 6px 14px -10px rgba(152, 55, 44, 0.9);
+        }
+        [data-run-task].is-running:hover {
+            background: #812C23 !important;
+            border-color: #812C23 !important;
+        }
 
         /* ── 编辑器小按钮 ─────────────────────────────────────── */
         .chunk-action-btn {
@@ -666,6 +702,13 @@
                             <li><button type="button" class="dropdown-item small" onclick="showCertHelp(event)">下载/安装 HTTPS 证书</button></li>
                             <li><a class="dropdown-item text-danger" href="/logout">退出登录</a></li>
                         </ul>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button" id="btn-global-logs" class="nav-link log-nav-btn"
+                                onclick="showGlobalLogs()" title="运行日志">
+                            <i class="fas fa-terminal me-1"></i><span class="d-none d-md-inline">日志</span>
+                            <span id="log-running-dot" class="log-dot"></span>
+                        </button>
                     </li>
                     <li class="nav-item small d-flex align-items-center" title="System Status">
                         <span id="sys-gpu" class="text-light d-flex align-items-center me-3"><i class="fas fa-microchip me-1 text-secondary"></i><span id="sys-gpu-val" style="font-family: monospace;">N/A</span></span>
@@ -952,18 +995,18 @@
                     </div>
 
                     <div class="d-grid gap-2">
-                        <button class="btn btn-success btn-lg" id="btn-gen-script">
+                        <button class="btn btn-success btn-lg" id="btn-gen-script" data-run-task="script" data-stop-label="停止生成">
                             <i class="fas fa-magic me-2"></i>Generate Annotated Script
                         </button>
                         <small class="text-muted" id="btn-gen-script-hint">Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.</small>
-                        <button class="btn btn-outline-secondary btn-lg" id="btn-review-script">
+                        <button class="btn btn-outline-secondary btn-lg" id="btn-review-script" data-run-task="review" data-stop-label="停止复查">
                             <i class="fas fa-check-double me-2"></i>Review Script (Optional)
                         </button>
                         <small class="text-muted">Runs a second LLM pass to fix speaker misattributions or formatting issues. Only needed if the generated script has problems.</small>
                         <div class="input-group mt-1">
                             <span class="input-group-text">Context Window</span>
                             <input type="number" class="form-control" id="review-context-window" value="4" min="1" max="12">
-                            <button class="btn btn-outline-primary" id="btn-review-script-contextual" type="button">
+                            <button class="btn btn-outline-primary" id="btn-review-script-contextual" type="button" data-run-task="review" data-stop-label="停止复查">
                                 <i class="fas fa-crosshairs me-2"></i>Contextual Review (+/- N)
                             </button>
                         </div>
@@ -1010,7 +1053,7 @@
                 <div class="card-body">
                     <p>Voices are detected from the generated script. Changes are saved automatically.</p>
                     <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
-                        <button class="btn btn-outline-primary" id="btn-gen-personas" onclick="generatePersonas()"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
+                        <button class="btn btn-outline-primary" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
                         <div class="form-check form-switch m-0">
                             <input class="form-check-input" type="checkbox" id="advanced-persona-toggle" onchange="toggleAdvancedPersonaOptions()">
                             <label class="form-check-label" for="advanced-persona-toggle">Advanced</label>
@@ -1179,7 +1222,7 @@
                     </div>
 
                     <div class="d-grid gap-2 d-md-flex mb-2">
-                        <button class="btn btn-success btn-lg flex-grow-1" id="btn-prep-start" onclick="startPreparer()">
+                        <button class="btn btn-success btn-lg flex-grow-1" id="btn-prep-start" onclick="startPreparer()" data-run-task="preparer" data-stop-label="停止预处理">
                             <i class="fas fa-cogs me-2"></i>Start Preparation
                         </button>
                         <button class="btn btn-outline-danger" id="btn-prep-cancel" style="display:none;" onclick="cancelPreparer()">
@@ -1288,7 +1331,7 @@
                             </select>
                         </div>
                         <div class="col-md-6 d-flex align-items-end">
-                            <button class="btn btn-success btn-lg" id="btn-lora-train" onclick="startLoraTraining()">
+                            <button class="btn btn-success btn-lg" id="btn-lora-train" onclick="startLoraTraining()" data-run-task="lora_training" data-stop-label="停止训练">
                                 <i class="fas fa-dumbbell me-1"></i>Start Training
                             </button>
                             <span id="lora-train-status" class="ms-3 text-muted"></span>
@@ -1483,12 +1526,12 @@
                         <tr>
                             <td class="text-center align-top" style="min-width:110px;"><button class="btn btn-primary btn-sm w-100" id="btn-play-seq" onclick="playSequence()"><i class="fas fa-play me-1"></i>Play Sequence</button></td>
                             <td class="align-middle text-muted px-1">|</td>
-                            <td class="text-center align-top" style="min-width:120px;"><button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)"><i class="fas fa-bolt me-1"></i>Render Pending</button></td>
+                            <td class="text-center align-top" style="min-width:120px;"><button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-bolt me-1"></i>Render Pending</button></td>
                             <td class="align-middle text-muted px-1">|</td>
-                            <td class="text-center align-top" style="min-width:120px;"><button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)"><i class="fas fa-redo me-1"></i>Regenerate All</button></td>
+                            <td class="text-center align-top" style="min-width:120px;"><button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-redo me-1"></i>Regenerate All</button></td>
                             <td class="text-center align-top"><button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button></td>
                             <td class="align-middle text-muted px-1">|</td>
-                            <td class="text-center align-top" style="min-width:100px;"><button class="btn btn-warning btn-sm w-100" id="btn-merge"><i class="fas fa-file-audio me-1"></i>Merge All</button></td>
+                            <td class="text-center align-top" style="min-width:100px;"><button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并"><i class="fas fa-file-audio me-1"></i>Merge All</button></td>
                         </tr>
                         <tr>
                             <td class="text-center text-muted" style="font-size:0.7rem;">Preview generated audio</td>
@@ -3223,6 +3266,12 @@
         // --- Polling Logic ---
         async function pollLogs(taskName, elementId) {
             const el = document.getElementById(elementId);
+            // 立即拉一次，避免“任务已在运行但日志窗口空白”
+            try {
+                const initial = await API.get(`/api/status/${taskName}`);
+                el.innerText = (initial.logs || []).join('\n');
+                el.scrollTop = el.scrollHeight;
+            } catch (e) { /* ignore */ }
             const interval = setInterval(async () => {
                 try {
                     const status = await API.get(`/api/status/${taskName}`);
@@ -4748,6 +4797,206 @@
             initParsedUI();
         }
 
+        // ── 统一日志中心 ──────────────────────────────────────────
+        const LOG_TASK_LABELS = {
+            script: '脚本生成',
+            review: '脚本复查',
+            persona: '角色音色',
+            audio: '音频渲染',
+            audacity_export: 'Audacity 导出',
+            m4b_export: 'M4B 导出',
+            lora_training: 'LoRA 训练',
+            dataset_gen: '数据集生成',
+            dataset_builder: '数据集构建',
+            preparer: '预处理',
+            batch_preparer: '批量预处理'
+        };
+        const STOP_LABEL_EN = {
+            '停止生成': 'Stop generating',
+            '停止复查': 'Stop review',
+            '停止渲染': 'Stop rendering',
+            '停止合并': 'Stop merging',
+            '停止训练': 'Stop training',
+            '停止预处理': 'Stop preparing'
+        };
+        let LOG_STATE = {};
+
+        function applyRunButtonState(task, running) {
+            document.querySelectorAll('[data-run-task="' + task + '"]').forEach(btn => {
+                if (running && !btn.classList.contains('is-running')) {
+                    btn.dataset.idleHtml = btn.innerHTML;
+                    btn.classList.add('is-running');
+                    const cn = btn.dataset.stopLabel || '停止';
+                    const label = document.documentElement.lang === 'en'
+                        ? (STOP_LABEL_EN[cn] || 'Stop') : cn;
+                    btn.innerHTML = '<i class="fas fa-stop me-1"></i>' + label;
+                } else if (!running && btn.classList.contains('is-running')) {
+                    btn.classList.remove('is-running');
+                    if (btn.dataset.idleHtml) btn.innerHTML = btn.dataset.idleHtml;
+                }
+            });
+        }
+
+        function pickScriptLogTask() {
+            const s = LOG_STATE.script || {}, r = LOG_STATE.review || {};
+            if (s.running) return 'script';
+            if (r.running) return 'review';
+            if ((s.logs || []).length) return 'script';
+            if ((r.logs || []).length) return 'review';
+            return null;
+        }
+
+        function setLogWindow(elementId, lines) {
+            const el = document.getElementById(elementId);
+            if (!el) return;
+            const text = (lines && lines.length) ? lines.join('\n') : '';
+            if (el.innerText === text) return;
+            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 24;
+            el.innerText = text;
+            if (atBottom) el.scrollTop = el.scrollHeight;
+        }
+
+        function updateTabLogWindows() {
+            const scriptTask = pickScriptLogTask();
+            if (scriptTask) setLogWindow('script-logs', LOG_STATE[scriptTask].logs);
+            if (LOG_STATE.audio) setLogWindow('audio-logs', LOG_STATE.audio.logs);
+            if (LOG_STATE.persona) setLogWindow('voices-logs', LOG_STATE.persona.logs);
+            if (LOG_STATE.lora_training) setLogWindow('lora-train-logs', LOG_STATE.lora_training.logs);
+        }
+
+        function buildLogTaskOptions() {
+            const sel = document.getElementById('logs-task');
+            if (!sel) return;
+            const current = sel.value;
+            sel.innerHTML = Object.keys(LOG_TASK_LABELS).map(key =>
+                '<option value="' + key + '">' + LOG_TASK_LABELS[key] + '</option>').join('');
+            if (current) sel.value = current;
+        }
+
+        function renderLogsModal(forceScroll) {
+            const sel = document.getElementById('logs-task');
+            if (!sel) return;
+            Object.keys(LOG_TASK_LABELS).forEach(key => {
+                const opt = sel.querySelector('option[value="' + key + '"]');
+                if (!opt) return;
+                const st = LOG_STATE[key];
+                opt.textContent = LOG_TASK_LABELS[key] +
+                    (st && st.count ? ' (' + st.count + ')' : '');
+            });
+            const task = sel.value || 'script';
+            const st = LOG_STATE[task] || {running: false, logs: [], count: 0};
+            const body = document.getElementById('logs-body');
+            if (!body) return;
+            const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 24;
+            body.innerText = (st.logs && st.logs.length) ? st.logs.join('\n') : '暂无日志。';
+            const auto = document.getElementById('logs-autoscroll');
+            if (forceScroll || (auto && auto.checked && atBottom)) {
+                body.scrollTop = body.scrollHeight;
+            }
+            const badge = document.getElementById('logs-status-badge');
+            badge.textContent = st.running ? '运行中' : '空闲';
+            badge.className = 'badge ms-2 ' + (st.running ? 'bg-warning text-dark' : 'bg-secondary');
+            document.getElementById('logs-stop').disabled = !st.running;
+            document.getElementById('logs-clear').disabled = !!st.running;
+        }
+
+        async function refreshLogs() {
+            if (document.hidden) return;
+            try {
+                LOG_STATE = await API.get('/api/logs');
+            } catch (e) {
+                return;
+            }
+            let anyRunning = false;
+            Object.keys(LOG_STATE).forEach(task => {
+                if (LOG_STATE[task].running) anyRunning = true;
+                applyRunButtonState(task, LOG_STATE[task].running);
+            });
+            const dot = document.getElementById('log-running-dot');
+            if (dot) dot.classList.toggle('show', anyRunning);
+            updateTabLogWindows();
+            const modalEl = document.getElementById('logsModal');
+            if (modalEl && modalEl.classList.contains('show')) renderLogsModal(false);
+        }
+
+        async function stopTask(task) {
+            try {
+                const r = await API.post('/api/logs/' + task + '/stop', {});
+                showToast(r.status === 'not_running' ? '任务已结束' : '正在停止任务…', 'info');
+                setTimeout(refreshLogs, 600);
+            } catch (e) {
+                showToast('停止失败：' + e.message, 'error');
+            }
+        }
+
+        async function clearTaskLogs(task) {
+            if (!await showConfirm('清空该任务的日志？')) return;
+            try {
+                await API.post('/api/logs/' + task + '/clear', {});
+                await refreshLogs();
+                renderLogsModal(true);
+            } catch (e) {
+                showToast('清空失败：' + e.message, 'error');
+            }
+        }
+
+        function downloadCurrentLogs() {
+            const task = document.getElementById('logs-task').value || 'script';
+            const st = LOG_STATE[task] || {logs: []};
+            const blob = new Blob([(st.logs || []).join('\n')], {type: 'text/plain'});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'voicehub-' + task + '.log';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        }
+
+        function showGlobalLogs() {
+            const modalEl = document.getElementById('logsModal');
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            refreshLogs().then(() => {
+                const sel = document.getElementById('logs-task');
+                const running = Object.keys(LOG_STATE).find(k => LOG_STATE[k].running);
+                if (running && !(LOG_STATE[sel.value] || {}).running) sel.value = running;
+                renderLogsModal(true);
+            });
+        }
+
+        function initLogsUI() {
+            buildLogTaskOptions();
+            document.getElementById('logs-task').addEventListener('change', () => {
+                renderLogsModal(true);
+            });
+            document.getElementById('logs-refresh').addEventListener('click', () => {
+                refreshLogs().then(() => renderLogsModal(false));
+            });
+            document.getElementById('logs-stop').addEventListener('click', () => {
+                stopTask(document.getElementById('logs-task').value);
+            });
+            document.getElementById('logs-clear').addEventListener('click', () => {
+                clearTaskLogs(document.getElementById('logs-task').value);
+            });
+            document.getElementById('logs-download').addEventListener('click', downloadCurrentLogs);
+            document.addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-run-task].is-running');
+                if (!btn) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+                stopTask(btn.dataset.runTask);
+            }, true);
+            document.addEventListener('click', (e) => {
+                if (e.target.closest('[data-run-task]')) setTimeout(refreshLogs, 800);
+            });
+            refreshLogs();
+            setInterval(refreshLogs, 2500);
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initLogsUI);
+        } else {
+            initLogsUI();
+        }
+
         // Init
         loadConfig();
         loadUserSettings();
@@ -4910,6 +5159,38 @@
             }, 1000);
         }
     </script>
+    <div class="modal fade" id="logsModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">运行日志</h5>
+                    <span id="logs-status-badge" class="badge bg-secondary ms-2">空闲</span>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-2 mb-2 align-items-center">
+                        <div class="col-md-4">
+                            <select id="logs-task" class="form-select form-select-sm"></select>
+                        </div>
+                        <div class="col-md-8">
+                            <div class="d-flex flex-wrap gap-1 justify-content-md-end align-items-center">
+                                <div class="form-check form-check-inline mb-0 me-2">
+                                    <input class="form-check-input" type="checkbox" id="logs-autoscroll" checked>
+                                    <label class="form-check-label small" for="logs-autoscroll">自动滚动</label>
+                                </div>
+                                <button id="logs-refresh" class="btn btn-sm btn-outline-secondary" type="button">刷新</button>
+                                <button id="logs-stop" class="btn btn-sm btn-outline-danger" type="button">停止任务</button>
+                                <button id="logs-clear" class="btn btn-sm btn-outline-secondary" type="button">清空</button>
+                                <button id="logs-download" class="btn btn-sm btn-outline-secondary" type="button">下载</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="logs-body" class="log-window" style="height:60vh;white-space:pre-wrap;margin:0;"></div>
+                    <div class="small text-muted mt-2">任务在服务端后台运行，可关闭浏览器；重新打开后可在“日志”中继续查看。</div>
+                </div>
+            </div>
+        </div>
+    </div>
     <div class="modal fade" id="parsedModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">

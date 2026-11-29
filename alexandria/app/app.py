@@ -40,7 +40,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.9"
+APP_VERSION = "0.0.10"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -800,14 +800,14 @@ class BatchPreparerRequest(BaseModel):
 
 # Global state for process tracking
 process_state = {
-    "script": {"running": False, "logs": []},
+    "script": {"running": False, "logs": [], "cancel": False, "process": None},
     "persona": {"running": False, "logs": [], "cancel": False, "process": None},
-    "audio": {"running": False, "logs": [], "cancel": False},
-    "audacity_export": {"running": False, "logs": []},
-    "m4b_export": {"running": False, "logs": []},
-    "review": {"running": False, "logs": []},
-    "lora_training": {"running": False, "logs": []},
-    "dataset_gen": {"running": False, "logs": []},
+    "audio": {"running": False, "logs": [], "cancel": False, "process": None},
+    "audacity_export": {"running": False, "logs": [], "cancel": False},
+    "m4b_export": {"running": False, "logs": [], "cancel": False},
+    "review": {"running": False, "logs": [], "cancel": False, "process": None},
+    "lora_training": {"running": False, "logs": [], "cancel": False, "process": None},
+    "dataset_gen": {"running": False, "logs": [], "cancel": False},
     "dataset_builder": {"running": False, "logs": [], "cancel": False},
     "preparer": {"running": False, "logs": [], "cancel": False, "process": None, "status": "idle", "output_file": None},
     "batch_preparer": {"running": False, "logs": [], "cancel": False, "tasks": [], "current_task_idx": -1},
@@ -818,6 +818,7 @@ def run_process(command: List[str], task_name: str):
     state = process_state[task_name]
     state["running"] = True
     state["logs"] = []
+    state["cancel"] = False
 
     logger.info(f"Starting task {task_name}: {' '.join(command)}")
 
@@ -1302,6 +1303,56 @@ async def get_status(task_name: str):
     state = dict(process_state[task_name])
     state.pop("process", None)
     return state
+
+
+@app.get("/api/logs")
+async def get_all_logs():
+    """统一日志入口：返回所有任务的运行状态与最近日志。"""
+    out = {}
+    for name, st in process_state.items():
+        logs = st.get("logs") or []
+        out[name] = {
+            "running": bool(st.get("running")),
+            "count": len(logs),
+            "logs": logs[-800:],
+        }
+    return out
+
+
+@app.post("/api/logs/{task_name}/stop")
+async def stop_task(task_name: str):
+    """停止某个任务：设置取消标志并终止子进程（如存在）。"""
+    st = process_state.get(task_name)
+    if st is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if not st.get("running"):
+        return {"status": "not_running"}
+    st["cancel"] = True
+    st.setdefault("logs", []).append("收到停止请求，正在终止任务...")
+    proc = st.get("process")
+    terminated = False
+    if proc is not None and getattr(proc, "poll", lambda: 0)() is None:
+        try:
+            proc.terminate()
+            terminated = True
+        except Exception:
+            pass
+    if proc is None and task_name not in (
+            "audio", "preparer", "batch_preparer",
+            "dataset_builder", "dataset_gen"):
+        st["running"] = False
+    return {"status": "stopping" if (terminated or st.get("running")) else "stopped"}
+
+
+@app.post("/api/logs/{task_name}/clear")
+async def clear_task_logs(task_name: str):
+    st = process_state.get(task_name)
+    if st is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if st.get("running"):
+        raise HTTPException(status_code=400, detail="任务运行中，无法清空日志")
+    st["logs"] = []
+    return {"status": "cleared"}
 
 @app.get("/api/voices")
 async def get_voices():

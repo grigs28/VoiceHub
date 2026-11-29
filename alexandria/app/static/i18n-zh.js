@@ -48,6 +48,32 @@
     "没有匹配的条目": "No matching entries",
     "还没有解析结果，请先点“生成标注脚本”。": "No parsed script yet. Generate an annotated script first.",
     "用户名或密码错误": "Incorrect username or password",
+    "运行日志": "Run logs",
+    "空闲": "Idle",
+    "运行中": "Running",
+    "自动滚动": "Auto-scroll",
+    "刷新": "Refresh",
+    "停止任务": "Stop task",
+    "清空": "Clear",
+    "下载": "Download",
+    "暂无日志。": "No logs yet.",
+    "清空该任务的日志？": "Clear the logs for this task?",
+    "正在停止任务…": "Stopping the task…",
+    "任务已结束": "The task has already finished",
+    "停止失败：": "Failed to stop: ",
+    "清空失败：": "Failed to clear: ",
+    "任务在服务端后台运行，可关闭浏览器；重新打开后可在“日志”中继续查看。": "Tasks run in the background on the server, so you can close the browser; reopen the logs to continue watching.",
+    "脚本生成": "Script generation",
+    "脚本复查": "Script review",
+    "角色音色": "Personas",
+    "音频渲染": "Audio rendering",
+    "Audacity 导出": "Audacity export",
+    "M4B 导出": "M4B export",
+    "LoRA 训练": "LoRA training",
+    "数据集生成": "Dataset generation",
+    "数据集构建": "Dataset builder",
+    "预处理": "Preparer",
+    "批量预处理": "Batch preparer",
     "用户名": "Username",
     "密码": "Password",
     "登录": "Sign in",
@@ -65,7 +91,9 @@
     [/^加载失败：([\s\S]*)$/, function (m) { return "Load failed: " + m[1]; }],
     [/^尝试次数过多，请 (\d+) 秒后再试$/, function (m) {
       return "Too many attempts. Try again in " + m[1] + " seconds.";
-    }]
+    }],
+    [/^停止失败：([\s\S]*)$/, function (m) { return "Failed to stop: " + m[1]; }],
+    [/^清空失败：([\s\S]*)$/, function (m) { return "Failed to clear: " + m[1]; }]
   ];
 
   if (uiLang === "en") {
@@ -560,6 +588,16 @@
     [/^Split into (\d+) narration segments at paragraph\/sentence boundaries$/, function (m) {
       return "已按段落/句子切分为 " + m[1] + " 段旁白";
     }],
+    [/^Split into (\d+) chunks at paragraph\/sentence boundaries$/, function (m) {
+      return "已按段落/句子切分为 " + m[1] + " 个分段";
+    }],
+    [/^Chunk size:\s*(\d+) chars, Max tokens:\s*(\d+)$/, function (m) {
+      return "分段大小：" + m[1] + " 字符，最大 Token：" + m[2];
+    }],
+    [/^Processing chunk (\d+)\/(\d+) \((\d+) chars\)\.\.\.$/, function (m) {
+      return "正在处理分段 " + m[1] + "/" + m[2] + "（" + m[3] + " 字符）...";
+    }],
+    [/^Banned tokens:\s*(.+)$/, function (m) { return "禁用 Token：" + m[1]; }],
     [/^Single-speaker mode: attributing all narration to '(.+)'$/, function (m) {
       return "单说话人模式：全部旁白归给 \"" + m[1] + "\"";
     }],
