@@ -1910,7 +1910,8 @@
             font-weight: 600;
         }
         .vh-log-body {
-            flex: 1;
+            flex: 1 1 55%;
+            min-height: 120px;
             margin: 0;
             overflow: auto;
             padding: 10px 12px;
@@ -1921,6 +1922,66 @@
             font-size: var(--fs-small);
             line-height: 1.55;
         }
+        .vh-job-progress {
+            flex: 0 0 190px;
+            min-height: 0;
+            padding: 8px 10px 10px;
+            overflow: auto;
+            border-top: 1px solid var(--border);
+            background: var(--surface);
+        }
+        .vh-job-progress-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            color: var(--muted);
+            font-size: var(--fs-small);
+            font-weight: 600;
+        }
+        .vh-job-progress-head .badge { padding: 0 7px; font-size: var(--fs-tag); }
+        .vh-job-empty { color: var(--muted); font-size: var(--fs-hint); padding: 6px 2px; }
+        .vh-job-item {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 7px 8px;
+            margin-bottom: 6px;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .vh-job-item:hover { border-color: var(--teal); }
+        .vh-job-item.is-recent { background: transparent; cursor: pointer; }
+        .vh-job-status {
+            flex: none;
+            padding: 0 6px;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            font-size: var(--fs-tag);
+            line-height: 1.5;
+        }
+        .vh-job-status.is-ok { color: var(--teal); border-color: rgba(45, 212, 191, 0.4); }
+        .vh-job-status.is-error { color: var(--danger); border-color: var(--border-danger); }
+        .vh-job-status.is-stop { color: var(--status-warning-text); border-color: rgba(240, 180, 92, 0.4); }
+        .vh-job-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        .vh-job-title { flex: 1 1 auto; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+        .vh-job-stage { color: var(--muted); font-size: var(--fs-hint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .vh-job-pct { flex: none; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-tag); }
+        .vh-job-bar { height: 5px; overflow: hidden; background: var(--paper); border-radius: 999px; }
+        .vh-job-bar span { display: block; height: 100%; background: var(--teal); border-radius: 999px; transition: width 0.3s ease; }
+        .vh-job-stop {
+            flex: none;
+            padding: 0 6px;
+            border: 1px solid var(--danger);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--danger);
+            font-size: var(--fs-tag);
+            line-height: 1.5;
+        }
+        .vh-job-stop:hover { background: var(--danger); color: var(--on-danger); }
         .vh-log-line {
             display: flex;
             align-items: flex-start;
@@ -1954,6 +2015,7 @@
         .vh-log-rail.collapsed { width: 44px; }
         .vh-log-rail.collapsed .vh-log-head span,
         .vh-log-rail.collapsed .vh-log-body,
+        .vh-log-rail.collapsed .vh-job-progress,
         .vh-log-rail.collapsed .vh-log-foot,
         .vh-log-rail.collapsed select { display: none; }
 
@@ -1993,6 +2055,7 @@
         body.log-collapsed .vh-log-rail .badge,
         body.log-collapsed .vh-log-rail select,
         body.log-collapsed .vh-log-rail .vh-log-body,
+        body.log-collapsed .vh-log-rail .vh-job-progress,
         body.log-collapsed .vh-log-rail .vh-log-foot,
         body.log-collapsed .vh-log-rail .px-2 { display: none !important; }
         body.log-collapsed .vh-log-rail .vh-log-head { padding: 6px; border: 0; }
@@ -3010,8 +3073,8 @@
                         </label>
                         <button class="btn btn-sm btn-outline-info" onclick="dsbExport()"><i class="fas fa-file-export me-1"></i>Export JSON</button>
                         <div class="ms-auto d-flex gap-2">
-                            <button class="btn btn-sm btn-success" id="dsb-btn-gen-all" onclick="dsbGenerateAll(false)"><i class="fas fa-play me-1"></i>Generate Pending</button>
-                            <button class="btn btn-sm btn-outline-success" id="dsb-btn-regen-all" onclick="dsbGenerateAll(true)"><i class="fas fa-redo me-1"></i>Regen All</button>
+                            <button class="btn btn-sm btn-success" id="dsb-btn-gen-all" onclick="dsbGenerateAll(false)" data-run-task="dataset_builder" data-stop-label="停止生成"><i class="fas fa-play me-1"></i>Generate Pending</button>
+                            <button class="btn btn-sm btn-outline-success" id="dsb-btn-regen-all" onclick="dsbGenerateAll(true)" data-run-task="dataset_builder" data-stop-label="停止生成"><i class="fas fa-redo me-1"></i>Regen All</button>
                             <button class="btn btn-sm btn-danger" id="dsb-btn-cancel" onclick="dsbCancel()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button>
                         </div>
                     </div>
@@ -3251,6 +3314,13 @@
             <button class="btn btn-sm btn-outline-secondary" onclick="vhDownloadLogTask()">下载</button>
         </div>
         <div class="vh-log-body" id="vh-log-rail-body">暂无日志。</div>
+        <div class="vh-job-progress" aria-label="任务进度">
+            <div class="vh-job-progress-head">
+                <span><i class="fas fa-tasks me-1"></i>任务进度</span>
+                <span class="badge" id="vh-job-count">0</span>
+            </div>
+            <div class="vh-job-list" id="vh-job-list"></div>
+        </div>
     </aside>
     <div id="toast-container" class="position-fixed bottom-0 end-0 p-3" style="z-index: 1090;"></div>
 
@@ -7396,12 +7466,17 @@
         }
 
         async function stopTask(task) {
+            const isRunning = (LOG_STATE[task] && LOG_STATE[task].running)
+                || (task === 'pipeline' && VH_PIPELINE.running);
+            if (isRunning) vhMarkJobStopping(task);
             try {
                 const r = await API.post('/api/logs/' + task + '/stop', {});
                 showToast(r.status === 'not_running' ? '任务已结束' : '正在停止任务…', 'info');
                 setTimeout(refreshLogs, 600);
             } catch (e) {
                 showToast('停止失败：' + e.message, 'error');
+                delete VH_JOB_RECENT[task];
+                vhRenderJobProgress();
             }
         }
 
@@ -7446,20 +7521,24 @@
             document.getElementById('logs-refresh').addEventListener('click', () => {
                 refreshLogs().then(() => renderLogsModal(false));
             });
-            document.getElementById('logs-stop').addEventListener('click', () => {
-                stopTask(document.getElementById('logs-task').value);
+            document.getElementById('logs-stop').addEventListener('click', async () => {
+                const task = document.getElementById('logs-task').value;
+                if (!await showConfirm('确定停止「' + vhTaskLabel(task) + '」？当前进度会保留。')) return;
+                stopTask(task);
             });
             document.getElementById('logs-clear').addEventListener('click', () => {
                 clearTaskLogs(document.getElementById('logs-task').value);
             });
             document.getElementById('logs-download').addEventListener('click', downloadCurrentLogs);
-            document.addEventListener('click', (e) => {
+            document.addEventListener('click', async (e) => {
                 const btn = e.target.closest('[data-run-task].is-running');
                 if (!btn) return;
                 e.preventDefault();
                 e.stopPropagation();
                 e.stopImmediatePropagation();
-                stopTask(btn.dataset.runTask);
+                const task = btn.dataset.runTask;
+                if (!await showConfirm('确定停止「' + vhTaskLabel(task) + '」？当前进度会保留，可稍后继续。')) return;
+                stopTask(task);
             }, true);
             document.addEventListener('click', (e) => {
                 if (e.target.closest('[data-run-task]')) setTimeout(refreshLogs, 800);
@@ -7482,6 +7561,8 @@
         let VH_LOG_TASK = 'all';
         let VH_PIPELINE = {running: false, novel_id: '', stage: '', error: ''};
         let VH_PIPELINE_POLL = null;
+        let VH_JOB_RECENT = {};
+        let VH_JOB_LAST_RUNNING = {};
 
         const VH_STEP_TABS = {1: 'setup', 2: 'script', 3: 'script', 4: 'voices', 5: 'editor', 6: 'audio'};
         const VH_STEP_LABELS = {1: '解析配置', 2: '上传拆分章节', 3: '生成脚本', 4: '角色音色', 5: '音频编辑', 6: '合并与导出'};
@@ -7564,10 +7645,10 @@
                     '<div class="vh-novel-stages">' + pills + '</div>' +
                     '<div class="vh-novel-actions">' +
                     '<button class="btn btn-sm btn-primary" onclick="event.stopPropagation();vhOpenNovel(\'' + n.id + '\')">' + vhNextLabel(n) + '</button>' +
-                    '<button class="btn btn-sm btn-outline-primary" onclick="event.stopPropagation();vhRunPipeline(\'' + n.id + '\')" ' +
-                    (pipeBusy || !canRun ? 'disabled ' : '') +
-                    'title="' + (canRun ? '自动完成未完成的步骤并输出分章音频' : '请先上传源文件') + '">' +
-                    '<i class="fas fa-bolt me-1"></i>' + (pipeThis ? '转录中…' : '一键转录') + '</button>' +
+                    '<button class="btn btn-sm ' + (pipeThis ? 'btn-outline-danger' : 'btn-outline-primary') + '" onclick="event.stopPropagation();vhRunPipeline(\'' + n.id + '\')" ' +
+                    ((pipeBusy && !pipeThis) || !canRun ? 'disabled ' : '') +
+                    'title="' + (canRun ? (pipeThis ? '停止一键转录' : '自动完成未完成的步骤并输出分章音频') : '请先上传源文件') + '">' +
+                    '<i class="fas ' + (pipeThis ? 'fa-stop' : 'fa-bolt') + ' me-1"></i>' + (pipeThis ? '停止' : '一键转录') + '</button>' +
                     '<button class="btn btn-sm btn-outline-danger" onclick="event.stopPropagation();vhDeleteNovel(\'' + n.id + '\')">删除</button>' +
                     '</div></article>';
             }).join('');
@@ -7738,12 +7819,27 @@
                 vhLoadNovels();
             } else if (VH_PIPELINE.running && prev.stage !== VH_PIPELINE.stage) {
                 if (VH_NOVELS.length) vhRenderNovels();
+                vhRenderJobProgress();
+            }
+        }
+
+        async function vhStopPipeline() {
+            if (!await showConfirm('确定停止「一键转录」？当前进度会保留，稍后可继续。')) return;
+            try {
+                await API.post('/api/logs/pipeline/stop', {});
+                showToast('正在停止一键转录…', 'info');
+            } catch (e) {
+                showToast('停止失败：' + e.message, 'error');
             }
         }
 
         async function vhRunPipeline(id) {
             if (VH_PIPELINE.running) {
-                showToast('一键转录正在运行：' + (VH_PIPELINE.stage || '处理中'), 'info');
+                if (VH_PIPELINE.novel_id === id) {
+                    await vhStopPipeline();
+                } else {
+                    showToast('一键转录正在运行：' + (VH_PIPELINE.stage || '处理中'), 'info');
+                }
                 return;
             }
             try {
@@ -7756,6 +7852,7 @@
                 const sel = document.getElementById('vh-log-task');
                 if (sel) sel.value = 'pipeline';
                 vhRenderLogRail(true);
+                vhRenderJobProgress();
                 if (window.innerWidth <= 1300) {
                     const rail = document.getElementById('vh-log-rail');
                     if (rail) rail.classList.add('is-open');
@@ -8056,6 +8153,152 @@
             VH_LOG_TASK = sel.value;
         }
 
+        function vhTaskLabel(task) {
+            return LOG_TASK_LABELS[task] || task;
+        }
+
+        function vhParseJobProgress(task, logs) {
+            let pct = null;
+            let detail = '';
+            const recent = (logs || []).slice(-120);
+            for (let i = recent.length - 1; i >= 0; i -= 1) {
+                const line = String(recent[i]).replace(/^\[[^\]]+\]\s*/, '');
+                let m = line.match(/Progress:\s*(\d+)\/(\d+)/i);
+                if (m) {
+                    pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                    detail = m[1] + '/' + m[2];
+                    break;
+                }
+                m = line.match(/\[第\s*(\d+)\/(\d+)\s*章\]/);
+                if (m) {
+                    pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                    detail = '第 ' + m[1] + '/' + m[2] + ' 章';
+                    break;
+                }
+                m = line.match(/(\d+)\/(\d+)\s*个分段/);
+                if (m) {
+                    pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                    detail = m[1] + '/' + m[2] + ' 段';
+                    break;
+                }
+                m = line.match(/(?:Generating|Processing|Rendering|Batch)\s+(\d+)\/(\d+)/i);
+                if (m) {
+                    pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                    detail = m[1] + '/' + m[2];
+                    break;
+                }
+            }
+            const lastLine = recent.length
+                ? String(recent[recent.length - 1]).replace(/^\[[^\]]+\]\s*/, '')
+                : '';
+            if (task === 'pipeline' && VH_PIPELINE.stage) {
+                detail = VH_PIPELINE.stage + (detail ? ' · ' + detail : '');
+            } else if (!detail) {
+                detail = lastLine.slice(0, 90) || '运行中';
+            }
+            return {pct, detail};
+        }
+
+        function vhJobFinishStatus(task) {
+            const logs = ((LOG_STATE[task] || {}).logs || []).slice(-80);
+            const tail = logs.join('\n');
+            let status = '完成';
+            let level = 'ok';
+            if (task === 'pipeline' && VH_PIPELINE.error) {
+                status = '失败';
+                level = 'error';
+            } else if (/取消|停止|中止|cancel|aborted/i.test(tail)) {
+                status = '已停止';
+                level = 'stop';
+            } else if (/失败|错误|异常|failed|error|exception/i.test(tail)) {
+                status = '失败';
+                level = 'error';
+            }
+            const lastLine = logs.length
+                ? String(logs[logs.length - 1]).replace(/^\[[^\]]+\]\s*/, '').slice(0, 90)
+                : (status === '完成' ? '任务结束' : status);
+            return {status, level, detail: lastLine, until: Date.now() + 120000};
+        }
+
+        function vhMarkJobStopping(task) {
+            VH_JOB_RECENT[task] = {
+                status: '停止中', level: 'stop', detail: '等待任务结束…',
+                until: Date.now() + 120000
+            };
+            vhRenderJobProgress();
+        }
+
+        function vhRenderJobProgress() {
+            const list = document.getElementById('vh-job-list');
+            const count = document.getElementById('vh-job-count');
+            if (!list) return;
+            const running = Object.keys(LOG_TASK_LABELS).filter(task =>
+                LOG_STATE[task] && LOG_STATE[task].running);
+            if (VH_PIPELINE.running && !running.includes('pipeline')) {
+                running.push('pipeline');
+            }
+            running.sort((a, b) => (a === 'pipeline' ? -1 : b === 'pipeline' ? 1 : 0));
+            const runningSet = new Set(running);
+            Object.keys(VH_JOB_LAST_RUNNING).forEach(task => {
+                if (!runningSet.has(task)) VH_JOB_RECENT[task] = vhJobFinishStatus(task);
+                delete VH_JOB_LAST_RUNNING[task];
+            });
+            running.forEach(task => {
+                const record = VH_JOB_RECENT[task];
+                if (!record || record.status !== '停止中') delete VH_JOB_RECENT[task];
+                VH_JOB_LAST_RUNNING[task] = true;
+            });
+            const now = Date.now();
+            Object.keys(VH_JOB_RECENT).forEach(task => {
+                if (!VH_JOB_RECENT[task] || VH_JOB_RECENT[task].until < now) {
+                    delete VH_JOB_RECENT[task];
+                }
+            });
+            if (count) count.textContent = running.length + Object.keys(VH_JOB_RECENT).length;
+            const runningHtml = running.map(task => {
+                const info = vhParseJobProgress(task, (LOG_STATE[task] || {}).logs || []);
+                const stopping = VH_JOB_RECENT[task] && VH_JOB_RECENT[task].status === '停止中';
+                const width = info.pct === null ? 0 : info.pct;
+                const pctText = stopping ? '停止中' : (info.pct === null ? '运行中' : info.pct + '%');
+                return '<div class="vh-job-item" onclick="vhSelectLogTask(\'' + task + '\')">' +
+                    '<div class="vh-job-line">' +
+                    '<span class="vh-job-title">' + escapeHtml(vhTaskLabel(task)) + '</span>' +
+                    '<span class="vh-job-pct">' + pctText + '</span>' +
+                    (stopping ? '' : '<button type="button" class="vh-job-stop" onclick="event.stopPropagation();vhStopJob(\'' + task + '\')">停止</button>') +
+                    '</div>' +
+                    '<div class="vh-job-bar"><span style="width:' + width + '%"></span></div>' +
+                    '<div class="vh-job-stage">' + escapeHtml(stopping ? '正在停止，等待任务结束…' : info.detail) + '</div>' +
+                    '</div>';
+            }).join('');
+            const recentHtml = Object.keys(VH_JOB_RECENT).filter(task =>
+                !runningSet.has(task)).sort((a, b) =>
+                VH_JOB_RECENT[b].until - VH_JOB_RECENT[a].until).map(task => {
+                const info = VH_JOB_RECENT[task];
+                return '<div class="vh-job-item is-recent" onclick="vhSelectLogTask(\'' + task + '\')">' +
+                    '<div class="vh-job-line">' +
+                    '<span class="vh-job-title">' + escapeHtml(vhTaskLabel(task)) + '</span>' +
+                    '<span class="vh-job-status is-' + info.level + '">' + escapeHtml(info.status) + '</span>' +
+                    '</div>' +
+                    '<div class="vh-job-stage">' + escapeHtml(info.detail) + '</div>' +
+                    '</div>';
+            }).join('');
+            list.innerHTML = (runningHtml + recentHtml) ||
+                '<div class="vh-job-empty">暂无运行任务</div>';
+        }
+
+        function vhSelectLogTask(task) {
+            const sel = document.getElementById('vh-log-task');
+            if (!sel) return;
+            sel.value = task;
+            VH_LOG_TASK = task;
+            vhRenderLogRail(true);
+        }
+
+        async function vhStopJob(task) {
+            if (!await showConfirm('确定停止「' + vhTaskLabel(task) + '」？当前进度会保留，可稍后继续。')) return;
+            stopTask(task);
+        }
+
         function vhRenderLogRail(forceScroll) {
             const sel = document.getElementById('vh-log-task');
             const body = document.getElementById('vh-log-rail-body');
@@ -8091,24 +8334,30 @@
                 body.innerHTML = html;
                 body._vhLogHtml = html;
             }
-            if (forceScroll || atBottom) body.scrollTop = body.scrollHeight;
+            body.scrollTop = body.scrollHeight;
             if (badge) {
                 badge.textContent = st.running ? '运行中' : '空闲';
                 badge.className = 'badge ' + (st.running ? 'bg-warning text-dark' : 'bg-secondary');
             }
+            vhRenderJobProgress();
         }
 
-        function vhStopLogTask() {
+        async function vhStopLogTask() {
             if (VH_LOG_TASK === 'all') {
                 const running = Object.keys(LOG_STATE).filter(t => LOG_STATE[t] && LOG_STATE[t].running);
+                if (VH_PIPELINE.running && !running.includes('pipeline')) running.push('pipeline');
                 if (!running.length) {
                     showToast('当前没有运行中的任务', 'info');
                     return;
                 }
+                if (!await showConfirm('确定停止全部 ' + running.length + ' 个运行中的任务？')) return;
                 running.forEach(t => stopTask(t));
                 return;
             }
-            if (VH_LOG_TASK) stopTask(VH_LOG_TASK);
+            if (VH_LOG_TASK) {
+                if (!await showConfirm('确定停止「' + vhTaskLabel(VH_LOG_TASK) + '」？当前进度会保留。')) return;
+                stopTask(VH_LOG_TASK);
+            }
         }
         async function vhClearLogTask() {
             if (VH_LOG_TASK === 'all') {
@@ -8453,7 +8702,7 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-                    <button type="button" class="btn btn-warning" id="merge-start">开始合并</button>
+                    <button type="button" class="btn btn-warning" id="merge-start" data-run-task="audio" data-stop-label="停止合并">开始合并</button>
                 </div>
             </div>
         </div>
