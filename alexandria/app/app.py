@@ -7,7 +7,8 @@ import logging
 import base64
 import secrets
 import uuid
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks
+from fastapi import (FastAPI, UploadFile, File, Form, HTTPException,
+                     BackgroundTasks, Request)
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -34,9 +35,9 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("AlexandriaUI")
+logger = logging.getLogger("VoiceHubUI")
 
-app = FastAPI(title="Alexandria Audiobook")
+app = FastAPI(title="VoiceHub 书声")
 
 # Paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -116,6 +117,7 @@ class _BasicAuthMiddleware(BaseHTTPMiddleware):
         user = os.environ.get("VOICEHUB_AUTH_USER", "")
         pwd = os.environ.get("VOICEHUB_AUTH_PASS", "")
         if not user or not pwd:
+            request.state.user = "anonymous"
             return await call_next(request)
         header = request.headers.get("authorization", "")
         if header.startswith("Basic "):
@@ -125,6 +127,7 @@ class _BasicAuthMiddleware(BaseHTTPMiddleware):
                 u = p = ""
             if (secrets.compare_digest(u, user)
                     and secrets.compare_digest(p, pwd)):
+                request.state.user = u
                 return await call_next(request)
         return Response(
             "Unauthorized", status_code=401,
@@ -132,6 +135,11 @@ class _BasicAuthMiddleware(BaseHTTPMiddleware):
 
 
 app.add_middleware(_BasicAuthMiddleware)
+
+
+@app.get("/api/whoami")
+async def whoami(request: Request):
+    return {"user": getattr(request.state, "user", "anonymous")}
 
 # --- System Helpers ---
 
@@ -1340,7 +1348,8 @@ def _safe_join(base: str, *parts) -> str:
 
 def _safe_preparer_name(name: str) -> str:
     base = os.path.basename(name or "")
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", base):
+    if (not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", base)
+            or not re.search(r"[A-Za-z0-9]", base)):
         raise HTTPException(status_code=400, detail="非法文件名")
     return base
 
@@ -2510,29 +2519,30 @@ async def preparer_start(
         state["status"] = "running"
         state["output_file"] = None
         state["process"] = None
+        try:
+            cmd = [sys.executable, "-u", PREPARER_SCRIPT_PATH,
+                   "--audio", audio_path,
+                   "--output", output_path,
+                   "--lang", config.lang,
+                   "--min-confidence", str(config.min_confidence),
+                   "--min-snr", str(config.min_snr)]
 
-        cmd = [sys.executable, "-u", PREPARER_SCRIPT_PATH,
-               "--audio", audio_path,
-               "--output", output_path,
-               "--lang", config.lang,
-               "--min-confidence", str(config.min_confidence),
-               "--min-snr", str(config.min_snr)]
+            rc = _stream_subprocess_to_logs(cmd, BASE_DIR, state)
 
-        rc = _stream_subprocess_to_logs(cmd, BASE_DIR, state)
-
-        if state.get("cancel"):
-            state["status"] = "cancelled"
-            state["logs"].append("Preparer cancelled.")
-        elif rc == 0:
-            state["status"] = "done"
-            state["output_file"] = config.output_filename
-            state["logs"].append("Preparer completed successfully.")
-        else:
-            state["status"] = "failed"
-            state["logs"].append(f"Preparer failed (exit code {rc}).")
-
-        state["running"] = False
-        state["process"] = None
+            if state.get("cancel"):
+                state["status"] = "cancelled"
+                state["logs"].append("Preparer cancelled.")
+            elif rc == 0:
+                state["status"] = "done"
+                state["output_file"] = config.output_filename
+                state["logs"].append("Preparer completed successfully.")
+            else:
+                state["status"] = "failed"
+                state["logs"].append(f"Preparer failed (exit code {rc}).")
+        finally:
+            # 无论成功/异常都复位，避免 running 卡死导致后续请求一直 400
+            state["running"] = False
+            state["process"] = None
 
     background_tasks.add_task(_run)
     return {"status": "started"}
@@ -2609,46 +2619,47 @@ async def preparer_batch_start(request: BatchPreparerRequest, background_tasks: 
         state["logs"] = [f"Starting batch of {len(request.tasks)} tasks..."]
         state["tasks"] = [{"audio": t.audio_filename, "status": "pending"} for t in request.tasks]
         state["current_task_idx"] = -1
+        try:
+            for i, task in enumerate(request.tasks):
+                if state["cancel"]:
+                    state["logs"].append("Batch cancelled.")
+                    break
 
-        for i, task in enumerate(request.tasks):
-            if state["cancel"]:
-                state["logs"].append("Batch cancelled.")
-                break
+                state["current_task_idx"] = i
+                state["tasks"][i]["status"] = "running"
 
-            state["current_task_idx"] = i
-            state["tasks"][i]["status"] = "running"
+                audio_path = _safe_join(UPLOADS_DIR, task.audio_filename)
+                if not os.path.exists(audio_path):
+                    state["logs"].append(f"[{i+1}/{len(request.tasks)}] Skipping — audio not found: {task.audio_filename}")
+                    state["tasks"][i]["status"] = "failed"
+                    continue
 
-            audio_path = _safe_join(UPLOADS_DIR, task.audio_filename)
-            if not os.path.exists(audio_path):
-                state["logs"].append(f"[{i+1}/{len(request.tasks)}] Skipping — audio not found: {task.audio_filename}")
-                state["tasks"][i]["status"] = "failed"
-                continue
+                state["logs"].append(f"--- [{i+1}/{len(request.tasks)}] {task.audio_filename} ---")
+                output_path = _safe_join(
+                    PREPARER_OUTPUT_DIR, task.output_filename)
 
-            state["logs"].append(f"--- [{i+1}/{len(request.tasks)}] {task.audio_filename} ---")
-            output_path = _safe_join(
-                PREPARER_OUTPUT_DIR, task.output_filename)
+                cmd = [sys.executable, "-u", PREPARER_SCRIPT_PATH,
+                       "--audio", audio_path,
+                       "--output", output_path,
+                       "--lang", request.lang,
+                       "--min-confidence", str(request.min_confidence),
+                       "--min-snr", str(request.min_snr)]
 
-            cmd = [sys.executable, "-u", PREPARER_SCRIPT_PATH,
-                   "--audio", audio_path,
-                   "--output", output_path,
-                   "--lang", request.lang,
-                   "--min-confidence", str(request.min_confidence),
-                   "--min-snr", str(request.min_snr)]
+                rc = _stream_subprocess_to_logs(cmd, BASE_DIR, state, log_prefix=f"[{i+1}] ")
 
-            rc = _stream_subprocess_to_logs(cmd, BASE_DIR, state, log_prefix=f"[{i+1}] ")
-
-            if state.get("cancel"):
-                state["tasks"][i]["status"] = "cancelled"
-                break
-            elif rc == 0:
-                state["tasks"][i]["status"] = "done"
-                state["logs"].append(f"[{i+1}] Done: {task.audio_filename}")
-            else:
-                state["tasks"][i]["status"] = "failed"
-                state["logs"].append(f"[{i+1}] Failed (exit {rc}): {task.audio_filename}")
-
-        state["running"] = False
-        state["logs"].append("Batch processing finished.")
+                if state.get("cancel"):
+                    state["tasks"][i]["status"] = "cancelled"
+                    break
+                elif rc == 0:
+                    state["tasks"][i]["status"] = "done"
+                    state["logs"].append(f"[{i+1}] Done: {task.audio_filename}")
+                else:
+                    state["tasks"][i]["status"] = "failed"
+                    state["logs"].append(f"[{i+1}] Failed (exit {rc}): {task.audio_filename}")
+        finally:
+            state["logs"].append("Batch processing finished.")
+            state["running"] = False
+            state["process"] = None
 
     background_tasks.add_task(_run)
     return {"status": "started", "task_count": len(request.tasks)}

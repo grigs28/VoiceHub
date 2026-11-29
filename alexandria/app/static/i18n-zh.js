@@ -1,8 +1,14 @@
 /* VoiceHub: 中文 UI 本地化层（可逆，不改上游 HTML/JS）。 */
 (function () {
   "use strict";
+  var uiLang = null;
+  try { uiLang = localStorage.getItem("voicehub_lang"); } catch (e) {}
+  if (uiLang === "en") {
+    document.documentElement.lang = "en";
+    return;
+  }
   var MAP = {
-  "Alexandria Audiobook": "Alexandria 有声书",
+  "Alexandria Audiobook": "VoiceHub 书声",
   "1. Setup": "1. 设置",
   "2. Script": "2. 脚本",
   "3. Voices": "3. 音色",
@@ -281,7 +287,12 @@
   "for batch context and": "表示批次上下文，",
   "Grad Accum Steps": "梯度累积步数",
   "-1 (random)": "-1（随机）",
-  "The ancient library stood at the crossroads of two forgotten paths, its weathered stone walls covered in ivy.": "古老的图书馆矗立在两条被遗忘的小路交汇处，斑驳的石墙上爬满了常春藤。"
+  "The ancient library stood at the crossroads of two forgotten paths, its weathered stone walls covered in ivy.": "古老的图书馆矗立在两条被遗忘的小路交汇处，斑驳的石墙上爬满了常春藤。",
+  "1. Script": "1. 脚本",
+  "2. Voices": "2. 音色",
+  "3. Editor": "3. 编辑器",
+  "4. Result": "4. 结果",
+  "5. Setup": "5. 配置"
 };
   var PATTERNS = [
     [/^Failed to load file:\s*([\s\S]*)$/, function (m) { return "文件加载失败：" + m[1]; }],
@@ -350,7 +361,7 @@
   }
   function setup() {
     document.documentElement.lang = "zh-CN";
-    document.title = "Alexandria 有声书";
+    document.title = "VoiceHub 书声";
     translateElement(document.body);
     var obs = new MutationObserver(function (records) {
       for (var i = 0; i < records.length; i++) {
