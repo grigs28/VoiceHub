@@ -530,6 +530,26 @@
         .modal-title { font-size: 1.15rem; }
         .modal-footer { border-top: 1px solid var(--line); }
         .modal-backdrop.show { opacity: 0.55; background: #0F1A18; }
+        .parsed-drawer {
+            --bs-offcanvas-width: min(1100px, 94vw);
+            background: var(--paper-card);
+            border-left: 1px solid var(--line);
+        }
+        .parsed-drawer .offcanvas-header {
+            border-bottom: 1px solid var(--line);
+            padding: 1rem 1.35rem;
+        }
+        .parsed-drawer .offcanvas-title { font-size: 1.15rem; }
+        .parsed-drawer .offcanvas-body {
+            display: flex;
+            flex-direction: column;
+            padding: 1rem 1.35rem;
+        }
+        .parsed-table-wrap {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: auto;
+        }
         .toast {
             background: var(--ink-soft);
             border: 1px solid rgba(216, 185, 124, 0.25) !important;
@@ -4908,8 +4928,8 @@
 
         async function showParsedResult(e) {
             if (e) e.preventDefault();
-            bootstrap.Modal.getOrCreateInstance(
-                document.getElementById('parsedModal')).show();
+            bootstrap.Offcanvas.getOrCreateInstance(
+                document.getElementById('parsedDrawer')).show();
             document.getElementById('parsed-summary').textContent = '加载中...';
             document.getElementById('parsed-body').innerHTML = '';
             document.getElementById('parsed-speaker').innerHTML =
@@ -5665,50 +5685,47 @@
             </div>
         </div>
     </div>
-    <div class="modal fade" id="parsedModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-xl modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">解析结果</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+    <div class="offcanvas offcanvas-end parsed-drawer" tabindex="-1" id="parsedDrawer"
+         aria-labelledby="parsedDrawerTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="parsedDrawerTitle">解析结果</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body">
+            <div id="parsed-summary" class="small text-muted mb-2"></div>
+            <div class="row g-2 mb-2">
+                <div class="col-md-3">
+                    <select id="parsed-speaker" class="form-select form-select-sm">
+                        <option value="">全部说话人</option>
+                    </select>
                 </div>
-                <div class="modal-body">
-                    <div id="parsed-summary" class="small text-muted mb-2"></div>
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-3">
-                            <select id="parsed-speaker" class="form-select form-select-sm">
-                                <option value="">全部说话人</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <input id="parsed-search" class="form-control form-control-sm" placeholder="搜索文本 / 说话人 / 表演指令">
-                        </div>
-                        <div class="col-md-3 text-md-end">
-                            <a id="parsed-download" class="btn btn-sm btn-outline-secondary" download="annotated_script.json">
-                                <i class="fas fa-download me-1"></i>下载 JSON
-                            </a>
-                        </div>
-                    </div>
-                    <div class="table-responsive" style="max-height:62vh;">
-                        <table class="table table-sm table-hover align-middle mb-0">
-                            <thead class="table-light" style="position:sticky;top:0;z-index:1;">
-                                <tr>
-                                    <th style="width:60px;">#</th>
-                                    <th style="width:130px;">说话人</th>
-                                    <th>文本</th>
-                                    <th style="width:26%;">表演指令</th>
-                                </tr>
-                            </thead>
-                            <tbody id="parsed-body"></tbody>
-                        </table>
-                    </div>
-                    <div class="d-flex justify-content-between align-items-center mt-2">
-                        <span id="parsed-page-info" class="small text-muted"></span>
-                        <div>
-                            <button id="parsed-prev" class="btn btn-sm btn-outline-secondary" type="button">上一页</button>
-                            <button id="parsed-next" class="btn btn-sm btn-outline-secondary" type="button">下一页</button>
-                        </div>
-                    </div>
+                <div class="col-md-6">
+                    <input id="parsed-search" class="form-control form-control-sm" placeholder="搜索文本 / 说话人 / 表演指令">
+                </div>
+                <div class="col-md-3 text-md-end">
+                    <a id="parsed-download" class="btn btn-sm btn-outline-secondary" download="annotated_script.json">
+                        <i class="fas fa-download me-1"></i>下载 JSON
+                    </a>
+                </div>
+            </div>
+            <div class="table-responsive parsed-table-wrap">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light" style="position:sticky;top:0;z-index:1;">
+                        <tr>
+                            <th style="width:60px;">#</th>
+                            <th style="width:130px;">说话人</th>
+                            <th>文本</th>
+                            <th style="width:26%;">表演指令</th>
+                        </tr>
+                    </thead>
+                    <tbody id="parsed-body"></tbody>
+                </table>
+            </div>
+            <div class="d-flex justify-content-between align-items-center mt-2">
+                <span id="parsed-page-info" class="small text-muted"></span>
+                <div>
+                    <button id="parsed-prev" class="btn btn-sm btn-outline-secondary" type="button">上一页</button>
+                    <button id="parsed-next" class="btn btn-sm btn-outline-secondary" type="button">下一页</button>
                 </div>
             </div>
         </div>
