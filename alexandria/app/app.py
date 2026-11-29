@@ -722,13 +722,18 @@ async def storage_info():
         disk = {"total": usage.total, "used": usage.used, "free": usage.free}
     except Exception:
         disk = {}
+    host_base = os.environ.get("VOICEHUB_HOST_DATA_DIR", "").rstrip("/")
+    active = active_novel_id()
+    host_novel = f"{host_base}/novels/{active}" if host_base and active else ""
     return {
+        "novel_id": active,
         "data_dir": data_dir,
-        "host_data_dir": os.environ.get("VOICEHUB_HOST_DATA_DIR", ""),
-        "uploads": os.path.join(data_dir, "uploads"),
-        "voicelines": os.path.join(data_dir, "voicelines"),
-        "designed_voices": os.path.join(data_dir, "designed_voices"),
-        "clone_voices": os.path.join(data_dir, "clone_voices"),
+        "host_data_dir": host_novel or os.environ.get("VOICEHUB_HOST_DATA_DIR", ""),
+        "uploads": (host_novel + "/uploads") if host_novel else os.path.join(data_dir, "uploads"),
+        "voicelines": (host_novel + "/voicelines") if host_novel else os.path.join(data_dir, "voicelines"),
+        "designed_voices": (host_novel + "/designed_voices") if host_novel else os.path.join(data_dir, "designed_voices"),
+        "clone_voices": (host_novel + "/clone_voices") if host_novel else os.path.join(data_dir, "clone_voices"),
+        "config": (f"{host_base}/config.json" if host_base else os.path.join(data_dir, "config.json")),
         "disk": disk,
     }
 

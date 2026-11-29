@@ -856,7 +856,7 @@
         </div>
         <nav class="vh-nav" aria-label="主菜单">
             <button type="button" class="vh-nav-item active" data-nav="library" onclick="vhShowLibrary()"><i class="fas fa-layer-group"></i>我的小说</button>
-            <button type="button" class="vh-nav-item" data-nav="workspace" onclick="vhShowWorkspace()"><i class="fas fa-pen-nib"></i>小说工作台</button>
+            <button type="button" class="vh-nav-item" data-nav="workspace" onclick="vhShowWorkspace()"><i class="fas fa-pen-nib"></i>工作台</button>
             <div class="vh-nav-label">高级工具</div>
             <button type="button" class="vh-nav-item" data-nav="designer" onclick="vhShowTool('designer')"><i class="fas fa-wand-magic-sparkles"></i>音色设计</button>
             <button type="button" class="vh-nav-item" data-nav="dataset-builder" onclick="vhShowTool('dataset-builder')"><i class="fas fa-flask"></i>数据集</button>
@@ -865,8 +865,8 @@
         </nav>
         <div class="vh-sidebar-footer">
             <button type="button" class="vh-nav-item" onclick="vhToggleLogRail()"><i class="fas fa-terminal"></i>运行日志</button>
-            <button type="button" class="vh-nav-item" onclick="vhToggleTheme()"><i class="fas fa-circle-half-stroke"></i>深色 / 浅色</button>
-            <button type="button" class="vh-nav-item" data-nav="setup" onclick="vhShowTool('setup')"><i class="fas fa-gear"></i>系统设置</button>
+            <button type="button" class="vh-nav-item" onclick="vhToggleTheme()"><i class="fas fa-circle-half-stroke"></i>主题切换</button>
+            <button type="button" class="vh-nav-item" onclick="vhOpenUserMenu()"><i class="fas fa-gear"></i>用户设置</button>
         </div>
     </aside>
 
@@ -983,11 +983,12 @@
                 <div class="ms-auto small text-muted" id="vh-workspace-stats"></div>
             </div>
             <nav class="vh-phase-bar" aria-label="制作阶段">
-                <button class="vh-phase-step" data-step="1" onclick="vhShowStep(1)"><span class="n">STEP 01</span><span class="t">拆分章节</span><span class="s">上传与分章</span></button>
-                <button class="vh-phase-step" data-step="2" onclick="vhShowStep(2)"><span class="n">STEP 02</span><span class="t">生成脚本</span><span class="s">逐章生成</span></button>
-                <button class="vh-phase-step" data-step="3" onclick="vhShowStep(3)"><span class="n">STEP 03</span><span class="t">角色音色</span><span class="s">角色与音色</span></button>
-                <button class="vh-phase-step" data-step="4" onclick="vhShowStep(4)"><span class="n">STEP 04</span><span class="t">音频编辑</span><span class="s">渲染与合并</span></button>
-                <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)"><span class="n">STEP 05</span><span class="t">合并与导出</span><span class="s">结果下载</span></button>
+                <button class="vh-phase-step" data-step="1" onclick="vhShowStep(1)"><span class="n">STEP 01</span><span class="t">解析配置</span><span class="s">LLM / TTS / 提示词</span></button>
+                <button class="vh-phase-step" data-step="2" onclick="vhShowStep(2)"><span class="n">STEP 02</span><span class="t">上传拆分章节</span><span class="s">上传与分章</span></button>
+                <button class="vh-phase-step" data-step="3" onclick="vhShowStep(3)"><span class="n">STEP 03</span><span class="t">生成脚本</span><span class="s">逐章生成</span></button>
+                <button class="vh-phase-step" data-step="4" onclick="vhShowStep(4)"><span class="n">STEP 04</span><span class="t">角色音色</span><span class="s">角色与音色</span></button>
+                <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)"><span class="n">STEP 05</span><span class="t">音频编辑</span><span class="s">渲染与合并</span></button>
+                <button class="vh-phase-step" data-step="6" onclick="vhShowStep(6)"><span class="n">STEP 06</span><span class="t">合并与导出</span><span class="s">结果下载</span></button>
             </nav>
         </section>
 
@@ -6028,8 +6029,8 @@
         let VH_VIEW = 'library';
         let VH_LOG_TASK = '';
 
-        const VH_STEP_TABS = {1: 'script', 2: 'script', 3: 'voices', 4: 'editor', 5: 'audio'};
-        const VH_STEP_LABELS = {1: '拆分章节', 2: '生成脚本', 3: '角色音色', 4: '音频编辑', 5: '合并与导出'};
+        const VH_STEP_TABS = {1: 'setup', 2: 'script', 3: 'script', 4: 'voices', 5: 'editor', 6: 'audio'};
+        const VH_STEP_LABELS = {1: '解析配置', 2: '上传拆分章节', 3: '生成脚本', 4: '角色音色', 5: '音频编辑', 6: '合并与导出'};
         const VH_PHASE_RANK = {uploaded: 0, chapters: 1, script: 2, voices: 3, audio: 4, done: 5};
 
         function vhActiveNovel() {
@@ -6039,7 +6040,7 @@
         function vhChooseStep(novel) {
             if (!novel) return 1;
             const rank = VH_PHASE_RANK[novel.phase] || 0;
-            if (rank >= 5) return 5;
+            if (rank >= 5) return 6;
             if (rank >= 4) return 5;
             if (rank >= 3) return 4;
             if (rank >= 2) return 3;
@@ -6091,7 +6092,7 @@
             }
             grid.innerHTML = list.map(n => {
                 const rank = VH_PHASE_RANK[n.phase] || 0;
-                const pills = [1,2,3,4,5].map(i => {
+                const pills = [1,2,3,4,5,6].map(i => {
                     const cls = rank >= i ? 'done' : (i === vhChooseStep(n) ? 'active' : '');
                     return '<span class="vh-stage-pill ' + cls + '">' + i + ' ' + VH_STEP_LABELS[i] + '</span>';
                 }).join('');
@@ -6177,7 +6178,7 @@
         }
 
         function vhShowStep(step, syncUrl = true) {
-            VH_STEP = Math.min(5, Math.max(1, step || 1));
+            VH_STEP = Math.min(6, Math.max(1, step || 1));
             VH_VIEW = 'workspace';
             document.getElementById('library-view').style.display = 'none';
             document.getElementById('workspace-head').style.display = '';
@@ -6187,9 +6188,9 @@
             activateTab(tab, false);
             const panel = document.getElementById('chapter-step-panel');
             document.querySelectorAll('.script-gen-only').forEach(el => {
-                el.style.display = (VH_STEP === 2 ? '' : 'none');
+                el.style.display = (VH_STEP === 3 ? '' : 'none');
             });
-            if (panel) panel.style.display = (VH_STEP === 1 ? '' : 'none');
+            if (panel) panel.style.display = (VH_STEP === 2 ? '' : 'none');
             vhUpdateWorkspaceHeader();
             if (syncUrl) {
                 try {
@@ -6250,6 +6251,11 @@
             } finally {
                 input.value = '';
             }
+        }
+
+        function vhOpenUserMenu() {
+            const el = document.getElementById('userMenu');
+            if (el) bootstrap.Dropdown.getOrCreateInstance(el).show();
         }
 
         function vhToggleTheme() {
@@ -6349,7 +6355,7 @@
             const wanted = params.get('novel');
             const step = parseInt(params.get('step') || '0', 10);
             if (wanted && wanted === VH_ACTIVE) {
-                VH_STEP = step >= 1 && step <= 5 ? step : vhChooseStep(vhActiveNovel());
+                VH_STEP = step >= 1 && step <= 6 ? step : vhChooseStep(vhActiveNovel());
                 vhShowStep(VH_STEP, false);
             } else {
                 vhShowLibrary();
