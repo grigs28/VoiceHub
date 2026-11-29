@@ -966,19 +966,124 @@ class BatchPreparerRequest(BaseModel):
     min_confidence: float = 0.85
     min_snr: int = 25
 
+# ── 日志落盘：每条任务日志追加到 /app/data/logs/<task>/YYYY-MM-DD.jsonl ──
+_LOG_LOCK = threading.Lock()
+_LOG_KEEP_DAYS = 30
+_LOG_MAX_BYTES = 500 * 1024 * 1024
+_log_write_counter = 0
+
+
+def _task_log_dir(task_name):
+    return os.path.join(DATA_DIR, "logs", task_name)
+
+
+def _persist_task_log(task_name, line):
+    global _log_write_counter
+    now = datetime.datetime.now()
+    directory = _task_log_dir(task_name)
+    try:
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, now.strftime("%Y-%m-%d") + ".jsonl")
+        with _LOG_LOCK:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": now.strftime("%Y-%m-%d %H:%M:%S"),
+                                    "line": line}, ensure_ascii=False) + "\n")
+            _log_write_counter += 1
+            if _log_write_counter % 200 == 0:
+                cleanup_novel_logs()
+    except OSError:
+        pass
+
+
+class TaskLog(list):
+    """列表式日志：append 时自动补时间戳并落盘。"""
+
+    def __init__(self, task_name):
+        super().__init__()
+        self.task_name = task_name
+
+    def append(self, message):
+        line = str(message)
+        if not re.match(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]", line):
+            line = f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {line}"
+        super().append(line)
+        _persist_task_log(self.task_name, line)
+
+    def extend(self, items):
+        for item in items:
+            self.append(item)
+
+
+def cleanup_novel_logs():
+    """每个小说日志保留 30 天且总量不超过 500MB，永久删除最旧文件。"""
+    root = os.path.join(DATA_DIR, "logs")
+    if not os.path.isdir(root):
+        return
+    cutoff = time.time() - _LOG_KEEP_DAYS * 86400
+    files = []
+    total = 0
+    for task in os.listdir(root):
+        d = os.path.join(root, task)
+        if not os.path.isdir(d):
+            continue
+        for name in os.listdir(d):
+            path = os.path.join(d, name)
+            if not os.path.isfile(path) or not name.endswith(".jsonl"):
+                continue
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            files.append((st.st_mtime, st.st_size, path))
+            total += st.st_size
+    files.sort()
+    for mtime, size, path in files:
+        if mtime < cutoff or total > _LOG_MAX_BYTES:
+            try:
+                os.remove(path)
+                total -= size
+            except OSError:
+                pass
+        else:
+            break
+
+
+def _read_disk_logs(task_name, limit=500):
+    directory = _task_log_dir(task_name)
+    if not os.path.isdir(directory):
+        return []
+    names = sorted(n for n in os.listdir(directory) if n.endswith(".jsonl"))
+    lines = []
+    for name in reversed(names):
+        try:
+            with open(os.path.join(directory, name), "r", encoding="utf-8") as f:
+                rows = f.readlines()
+        except OSError:
+            continue
+        for row in reversed(rows):
+            try:
+                lines.append(json.loads(row).get("line", ""))
+            except ValueError:
+                continue
+            if len(lines) >= limit:
+                return list(reversed(lines))
+    return list(reversed(lines))
+
+
 # Global state for process tracking
 process_state = {
-    "script": {"running": False, "logs": [], "cancel": False, "process": None},
-    "persona": {"running": False, "logs": [], "cancel": False, "process": None},
-    "audio": {"running": False, "logs": [], "cancel": False, "process": None},
-    "audacity_export": {"running": False, "logs": [], "cancel": False},
+    "script": {"running": False, "logs": TaskLog("script"), "cancel": False, "process": None},
+    "design": {"running": False, "logs": TaskLog("design")},
+    "persona": {"running": False, "logs": TaskLog("persona"), "cancel": False, "process": None},
+    "audio": {"running": False, "logs": TaskLog("audio"), "cancel": False, "process": None},
+    "audacity_export": {"running": False, "logs": TaskLog("audacity_export"), "cancel": False},
     "m4b_export": {"running": False, "logs": [], "cancel": False},
-    "review": {"running": False, "logs": [], "cancel": False, "process": None},
-    "lora_training": {"running": False, "logs": [], "cancel": False, "process": None},
-    "dataset_gen": {"running": False, "logs": [], "cancel": False},
-    "dataset_builder": {"running": False, "logs": [], "cancel": False},
-    "preparer": {"running": False, "logs": [], "cancel": False, "process": None, "status": "idle", "output_file": None},
-    "batch_preparer": {"running": False, "logs": [], "cancel": False, "tasks": [], "current_task_idx": -1},
+    "review": {"running": False, "logs": TaskLog("review"), "cancel": False, "process": None},
+    "lora_training": {"running": False, "logs": TaskLog("lora_training"), "cancel": False, "process": None},
+    "dataset_gen": {"running": False, "logs": TaskLog("dataset_gen"), "cancel": False},
+    "dataset_builder": {"running": False, "logs": TaskLog("dataset_builder"), "cancel": False},
+    "preparer": {"running": False, "logs": TaskLog("preparer"), "cancel": False, "process": None, "status": "idle", "output_file": None},
+    "batch_preparer": {"running": False, "logs": TaskLog("batch_preparer"), "cancel": False, "tasks": [], "current_task_idx": -1},
 }
 
 def _task_log(state, message):
@@ -989,7 +1094,7 @@ def run_process(command: List[str], task_name: str):
     """Run a subprocess and stream its output into process_state logs."""
     state = process_state[task_name]
     state["running"] = True
-    state["logs"] = []
+    state["logs"] = TaskLog(task_name)
     state["cancel"] = False
 
     logger.info(f"Starting task {task_name}: {' '.join(command)}")
@@ -1993,7 +2098,9 @@ async def get_all_logs():
     """统一日志入口：返回所有任务的运行状态与最近日志。"""
     out = {}
     for name, st in process_state.items():
-        logs = st.get("logs") or []
+        logs = list(st.get("logs") or [])
+        if not logs:
+            logs = _read_disk_logs(name)
         out[name] = {
             "running": bool(st.get("running")),
             "count": len(logs),
@@ -2044,7 +2151,10 @@ async def clear_task_logs(task_name: str):
         raise HTTPException(status_code=404, detail="Task not found")
     if st.get("running"):
         raise HTTPException(status_code=400, detail="任务运行中，无法清空日志")
-    st["logs"] = []
+    st["logs"] = TaskLog(task_name)
+    log_dir = _task_log_dir(task_name)
+    if os.path.isdir(log_dir):
+        shutil.rmtree(log_dir, ignore_errors=True)
     return {"status": "cleared"}
 
 @app.get("/api/voices")
@@ -2239,7 +2349,8 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks,
 
     def task():
         process_state["audio"]["running"] = True
-        process_state["audio"]["logs"] = ["Starting merge..."]
+        process_state["audio"]["logs"] = TaskLog("audio")
+        process_state["audio"]["logs"].append("Starting merge...")
         try:
             success, result = project_manager.merge_audio(
                 chapters=request.chapters,
@@ -2366,7 +2477,8 @@ async def export_audacity_endpoint(background_tasks: BackgroundTasks):
 
     def task():
         process_state["audacity_export"]["running"] = True
-        process_state["audacity_export"]["logs"] = ["Starting Audacity export..."]
+        process_state["audacity_export"]["logs"] = TaskLog("audacity_export")
+        process_state["audacity_export"]["logs"].append("Starting Audacity export...")
         try:
             success, msg = project_manager.export_audacity()
             if success:
@@ -2403,7 +2515,8 @@ async def merge_m4b_endpoint(request: M4bExportRequest, background_tasks: Backgr
 
     def task():
         process_state["m4b_export"]["running"] = True
-        process_state["m4b_export"]["logs"] = ["Starting M4B export..."]
+        process_state["m4b_export"]["logs"] = TaskLog("m4b_export")
+        process_state["m4b_export"]["logs"].append("Starting M4B export...")
         try:
             meta = {
                 "title": request.title,
@@ -2482,9 +2595,9 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
     def task():
         process_state["audio"]["running"] = True
         process_state["audio"]["cancel"] = False
-        process_state["audio"]["logs"] = [
-            f"Starting parallel generation of {total} chunks with {workers} workers..."
-        ]
+        process_state["audio"]["logs"] = TaskLog("audio")
+        process_state["audio"]["logs"].append(
+            f"Starting parallel generation of {total} chunks with {workers} workers...")
         try:
             results = project_manager.generate_chunks_parallel(
                 indices, workers, progress_callback, cancel_check=cancel_check
@@ -2547,9 +2660,9 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
     def task():
         process_state["audio"]["running"] = True
         process_state["audio"]["cancel"] = False
-        process_state["audio"]["logs"] = [
-            f"Starting batch generation of {total} chunks (batch_size={batch_size}, seed={batch_seed})..."
-        ]
+        process_state["audio"]["logs"] = TaskLog("audio")
+        process_state["audio"]["logs"].append(
+            f"Starting batch generation of {total} chunks (batch_size={batch_size}, seed={batch_seed})...")
         try:
             results = project_manager.generate_chunks_batch(
                 indices, batch_seed, batch_size, progress_callback,
@@ -2853,6 +2966,10 @@ async def voice_design_preview(request: VoiceDesignPreviewRequest):
     if not engine:
         raise HTTPException(status_code=500, detail="Failed to initialize TTS engine")
 
+    design_state = process_state["design"]
+    design_state["running"] = True
+    design_state["logs"].append("开始音色设计：" + (request.description or "")[:80])
+    started = time.time()
     try:
         wav_path, sr = engine.generate_voice_design(
             description=request.description,
@@ -2861,10 +2978,15 @@ async def voice_design_preview(request: VoiceDesignPreviewRequest):
         )
         # Return relative URL for the static mount
         filename = os.path.basename(wav_path)
+        design_state["logs"].append(
+            f"音色设计完成，用时 {time.time() - started:.1f} 秒：{filename}")
         return {"status": "ok", "audio_url": f"/designed_voices/previews/{filename}"}
     except Exception as e:
+        design_state["logs"].append(f"音色设计失败：{e}")
         logger.error(f"Voice design preview failed: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        design_state["running"] = False
 
 @app.post("/api/voice_design/save")
 async def voice_design_save(request: VoiceDesignSaveRequest):
@@ -3110,9 +3232,9 @@ async def lora_generate_dataset(request: LoraGenerateDatasetRequest, background_
 
     def task():
         process_state["dataset_gen"]["running"] = True
-        process_state["dataset_gen"]["logs"] = [
-            f"Generating {total} samples with VoiceDesign..."
-        ]
+        process_state["dataset_gen"]["logs"] = TaskLog("dataset_gen")
+        process_state["dataset_gen"]["logs"].append(
+            f"Generating {total} samples with VoiceDesign...")
         try:
             engine = project_manager.get_engine()
             if not engine:
@@ -3662,7 +3784,7 @@ async def dataset_builder_generate_batch(request: DatasetBatchGenRequest):
 
     def task():
         process_state["dataset_builder"]["running"] = True
-        process_state["dataset_builder"]["logs"] = []
+        process_state["dataset_builder"]["logs"] = TaskLog("dataset_builder")
         process_state["dataset_builder"]["cancel"] = False
 
         engine = project_manager.get_engine()
@@ -3896,7 +4018,7 @@ async def preparer_start(
     def _run():
         state = process_state["preparer"]
         state["running"] = True
-        state["logs"] = []
+        state["logs"] = TaskLog("preparer")
         state["cancel"] = False
         state["status"] = "running"
         state["output_file"] = None
@@ -3998,7 +4120,8 @@ async def preparer_batch_start(request: BatchPreparerRequest, background_tasks: 
         state = process_state["batch_preparer"]
         state["running"] = True
         state["cancel"] = False
-        state["logs"] = [f"Starting batch of {len(request.tasks)} tasks..."]
+        state["logs"] = TaskLog("batch_preparer")
+        state["logs"].append(f"Starting batch of {len(request.tasks)} tasks...")
         state["tasks"] = [{"audio": t.audio_filename, "status": "pending"} for t in request.tasks]
         state["current_task_idx"] = -1
         try:

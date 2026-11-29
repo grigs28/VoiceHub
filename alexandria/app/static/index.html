@@ -6317,8 +6317,32 @@
             setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         }
 
+        function vhOpenPromptDrawer(e) {
+            if (e) e.preventDefault();
+            const body = document.getElementById('prompt-drawer-body');
+            const settings = document.getElementById('promptSettings');
+            if (body && settings && settings.parentElement !== body) {
+                body.appendChild(settings);
+                settings.classList.add('show');
+                settings.style.display = 'block';
+            }
+            bootstrap.Offcanvas.getOrCreateInstance(
+                document.getElementById('promptDrawer')).show();
+        }
+
+        function vhPreparePromptDrawer() {
+            const link = document.querySelector('a[href="#promptSettings"]');
+            if (link) {
+                link.removeAttribute('data-bs-toggle');
+                link.removeAttribute('href');
+                link.setAttribute('role', 'button');
+                link.onclick = vhOpenPromptDrawer;
+            }
+        }
+
         async function vhInit() {
             vhPrepareScriptSplit();
+            vhPreparePromptDrawer();
             vhLogTaskOptions();
             await vhLoadNovels();
             const params = new URLSearchParams(location.search);
@@ -6562,6 +6586,13 @@
                 </div>
             </div>
         </div>
+    </div>
+    <div class="offcanvas offcanvas-end parsed-drawer" tabindex="-1" id="promptDrawer" aria-labelledby="promptDrawerTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="promptDrawerTitle">提示词设置（高级）</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body" id="prompt-drawer-body"></div>
     </div>
     <div class="modal fade" id="scriptEntryModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
