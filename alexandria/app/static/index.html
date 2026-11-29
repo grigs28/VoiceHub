@@ -407,6 +407,10 @@
                         </div>
                         <small class="text-muted" id="review-context-estimate">Contextual review runs in batched LLM calls and will show an estimate after you start it.</small>
                         <small class="text-muted">Reviews each dialog with N entries before and after to fix missed segmentation and wrong speaker labels in difficult author styles.</small>
+                        <button class="btn btn-outline-info btn-lg" id="btn-show-parsed" type="button">
+                            <i class="fas fa-table-list me-2"></i>查看解析结果
+                        </button>
+                        <small class="text-muted">查看当前脚本的逐条解析：说话人、文本、表演指令；支持搜索、筛选和下载 JSON。</small>
                     </div>
                 </div>
             </div>
@@ -4057,6 +4061,114 @@
             }
         }
 
+        // ── 解析结果查看 ──────────────────────────────────────────
+        let parsedAll = [];
+        let parsedRows = [];
+        let parsedPage = 0;
+        const PARSED_PAGE_SIZE = 100;
+
+        function parsedApplyFilter() {
+            const spk = document.getElementById('parsed-speaker').value;
+            const q = document.getElementById('parsed-search').value.trim().toLowerCase();
+            parsedRows = [];
+            parsedAll.forEach((entry, idx) => {
+                const speaker = entry.speaker || entry.type || '未知';
+                if (spk && speaker !== spk) return;
+                if (q) {
+                    const hay = (speaker + ' ' + (entry.text || '') + ' ' +
+                        (entry.instruct || '')).toLowerCase();
+                    if (!hay.includes(q)) return;
+                }
+                parsedRows.push({entry, idx});
+            });
+            parsedPage = 0;
+            parsedRender();
+        }
+
+        function parsedRender() {
+            const pages = Math.max(1, Math.ceil(parsedRows.length / PARSED_PAGE_SIZE));
+            if (parsedPage >= pages) parsedPage = pages - 1;
+            const start = parsedPage * PARSED_PAGE_SIZE;
+            const slice = parsedRows.slice(start, start + PARSED_PAGE_SIZE);
+            const body = document.getElementById('parsed-body');
+            if (!slice.length) {
+                body.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">没有匹配的条目</td></tr>';
+            } else {
+                body.innerHTML = slice.map(({entry, idx}) => {
+                    const speaker = entry.speaker || entry.type || '未知';
+                    return '<tr>' +
+                        '<td class="text-muted small">' + (idx + 1) + '</td>' +
+                        '<td><span class="badge bg-secondary">' + escapeHtml(speaker) + '</span></td>' +
+                        '<td style="white-space:pre-wrap;">' + escapeHtml(entry.text || '') + '</td>' +
+                        '<td class="small text-muted" style="white-space:pre-wrap;">' +
+                            escapeHtml(entry.instruct || '') + '</td>' +
+                        '</tr>';
+                }).join('');
+            }
+            document.getElementById('parsed-page-info').textContent =
+                '第 ' + (parsedPage + 1) + '/' + pages + ' 页 · 筛选后 ' +
+                parsedRows.length + ' 条 · 全部 ' + parsedAll.length + ' 条';
+            document.getElementById('parsed-prev').disabled = parsedPage <= 0;
+            document.getElementById('parsed-next').disabled = parsedPage >= pages - 1;
+        }
+
+        async function showParsedResult(e) {
+            if (e) e.preventDefault();
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('parsedModal')).show();
+            document.getElementById('parsed-summary').textContent = '加载中...';
+            document.getElementById('parsed-body').innerHTML = '';
+            document.getElementById('parsed-speaker').innerHTML =
+                '<option value="">全部说话人</option>';
+            document.getElementById('parsed-search').value = '';
+            try {
+                const data = await API.get('/api/annotated_script');
+                parsedAll = Array.isArray(data) ? data : [];
+            } catch (err) {
+                parsedAll = [];
+                document.getElementById('parsed-summary').innerHTML =
+                    '<span class="text-danger">还没有解析结果，请先点“生成标注脚本”。</span>';
+                parsedRows = [];
+                parsedPage = 0;
+                parsedRender();
+                return;
+            }
+            const counts = {};
+            parsedAll.forEach(entry => {
+                const speaker = entry.speaker || entry.type || '未知';
+                counts[speaker] = (counts[speaker] || 0) + 1;
+            });
+            const names = Object.keys(counts).sort();
+            document.getElementById('parsed-speaker').innerHTML =
+                '<option value="">全部说话人</option>' + names.map(name =>
+                    '<option value="' + escapeHtml(name) + '">' +
+                    escapeHtml(name) + '（' + counts[name] + '）</option>').join('');
+            document.getElementById('parsed-summary').textContent =
+                '共 ' + parsedAll.length + ' 条 · ' + names.length + ' 个说话人';
+            const dl = document.getElementById('parsed-download');
+            if (dl._url) URL.revokeObjectURL(dl._url);
+            dl._url = URL.createObjectURL(new Blob(
+                [JSON.stringify(parsedAll, null, 2)],
+                {type: 'application/json'}));
+            dl.href = dl._url;
+            parsedApplyFilter();
+        }
+
+        document.getElementById('btn-show-parsed').addEventListener(
+            'click', showParsedResult);
+        document.getElementById('parsed-speaker').addEventListener(
+            'change', parsedApplyFilter);
+        document.getElementById('parsed-search').addEventListener('input', () => {
+            clearTimeout(window._parsedSearchTimer);
+            window._parsedSearchTimer = setTimeout(parsedApplyFilter, 200);
+        });
+        document.getElementById('parsed-prev').addEventListener('click', () => {
+            if (parsedPage > 0) { parsedPage--; parsedRender(); }
+        });
+        document.getElementById('parsed-next').addEventListener('click', () => {
+            parsedPage++; parsedRender();
+        });
+
         // Init
         loadConfig();
         loadUserSettings();
@@ -4213,6 +4325,54 @@
             }, 1000);
         }
     </script>
+    <div class="modal fade" id="parsedModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">解析结果</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="parsed-summary" class="small text-muted mb-2"></div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-3">
+                            <select id="parsed-speaker" class="form-select form-select-sm">
+                                <option value="">全部说话人</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <input id="parsed-search" class="form-control form-control-sm" placeholder="搜索文本 / 说话人 / 表演指令">
+                        </div>
+                        <div class="col-md-3 text-md-end">
+                            <a id="parsed-download" class="btn btn-sm btn-outline-secondary" download="annotated_script.json">
+                                <i class="fas fa-download me-1"></i>下载 JSON
+                            </a>
+                        </div>
+                    </div>
+                    <div class="table-responsive" style="max-height:62vh;">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light" style="position:sticky;top:0;z-index:1;">
+                                <tr>
+                                    <th style="width:60px;">#</th>
+                                    <th style="width:130px;">说话人</th>
+                                    <th>文本</th>
+                                    <th style="width:26%;">表演指令</th>
+                                </tr>
+                            </thead>
+                            <tbody id="parsed-body"></tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-2">
+                        <span id="parsed-page-info" class="small text-muted"></span>
+                        <div>
+                            <button id="parsed-prev" class="btn btn-sm btn-outline-secondary" type="button">上一页</button>
+                            <button id="parsed-next" class="btn btn-sm btn-outline-secondary" type="button">下一页</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
     <div class="modal fade" id="changelogModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content">
