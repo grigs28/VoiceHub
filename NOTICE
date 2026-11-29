@@ -1,0 +1,21 @@
+VoiceHub（书声）
+第三方组件、参考实现与服务归属
+
+本仓库的设计与实现参考了以下项目。除 Alexandria 源码外，其余项目的代码/模型/数据均未直接打包在本仓库中，仅作设计参考或在外部部署使用。
+
+1. Alexandria Audiobook
+   来源：https://github.com/Finrandojin/alexandria-audiobook
+   许可证：MIT（完整许可证见 `alexandria/LICENSE`）
+   用途：LLM 分轨、复查 pass、音色设计、导出流程的设计参考
+   说明：上游源码已复制到 `alexandria/`，用于 VoiceHub 的本地化与远程 TTS 改造；版权归原作者所有
+
+2. Qwen3-TTS
+   来源：https://huggingface.co/Qwen
+   许可证：Apache-2.0
+   用途：语音合成引擎（本机外部部署，不随本仓库分发）
+
+3. DeepSeek API
+   来源：https://api.deepseek.com
+   用途：分轨标注对照（外部服务，不随本仓库分发）
+
+样例文本《御兽从零分开始》仅用于格式与技术研究示例，版权归原作者所有，不得用于商业分发。

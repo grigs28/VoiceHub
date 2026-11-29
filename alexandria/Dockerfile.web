@@ -1,0 +1,52 @@
+# VoiceHub Web（50）：只跑 web/控制面，不装 CUDA/torch/qwen-tts。
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    ALEXANDRIA_HOST=0.0.0.0 \
+    ALEXANDRIA_PORT=5555 \
+    ALEXANDRIA_CONFIG_PATH=/app/data/config.json
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg libsndfile1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY app/requirements-web.txt /tmp/requirements-web.txt
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ARG PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn
+RUN pip install --no-cache-dir -i "$PIP_INDEX_URL" \
+        --trusted-host "$PIP_TRUSTED_HOST" \
+        -r /tmp/requirements-web.txt
+
+COPY app/ /app/app/
+COPY builtin_lora/ /app/builtin_lora/
+COPY default_prompts.txt review_prompts.txt persona_prompts.txt /app/
+
+# 运行时数据统一放 /app/data，挂载宿主目录持久化
+RUN mkdir -p /app/data/scripts /app/data/designed_voices \
+        /app/data/clone_voices /app/data/lora_models /app/data/lora_datasets \
+        /app/data/dataset_builder /app/data/uploads /app/data/preparer_output \
+        /app/data/voicelines \
+    && rm -rf /app/app/uploads /app/scripts /app/designed_voices \
+        /app/clone_voices /app/lora_models /app/lora_datasets \
+        /app/dataset_builder /app/preparer_output /app/voicelines \
+    && ln -s /app/data/scripts /app/scripts \
+    && ln -s /app/data/designed_voices /app/designed_voices \
+    && ln -s /app/data/clone_voices /app/clone_voices \
+    && ln -s /app/data/lora_models /app/lora_models \
+    && ln -s /app/data/lora_datasets /app/lora_datasets \
+    && ln -s /app/data/dataset_builder /app/dataset_builder \
+    && ln -s /app/data/preparer_output /app/preparer_output \
+    && ln -s /app/data/voicelines /app/voicelines \
+    && ln -s /app/data/uploads /app/app/uploads \
+    && ln -s /app/data/voice_config.json /app/voice_config.json \
+    && ln -s /app/data/annotated_script.json /app/annotated_script.json \
+    && ln -s /app/data/chunks.json /app/chunks.json \
+    && ln -s /app/data/state.json /app/state.json \
+    && ln -s /app/data/cloned_audiobook.mp3 /app/cloned_audiobook.mp3 \
+    && ln -s /app/data/audiobook.m4b /app/audiobook.m4b
+
+EXPOSE 5555
+CMD ["sh", "-c", "mkdir -p /app/data/scripts /app/data/designed_voices /app/data/clone_voices /app/data/lora_models /app/data/lora_datasets /app/data/dataset_builder /app/data/uploads /app/data/preparer_output /app/data/voicelines && exec python app/app.py"]

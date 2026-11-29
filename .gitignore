@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.wav
+*.mp3
+*.m4b
+*.zip
+alexandria/app/config.json
+alexandria/app/uploads/
+alexandria/app/env/
+samples/御兽从零分开始.txt
