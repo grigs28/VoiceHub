@@ -842,6 +842,7 @@
         }
 
         .navbar-console { display: none !important; }
+        .vh-inline-log-hidden { display: none !important; }
         .vh-content { margin-top: 0; padding-top: 24px; }
         .vh-log-rail { top: 16px; }
         .vh-step-head {
@@ -949,7 +950,7 @@
                     </li>
                     <li class="nav-item">
                         <button type="button" id="btn-global-logs" class="nav-link log-nav-btn"
-                                onclick="showGlobalLogs()" title="运行日志">
+                                onclick="vhToggleLogRail()" title="运行日志">
                             <i class="fas fa-terminal me-1"></i><span class="d-none d-md-inline">日志</span>
                             <span id="log-running-dot" class="log-dot"></span>
                         </button>
@@ -6400,7 +6401,19 @@
                 rightNav.classList.add('align-items-stretch');
             }
         }
+        function vhHideInlineLogs() {
+            ['script-logs', 'voices-logs', 'audio-logs', 'lora-train-logs',
+             'preparer-logs', 'dsb-logs'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                const card = el.closest('.card');
+                if (card) card.classList.add('vh-inline-log-hidden');
+                else el.classList.add('vh-inline-log-hidden');
+            });
+        }
+
         async function vhInit() {
+            vhHideInlineLogs();
             vhMoveTopNav();
             vhPrepareScriptSplit();
             vhPreparePromptDrawer();
