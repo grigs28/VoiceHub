@@ -882,6 +882,10 @@
         body.sidebar-collapsed .vh-sidebar { padding-left: 10px; padding-right: 10px; }
         body.log-wide { --vh-log: 560px; }
         .vh-sidebar, .vh-content { transition: width .2s ease, margin .2s ease, padding .2s ease; }
+
+        .vh-phase-status { display: block; margin-top: 4px; color: var(--muted); font-size: .66rem; }
+        .vh-phase-step.current .vh-phase-status { color: var(--cinnabar); font-weight: 700; }
+        .vh-phase-step.done .vh-phase-status { color: var(--cinnabar); }
         .vh-inline-log-hidden { display: none !important; }
         .vh-content { margin-top: 0; padding-top: 24px; }
         .vh-log-rail { top: 16px; }
@@ -1046,12 +1050,12 @@
                 <div class="ms-auto small text-muted" id="vh-workspace-stats"></div>
             </div>
             <nav class="vh-phase-bar" aria-label="制作阶段">
-                <button class="vh-phase-step" data-step="1" onclick="vhShowStep(1)"><span class="n">STEP 01</span><span class="t">解析配置</span><span class="s">LLM / TTS / 提示词</span></button>
-                <button class="vh-phase-step" data-step="2" onclick="vhShowStep(2)"><span class="n">STEP 02</span><span class="t">上传拆分章节</span><span class="s">上传与分章</span></button>
-                <button class="vh-phase-step" data-step="3" onclick="vhShowStep(3)"><span class="n">STEP 03</span><span class="t">生成脚本</span><span class="s">逐章生成</span></button>
-                <button class="vh-phase-step" data-step="4" onclick="vhShowStep(4)"><span class="n">STEP 04</span><span class="t">角色音色</span><span class="s">角色与音色</span></button>
-                <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)"><span class="n">STEP 05</span><span class="t">音频编辑</span><span class="s">渲染与合并</span></button>
-                <button class="vh-phase-step" data-step="6" onclick="vhShowStep(6)"><span class="n">STEP 06</span><span class="t">合并与导出</span><span class="s">结果下载</span></button>
+                <button class="vh-phase-step" data-step="1" onclick="vhShowStep(1)"><span class="n">STEP 01</span><span class="t">解析配置</span><span class="s">LLM / TTS / 提示词</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="2" onclick="vhShowStep(2)"><span class="n">STEP 02</span><span class="t">上传拆分章节</span><span class="s">上传与分章</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="3" onclick="vhShowStep(3)"><span class="n">STEP 03</span><span class="t">生成脚本</span><span class="s">逐章生成</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="4" onclick="vhShowStep(4)"><span class="n">STEP 04</span><span class="t">角色音色</span><span class="s">角色与音色</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)"><span class="n">STEP 05</span><span class="t">音频编辑</span><span class="s">渲染与合并</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="6" onclick="vhShowStep(6)"><span class="n">STEP 06</span><span class="t">合并与导出</span><span class="s">结果下载</span><span class="vh-phase-status">待进行</span></button>
             </nav>
             <section class="vh-step-head" aria-label="当前步骤">
                 <div class="vh-step-head-text">
@@ -6222,8 +6226,12 @@
             document.querySelectorAll('.vh-phase-step').forEach(btn => {
                 const i = parseInt(btn.dataset.step, 10);
                 const rank = VH_PHASE_RANK[n.phase] || 0;
-                btn.classList.toggle('done', rank >= i);
-                btn.classList.toggle('current', i === VH_STEP);
+                const reached = i === 1 || rank >= i - 1;
+                const current = i === VH_STEP;
+                btn.classList.toggle('done', reached && !current);
+                btn.classList.toggle('current', current);
+                const status = btn.querySelector('.vh-phase-status');
+                if (status) status.textContent = current ? '当前步骤' : (reached ? '已到达' : '待进行');
             });
         }
 
