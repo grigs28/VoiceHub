@@ -386,6 +386,16 @@ def run_single_speaker(book_content, speaker_name, instruct):
     _write_script_output(entries)
 
 
+def read_book_text(path):
+    """按 UTF-8(含 BOM) → GB18030 解码，兼容常见中文 txt。"""
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+    except UnicodeDecodeError:
+        with open(path, "r", encoding="gb18030", errors="replace") as f:
+            return f.read()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate annotated audiobook script.")
     parser.add_argument("input_file_path", help="Path to the input text/markdown/EPUB text file.")
@@ -404,9 +414,7 @@ def main():
         print(f"Error: Input file not found: {input_file_path}")
         sys.exit(1)
 
-    with open(input_file_path, 'r', encoding='utf-8') as f:
-        book_content = f.read()
-
+    book_content = read_book_text(input_file_path)
     # Fix encoding artifacts
     book_content = fix_mojibake(book_content)
 
