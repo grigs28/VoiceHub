@@ -292,7 +292,115 @@
   "2. Voices": "2. 音色",
   "3. Editor": "3. 编辑器",
   "4. Result": "4. 结果",
-  "5. Setup": "5. 配置"
+  "5. Setup": "5. 配置",
+  "Generating preview (this may take a moment on first run)...": "正在生成预览（首次运行可能需要一会儿）...",
+  "Re-designing preview (this may take a moment)...": "正在重新设计预览（可能需要一会儿）...",
+  "Generating...": "正在生成...",
+  "Downloading...": "正在下载...",
+  "Saving...": "正在保存...",
+  "Loading file...": "正在加载文件...",
+  "Loading chunks...": "正在加载分段...",
+  "Training in progress...": "训练进行中...",
+  "Training complete!": "训练完成！",
+  "Training failed": "训练失败",
+  "Training stopped": "训练已停止",
+  "Done!": "完成！",
+  "Preview ready": "预览已就绪",
+  "Voice re-designed": "音色已重新设计",
+  "Saved!": "已保存！",
+  "No audio": "无音频",
+  "No adapters available.": "没有可用的适配器。",
+  "No completed samples yet": "还没有完成的样本",
+  "No chunks found. Please generate script first.": "没有分段，请先生成脚本。",
+  "No voices found. Generate a script first.": "没有音色，请先生成脚本。",
+  "No file loaded. Please select a text file first.": "未加载文件，请先选择文本文件。",
+  "Please select a text file first using the file picker above.": "请先在上方文件选择器中选择文本文件。",
+  "Edit the description, then generate a preview.": "修改描述后再生成预览。",
+  "Audio error, skipping": "音频错误，已跳过",
+  "Configuration Saved!": "配置已保存！",
+  "Character style (e.g. refined aristocratic tone, heavy Scottish accent)": "角色风格（例如：精致贵族腔、浓重苏格兰口音）",
+  "Play preview": "播放预览",
+  "Generate and play preview (first time may take a moment)": "生成并播放预览（首次可能需要一会儿）",
+  "Generate": "生成",
+  "Gen": "生成",
+  "Stop": "停止",
+  "Re-design Voice": "重新设计音色",
+  "Female": "女声",
+  "Male": "男声",
+  "built-in": "内置",
+  "not downloaded": "未下载",
+  "saved": "已保存",
+  "unsaved": "未保存",
+  "pending": "待生成",
+  "generating": "生成中",
+  "done": "已完成",
+  "failed": "失败",
+  "cancelled": "已取消",
+  "running": "运行中",
+  "queued": "排队中",
+  "-- Select built-in voice --": "-- 选择内置音色 --",
+  "-- Select trained adapter --": "-- 选择已训练适配器 --",
+  "-- Select voice or enter path manually --": "-- 选择音色或手动输入路径 --",
+  "Alias of:": "别名指向：",
+  "Built-in Voice": "内置音色",
+  "Custom path...": "自定义路径...",
+  "Custom Voice": "自定义音色",
+  "Voice Clone": "声音克隆",
+  "Voice Design": "音色设计",
+  "LoRA Voice": "LoRA 音色",
+  "Final Loss": "最终损失",
+  "Name": "名称",
+  "Samples": "样本数",
+  "Pause after (ms):": "段后停顿（毫秒）：",
+  "Per-line instruct is appended to this description as delivery/emotion direction": "每行的表演指令会附加到该描述后，作为语气/情绪方向",
+  "Grayed-out voices need to be downloaded first. Go to the": "灰色音色需要先下载。前往",
+  "tab to download them.": "页下载。",
+  "anonymous": "未登录",
+  "Starting batch…": "正在启动批处理…",
+  "Starting…": "正在启动…",
+  "Pending": "等待中",
+  "Processing": "处理中",
+  "Completed": "已完成",
+  "Failed": "失败",
+  "Cancelled": "已取消",
+  "Queued": "排队中",
+  "No input file selected": "未选择输入文件",
+  "No input file found in state": "状态中没有输入文件",
+  "Script generation already running": "脚本生成已在进行中",
+  "No annotated script found": "还没有解析结果",
+  "No readable text content found in EPUB.": "EPUB 中没有可读文本。",
+  "Failed to load default prompts from server.": "无法从服务端加载默认提示词。",
+  "Persona generation finished": "角色音色生成完成",
+  "Nothing to undo": "没有可撤销的操作",
+  "Line restored": "已恢复该行",
+  "Cannot generate audio for an empty line": "空行无法生成音频",
+  "Please enter a name for the script.": "请输入脚本名称。",
+  "Please enter a voice description.": "请输入音色描述。",
+  "Please enter sample text.": "请输入示例文本。",
+  "Please enter a name for the voice.": "请输入音色名称。",
+  "Generate a preview first.": "请先生成预览。",
+  "Designed voice not found": "找不到设计音色",
+  "Loaded designed voice for editing": "已加载设计音色用于编辑",
+  "Clone voice deleted": "克隆音色已删除",
+  "Select a ZIP file first.": "请先选择 ZIP 文件。",
+  "File must be a .zip archive.": "文件必须是 .zip 压缩包。",
+  "Enter an adapter name.": "请输入适配器名称。",
+  "Select a dataset.": "请选择数据集。",
+  "Select an adapter.": "请选择适配器。",
+  "Enter text to synthesize.": "请输入要合成的文本。",
+  "Adapter downloaded successfully.": "适配器下载成功。",
+  "Select or create a project first.": "请先选择或新建项目。",
+  "Enter a root voice description first.": "请先填写根音色描述。",
+  "This row has no text.": "这一行没有文本。",
+  "Add at least one sample with text.": "至少添加一条带文本的样本。",
+  "All samples are already generated.": "所有样本都已生成。",
+  "No completed samples to save. Generate some first.": "没有已完成的样本，请先生成。",
+  "Audio file required": "需要音频文件",
+  "No files selected": "未选择文件",
+  "Merge all valid audio chunks into final audiobook?": "合并全部有效音频分段为最终有声书？",
+  "Delete this designed voice?": "删除这个设计音色？",
+  "Delete this uploaded clone voice?": "删除这个上传的克隆音色？",
+  "Delete this trained adapter? This cannot be undone.": "删除这个已训练适配器？此操作不可撤销。"
 };
   var PATTERNS = [
     [/^Failed to load file:\s*([\s\S]*)$/, function (m) { return "文件加载失败：" + m[1]; }],
@@ -308,7 +416,146 @@
     [/^(\d+) chunks?$/, function (m) { return m[1] + " 个分段"; }],
     [/^(\d+) voices?$/, function (m) { return m[1] + " 个音色"; }],
     [/^Epoch:\s*([\s\S]*)$/, function (m) { return "轮次：" + m[1]; }],
-    [/^Loss:\s*([\s\S]*)$/, function (m) { return "损失：" + m[1]; }]
+    [/^Loss:\s*([\s\S]*)$/, function (m) { return "损失：" + m[1]; }],
+    [/^Batch complete:\s*(\d+) succeeded,\s*(\d+) failed$/, function (m) {
+      return "批处理完成：成功 " + m[1] + " 个，失败 " + m[2] + " 个";
+    }],
+    [/^Batch generation started:\s*(\d+) chunks with (\d+) workers$/, function (m) {
+      return "批量生成已启动：" + m[1] + " 个分段，" + m[2] + " 路并发";
+    }],
+    [/^Fast batch started:\s*(\d+) chunks \(batch_size=(\d+), seed=([^)]+)\)$/, function (m) {
+      return "快速批处理已启动：" + m[1] + " 个分段（批大小=" + m[2] + "，种子=" + m[3] + "）";
+    }],
+    [/^Chunk (\d+) saved successfully$/, function (m) {
+      return "分段 " + m[1] + " 保存成功";
+    }],
+    [/^Dataset "([\s\S]+)" uploaded \((\d+) samples\)\.$/, function (m) {
+      return "数据集 \"" + m[1] + "\" 已上传（" + m[2] + " 个样本）。";
+    }],
+    [/^Delete dataset "([\s\S]+)"\?$/, function (m) {
+      return "删除数据集 \"" + m[1] + "\"？";
+    }],
+    [/^Delete project "([\s\S]+)" and all its samples\?$/, function (m) {
+      return "删除项目 \"" + m[1] + "\" 及其全部样本？";
+    }],
+    [/^Delete saved script "([\s\S]+)"\? This cannot be undone\.$/, function (m) {
+      return "删除已保存脚本 \"" + m[1] + "\"？此操作不可撤销。";
+    }],
+    [/^Estimated LLM calls: ~(\d+) for (\d+) entries with batches of (\d+)\.$/, function (m) {
+      return "预计 LLM 调用：约 " + m[1] + " 次，共 " + m[2] + " 条，每批 " + m[3] + " 条。";
+    }],
+    [/^Load "([\s\S]+)"\? This will replace your current script and chunks\.$/, function (m) {
+      return "加载 \"" + m[1] + "\"？当前脚本和分段会被替换。";
+    }],
+    [/^No non-empty chunks to render!$/, function () { return "没有可渲染的非空分段！"; }],
+    [/^Regenerate all (\d+) samples\?$/, function (m) {
+      return "重新生成全部 " + m[1] + " 个样本？";
+    }],
+    [/^Regenerate all (\d+) non-empty chunks\? This will replace existing audio\.$/, function (m) {
+      return "重新生成全部 " + m[1] + " 个非空分段？现有音频会被替换。";
+    }],
+    [/^Save "([\s\S]+)" as training dataset with (\d+) samples\?$/, function (m) {
+      return "把 \"" + m[1] + "\" 保存为训练数据集（" + m[2] + " 个样本）？";
+    }],
+    [/^Saving chunk (\d+) with data:$/, function (m) {
+      return "正在保存分段 " + m[1] + "，数据：";
+    }],
+    [/^Script "([\s\S]+)" loaded\.$/, function (m) {
+      return "脚本 \"" + m[1] + "\" 已加载。";
+    }],
+    [/^Uploaded "([\s\S]+)"$/, function (m) {
+      return "已上传 \"" + m[1] + "\"";
+    }],
+    [/^Saved! (\d+) samples\.$/, function (m) {
+      return "已保存！" + m[1] + " 个样本。";
+    }],
+    [/^Generating (\d+) samples with VoiceDesign\.\.\.$/, function (m) {
+      return "正在用 VoiceDesign 生成 " + m[1] + " 个样本...";
+    }],
+    [/^([\s\S]+) \(custom\)$/, function (m) { return m[1] + "（自定义）"; }],
+    [/^([\s\S]+) \((\d+) samples\)$/, function (m) {
+      return m[1] + "（" + m[2] + " 个样本）";
+    }],
+    [/^Failed to process EPUB:\s*([\s\S]+)$/, function (m) {
+      return "EPUB 处理失败：" + m[1];
+    }],
+    [/^Insufficient disk space \((.+)\)$/, function (m) {
+      return "磁盘空间不足（" + m[1] + "）";
+    }],
+    [/^Processing book from:\s*(.+)$/, function (m) { return "正在处理书籍：" + m[1]; }],
+    [/^Read (\d+) characters$/, function (m) { return "读取到 " + m[1] + " 个字符"; }],
+    [/^Generated (\d+) script entries$/, function (m) { return "已生成 " + m[1] + " 条脚本"; }],
+    [/^Speakers found:\s*(.+)$/, function (m) { return "识别到说话人：" + m[1]; }],
+    [/^Output saved to:\s*(.+)$/, function (m) { return "输出已保存到：" + m[1]; }],
+    [/^Cleared old chunks\.json$/, function () { return "已清除旧的分段文件"; }],
+    [/^Split into (\d+) narration segments at paragraph\/sentence boundaries$/, function (m) {
+      return "已按段落/句子切分为 " + m[1] + " 段旁白";
+    }],
+    [/^Single-speaker mode: attributing all narration to '(.+)'$/, function (m) {
+      return "单说话人模式：全部旁白归给 \"" + m[1] + "\"";
+    }],
+    [/^Connecting to:\s*(.+)$/, function (m) { return "正在连接：" + m[1]; }],
+    [/^Using model:\s*(.+)$/, function (m) { return "使用模型：" + m[1]; }],
+    [/^Error: Input file not found:\s*(.+)$/, function (m) {
+      return "错误：找不到输入文件：" + m[1];
+    }],
+    [/^Error: No script entries generated \(input text is empty\?\)$/, function () {
+      return "错误：没有生成任何脚本（输入文本为空？）";
+    }],
+    [/^Warning: config\.json not found\. Using defaults\.$/, function () {
+      return "警告：找不到 config.json，使用默认配置。";
+    }],
+    [/^Generating personas for (\d+) unique speakers\.\.\.$/, function (m) {
+      return "正在为 " + m[1] + " 个角色生成音色...";
+    }],
+    [/^Generating persona for:\s*(.+)$/, function (m) {
+      return "正在生成音色：" + m[1];
+    }],
+    [/^Processing (\d+) speakers$/, function (m) { return "正在处理 " + m[1] + " 个说话人"; }],
+    [/^Advanced persona generation enabled\.$/, function () {
+      return "已启用高级音色生成。";
+    }],
+    [/^Compiling character reference files into final voice personas\.$/, function () {
+      return "正在把角色参考整理为最终音色描述。";
+    }],
+    [/^Compiling persona for:\s*(.+)$/, function (m) { return "正在整理音色：" + m[1]; }],
+    [/^No speakers to process\.$/, function () { return "没有需要处理的说话人。"; }],
+    [/^Updated voice_config saved to (.+)$/, function (m) {
+      return "音色配置已保存到 " + m[1];
+    }],
+    [/^Error:\s*([\s\S]+)$/, function (m) { return "错误：" + m[1]; }],
+    [/^Failed to start review:\s*([\s\S]+)$/, function (m) { return "启动复查失败：" + m[1]; }],
+    [/^Failed to start contextual review:\s*([\s\S]+)$/, function (m) { return "启动上下文复查失败：" + m[1]; }],
+    [/^Failed to start persona generation:\s*([\s\S]+)$/, function (m) { return "启动角色音色生成失败：" + m[1]; }],
+    [/^Failed to cancel persona generation:\s*([\s\S]+)$/, function (m) { return "取消角色音色生成失败：" + m[1]; }],
+    [/^Persona status poll failed:\s*([\s\S]+)$/, function (m) { return "角色音色状态轮询失败：" + m[1]; }],
+    [/^Failed to insert line:\s*([\s\S]+)$/, function (m) { return "插入行失败：" + m[1]; }],
+    [/^Failed to delete line:\s*([\s\S]+)$/, function (m) { return "删除行失败：" + m[1]; }],
+    [/^Undo failed:\s*([\s\S]+)$/, function (m) { return "撤销失败：" + m[1]; }],
+    [/^Failed to update chunk$/, function () { return "更新分段失败"; }],
+    [/^Failed to start generation:\s*([\s\S]+)$/, function (m) { return "启动生成失败：" + m[1]; }],
+    [/^Error during batch rendering:\s*([\s\S]+)$/, function (m) { return "批量渲染出错：" + m[1]; }],
+    [/^Merge failed:\s*([\s\S]+)$/, function (m) { return "合并失败：" + m[1]; }],
+    [/^Error saving script:\s*([\s\S]+)$/, function (m) { return "保存脚本失败：" + m[1]; }],
+    [/^Error loading script:\s*([\s\S]+)$/, function (m) { return "加载脚本失败：" + m[1]; }],
+    [/^Error deleting script:\s*([\s\S]+)$/, function (m) { return "删除脚本失败：" + m[1]; }],
+    [/^Error saving voice:\s*([\s\S]+)$/, function (m) { return "保存音色失败：" + m[1]; }],
+    [/^Error deleting voice:\s*([\s\S]+)$/, function (m) { return "删除音色失败：" + m[1]; }],
+    [/^Failed to load voice for edit:\s*([\s\S]+)$/, function (m) { return "加载待编辑音色失败：" + m[1]; }],
+    [/^Upload failed:\s*([\s\S]+)$/, function (m) { return "上传失败：" + m[1]; }],
+    [/^Upload error:\s*([\s\S]+)$/, function (m) { return "上传出错：" + m[1]; }],
+    [/^Error deleting dataset:\s*([\s\S]+)$/, function (m) { return "删除数据集失败：" + m[1]; }],
+    [/^Failed to start training:\s*([\s\S]+)$/, function (m) { return "启动训练失败：" + m[1]; }],
+    [/^Preview failed:\s*([\s\S]+)$/, function (m) { return "预览失败：" + m[1]; }],
+    [/^Error deleting adapter:\s*([\s\S]+)$/, function (m) { return "删除适配器失败：" + m[1]; }],
+    [/^Download failed:\s*([\s\S]+)$/, function (m) { return "下载失败：" + m[1]; }],
+    [/^Failed to create project:\s*([\s\S]+)$/, function (m) { return "创建项目失败：" + m[1]; }],
+    [/^Delete failed:\s*([\s\S]+)$/, function (m) { return "删除失败：" + m[1]; }],
+    [/^Batch generation failed:\s*([\s\S]+)$/, function (m) { return "批量生成失败：" + m[1]; }],
+    [/^Import failed:\s*([\s\S]+)$/, function (m) { return "导入失败：" + m[1]; }],
+    [/^Failed to start:\s*([\s\S]+)$/, function (m) { return "启动失败：" + m[1]; }],
+    [/^Failed to start batch:\s*([\s\S]+)$/, function (m) { return "启动批处理失败：" + m[1]; }],
+    [/^Error saving config:\s*([\s\S]+)$/, function (m) { return "保存配置失败：" + m[1]; }]
   ];
   var SKIP = {"SCRIPT": 1, "STYLE": 1, "CODE": 1, "PRE": 1, "TEXTAREA": 1};
   function translateString(s) {
@@ -321,8 +568,9 @@
     }
     for (var i = 0; i < PATTERNS.length; i++) {
       var re = PATTERNS[i][0];
-      if (re.test(core)) {
-        return lead + core.replace(re, PATTERNS[i][1]) + trail;
+      var match = core.match(re);
+      if (match) {
+        return lead + PATTERNS[i][1](match) + trail;
       }
     }
     return s;
@@ -351,8 +599,14 @@
   function translateTextNode(node) {
     var p = node.parentElement;
     if (skip(p)) return;
-    var next = translateString(node.nodeValue);
-    if (next !== node.nodeValue) node.nodeValue = next;
+    var val = node.nodeValue;
+    var next;
+    if (p.closest && p.closest(".log-window") && val.indexOf("\n") >= 0) {
+      next = val.split("\n").map(translateString).join("\n");
+    } else {
+      next = translateString(val);
+    }
+    if (next !== val) node.nodeValue = next;
   }
   function translateElement(el) {
     if (!(el instanceof Element) || skipAttr(el)) return;

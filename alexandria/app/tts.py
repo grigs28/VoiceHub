@@ -5,6 +5,8 @@ import hashlib
 import tempfile
 import threading
 import shutil
+import time
+import uuid
 import zipfile
 import requests
 import numpy as np
@@ -848,8 +850,13 @@ class TTSEngine:
             raise RuntimeError(
                 f"下载设计音色失败: {audio.status_code} "
                 f"{self._imagehub_detail(audio)}")
-        fd, path = tempfile.mkstemp(prefix="voicehub-design-", suffix=".wav")
-        with os.fdopen(fd, "wb") as f:
+        previews_dir = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)),
+            "designed_voices", "previews")
+        os.makedirs(previews_dir, exist_ok=True)
+        filename = f"preview_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}.wav"
+        path = os.path.join(previews_dir, filename)
+        with open(path, "wb") as f:
             f.write(audio.content)
         self._imagehub_voice_ids[hashlib.sha256(audio.content).hexdigest()] = \
             voice_id
