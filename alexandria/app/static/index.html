@@ -840,6 +840,26 @@
             .vh-content { margin-right: 0; padding-right: 24px; }
             .navbar-console { margin-right: 0; }
         }
+
+        .navbar-console { display: none !important; }
+        .vh-content { margin-top: 0; padding-top: 24px; }
+        .vh-log-rail { top: 16px; }
+        .vh-step-head {
+            display: flex; align-items: flex-end; justify-content: space-between;
+            gap: 16px; margin: 0 0 14px; padding: 14px 18px;
+            background: var(--paper-card); border: 1px solid var(--line);
+            border-radius: 12px; box-shadow: 0 2px 8px rgba(23,32,51,.04);
+        }
+        .vh-step-kicker { color: var(--cinnabar); font-family: var(--font-mono); font-size: .72rem; font-weight: 700; letter-spacing: .12em; }
+        .vh-step-head h3 { margin: 3px 0; font-size: 1.15rem; }
+        .vh-step-head p { font-size: .8rem; }
+        .vh-sidebar-footer .navbar-nav { width: 100%; gap: 4px; }
+        .vh-sidebar-footer .navbar-nav .nav-item { width: 100%; }
+        .vh-sidebar-footer .dropdown-toggle { color: var(--ink) !important; padding: 8px 10px; white-space: nowrap; }
+        .vh-sidebar-footer .log-nav-btn { color: var(--ink); padding: 8px 10px; }
+        .vh-sidebar-footer #sys-gpu, .vh-sidebar-footer #sys-disk { background: transparent; border-color: var(--line); color: var(--muted); }
+        .vh-sidebar-footer .navbar-nav .nav-item.small { display: flex; gap: 6px; padding: 6px 10px; flex-wrap: wrap; }
+        @media (max-width: 900px) { .vh-content { padding-top: 16px; } .vh-log-rail { top: 12px; } }
         @media (max-width: 900px) {
             :root { --vh-sidebar: 0px; }
             .vh-sidebar { transform: translateX(-100%); }
@@ -865,9 +885,7 @@
             <button type="button" class="vh-nav-item" data-nav="preparer" onclick="vhShowTool('preparer')"><i class="fas fa-file-audio"></i>预处理</button>
         </nav>
         <div class="vh-sidebar-footer">
-            <button type="button" class="vh-nav-item" onclick="vhToggleLogRail()"><i class="fas fa-terminal"></i>运行日志</button>
             <button type="button" class="vh-nav-item" onclick="vhToggleTheme()"><i class="fas fa-circle-half-stroke"></i>主题切换</button>
-            <button type="button" class="vh-nav-item" onclick="vhOpenUserMenu()"><i class="fas fa-gear"></i>用户设置</button>
         </div>
     </aside>
 
@@ -991,6 +1009,13 @@
                 <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)"><span class="n">STEP 05</span><span class="t">音频编辑</span><span class="s">渲染与合并</span></button>
                 <button class="vh-phase-step" data-step="6" onclick="vhShowStep(6)"><span class="n">STEP 06</span><span class="t">合并与导出</span><span class="s">结果下载</span></button>
             </nav>
+            <section class="vh-step-head" aria-label="当前步骤">
+                <div class="vh-step-head-text">
+                    <span class="vh-step-kicker" id="vh-step-kicker">STEP 01</span>
+                    <h3 id="vh-step-title">解析配置</h3>
+                    <p id="vh-step-desc" class="text-muted mb-0">LLM / TTS / 提示词配置。</p>
+                </div>
+            </section>
         </section>
 
         <!-- Setup Tab -->
@@ -6136,6 +6161,7 @@
             document.getElementById('workspace-head').style.display = '';
             vhSetNavActive('workspace');
             vhUpdateWorkspaceHeader();
+            vhUpdateStepHead();
             vhShowStep(VH_STEP, false);
         }
 
@@ -6193,6 +6219,7 @@
             });
             if (panel) panel.style.display = (VH_STEP === 2 ? '' : 'none');
             vhUpdateWorkspaceHeader();
+            vhUpdateStepHead();
             if (syncUrl) {
                 try {
                     const u = new URL(location.href);
@@ -6347,7 +6374,34 @@
             }
         }
 
+        const VH_STEP_DESC = {
+            1: 'LLM / TTS / 提示词配置，供后续解析与合成使用。',
+            2: '上传小说、按关键字拆分章节，选择要制作的章节。',
+            3: '逐章送模型生成标注脚本，支持失败继续与断点续跑。',
+            4: '生成并调整角色音色，保证跨章节一致。',
+            5: '按章节范围渲染音频、试听与合并。',
+            6: '合并全书、按章输出、片头片尾与下载。'
+        };
+
+        function vhUpdateStepHead() {
+            const kicker = document.getElementById('vh-step-kicker');
+            const title = document.getElementById('vh-step-title');
+            const desc = document.getElementById('vh-step-desc');
+            if (kicker) kicker.textContent = 'STEP ' + String(VH_STEP).padStart(2, '0');
+            if (title) title.textContent = VH_STEP_LABELS[VH_STEP] || '';
+            if (desc) desc.textContent = VH_STEP_DESC[VH_STEP] || '';
+        }
+
+        function vhMoveTopNav() {
+            const rightNav = document.querySelector('.navbar-console .navbar-nav.ms-auto');
+            const footer = document.querySelector('.vh-sidebar-footer');
+            if (rightNav && footer && rightNav.parentElement !== footer) {
+                footer.prepend(rightNav);
+                rightNav.classList.add('align-items-stretch');
+            }
+        }
         async function vhInit() {
+            vhMoveTopNav();
             vhPrepareScriptSplit();
             vhPreparePromptDrawer();
             vhLogTaskOptions();
