@@ -1645,7 +1645,7 @@
                             <td class="text-center align-top" style="min-width:120px;"><button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-redo me-1"></i>Regenerate All</button></td>
                             <td class="text-center align-top"><button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button></td>
                             <td class="align-middle text-muted px-1">|</td>
-                            <td class="text-center align-top" style="min-width:100px;"><button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并"><i class="fas fa-file-audio me-1"></i>Merge All</button></td>
+                            <td class="text-center align-top" style="min-width:100px;"><button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并"><i class="fas fa-file-audio me-1"></i>Merge</button></td>
                         </tr>
                         <tr>
                             <td class="text-center text-muted" style="font-size:0.7rem;">Preview generated audio</td>
@@ -3466,7 +3466,7 @@
                     chapters: chapters,
                     include_intro: document.getElementById('merge-include-intro').checked,
                     include_outro: document.getElementById('merge-include-outro').checked,
-                    per_chapter: document.getElementById('merge-per-chapter').checked,
+                    per_chapter: document.getElementById('merge-mode-chapter').checked,
                     chapter_gap_ms: parseInt(document.getElementById('merge-gap').value, 10) || 0
                 });
                 const poll = setInterval(async () => {
@@ -5948,16 +5948,22 @@
                             <option value="all">全部章节</option>
                         </select>
                     </div>
+                    <div class="mb-3">
+                        <label class="form-label">合并方式</label>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="merge-mode" id="merge-mode-chapter" value="chapter" checked>
+                            <label class="form-check-label" for="merge-mode-chapter">按章</label>
+                        </div>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="merge-mode" id="merge-mode-all" value="all">
+                            <label class="form-check-label" for="merge-mode-all">全部合并</label>
+                        </div>
+                        <div class="form-text">按章：每章输出一个 MP3；全部合并：只输出一个整本 MP3。</div>
+                    </div>
                     <div class="row g-2 mb-3">
                         <div class="col-md-6">
                             <label class="form-label">章节间停顿（毫秒）</label>
                             <input type="number" id="merge-gap" class="form-control" value="1000" min="0" step="100">
-                        </div>
-                        <div class="col-md-6 d-flex align-items-end">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="merge-per-chapter" checked>
-                                <label class="form-check-label" for="merge-per-chapter">按章输出单独 MP3</label>
-                            </div>
                         </div>
                     </div>
                     <hr>
