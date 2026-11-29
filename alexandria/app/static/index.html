@@ -1914,13 +1914,35 @@
             margin: 0;
             overflow: auto;
             padding: 10px 12px;
-            white-space: pre-wrap;
+            white-space: normal;
             background: var(--notice-soft);
             color: var(--ink);
             font-family: var(--font-mono);
             font-size: var(--fs-small);
             line-height: 1.55;
         }
+        .vh-log-line {
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            padding: 1px 0;
+        }
+        .vh-log-type {
+            flex: none;
+            margin-top: 1px;
+            padding: 0 5px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            font-size: 10.5px;
+            line-height: 1.5;
+            white-space: nowrap;
+        }
+        .vh-type-gen { color: var(--teal); border-color: rgba(45, 212, 191, 0.4); }
+        .vh-type-edit { color: var(--amber); border-color: rgba(240, 180, 92, 0.4); }
+        .vh-type-sys { color: var(--muted); border-color: var(--border); }
+        .vh-log-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .vh-log-line.is-error .vh-log-text { color: #ffa39c; }
+        .vh-log-line.is-warn .vh-log-text { color: var(--status-warning-text); }
         .vh-log-foot {
             display: flex;
             flex-wrap: wrap;
@@ -6473,8 +6495,21 @@
             return n.toFixed(1) + ' ' + units[i];
         }
 
+        function vhLogClientEvent(task, message) {
+            try {
+                fetch('/api/logs/event', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({task, message}),
+                    keepalive: true
+                });
+            } catch (e) {}
+        }
+
         function setUILang(lang) {
             try { localStorage.setItem('voicehub_lang', lang); } catch (e) {}
+            vhLogClientEvent('settings', '切换界面语言：' + (lang === 'en' ? 'English' : '中文'));
             location.reload();
         }
 
@@ -7201,16 +7236,40 @@
             script: '脚本生成',
             review: '脚本复查',
             persona: '角色音色',
-            audio: '音频渲染',
+            audio: '音频渲染 / 合并',
             audacity_export: 'Audacity 导出',
             m4b_export: 'M4B 导出',
-            lora_training: 'LoRA 训练',
+            lora_training: 'LoRA 训练 / 数据',
             dataset_gen: '数据集生成',
             dataset_builder: '数据集构建',
             design: '音色设计',
             preparer: '预处理',
-            batch_preparer: '批量预处理'
+            batch_preparer: '批量预处理',
+            novel: '小说管理',
+            chapters: '章节处理',
+            script_edit: '脚本编辑',
+            voice_config: '音色配置',
+            config: '模型配置',
+            settings: '系统设置',
+            auth: '登录认证'
         };
+        const LOG_TASK_GROUPS = [
+            {label: '生成任务', items: ['script', 'review', 'persona', 'audio',
+                'dataset_gen', 'dataset_builder', 'lora_training', 'preparer',
+                'batch_preparer', 'design', 'audacity_export', 'm4b_export']},
+            {label: '编辑与配置', items: ['novel', 'chapters', 'script_edit',
+                'voice_config', 'config', 'settings']},
+            {label: '系统与安全', items: ['auth']}
+        ];
+        const LOG_TASK_CATEGORY = (() => {
+            const map = {};
+            LOG_TASK_GROUPS.forEach(group => {
+                const kind = group.label === '生成任务' ? 'gen'
+                    : group.label === '编辑与配置' ? 'edit' : 'sys';
+                group.items.forEach(task => { map[task] = kind; });
+            });
+            return map;
+        })();
         const STOP_LABEL_EN = {
             '停止生成': 'Stop generating',
             '停止复查': 'Stop review',
@@ -7712,11 +7771,8 @@
 
         function vhToggleTheme() {
             const root = document.documentElement;
-            const dark = root.getAttribute('data-theme') !== 'dark';
-            if (dark) root.setAttribute('data-theme', 'dark');
-            else root.removeAttribute('data-theme');
-            try { localStorage.setItem('voicehub_theme', dark ? 'dark' : 'light'); } catch (e) {}
-            vhUpdateSettingsUI();
+            const next = root.getAttribute('data-theme') !== 'dark' ? 'dark' : 'light';
+            vhSetTheme(next);
         }
 
         function vhSetTheme(mode) {
@@ -7724,6 +7780,7 @@
             if (mode === 'light') root.removeAttribute('data-theme');
             else root.setAttribute('data-theme', 'dark');
             try { localStorage.setItem('voicehub_theme', mode === 'light' ? 'light' : 'dark'); } catch (e) {}
+            vhLogClientEvent('settings', '切换主题：' + (mode === 'light' ? '浅色' : '深色'));
             vhUpdateSettingsUI();
         }
 
@@ -7879,15 +7936,31 @@
             const rows = [];
             Object.keys(LOG_TASK_LABELS).forEach(task => {
                 const st = LOG_STATE[task] || {};
-                (st.logs || []).forEach(line => rows.push(line));
+                (st.logs || []).forEach(line => rows.push({task, line: String(line)}));
             });
             // 各任务日志都带 [YYYY-MM-DD HH:MM:SS] 前缀，按时间合并。
             rows.sort((a, b) => {
-                const ta = (String(a).match(/^\[([^\]]+)\]/) || [])[1] || '';
-                const tb = (String(b).match(/^\[([^\]]+)\]/) || [])[1] || '';
-                return ta.localeCompare(tb) || String(a).localeCompare(String(b));
+                const ta = (a.line.match(/^\[([^\]]+)\]/) || [])[1] || '';
+                const tb = (b.line.match(/^\[([^\]]+)\]/) || [])[1] || '';
+                return ta.localeCompare(tb) || a.line.localeCompare(b.line);
             });
             return rows;
+        }
+
+        function vhLogLineHtml(entry, showType) {
+            const line = typeof entry === 'string' ? entry : entry.line;
+            const task = typeof entry === 'string' ? '' : entry.task;
+            let level = '';
+            if (/失败|错误|异常|error|failed|exception/i.test(line)) level = ' is-error';
+            else if (/警告|warning|超时|cancel|取消/i.test(line)) level = ' is-warn';
+            let tag = '';
+            if (showType && task) {
+                const kind = LOG_TASK_CATEGORY[task] || 'sys';
+                tag = '<span class="vh-log-type vh-type-' + kind + '">' +
+                    escapeHtml(LOG_TASK_LABELS[task] || task) + '</span>';
+            }
+            return '<div class="vh-log-line' + level + '">' + tag +
+                '<span class="vh-log-text">' + escapeHtml(line) + '</span></div>';
         }
 
         function vhLogTaskOptions() {
@@ -7895,8 +7968,19 @@
             if (!sel) return;
             const tasks = Object.keys(LOG_TASK_LABELS);
             const current = sel.value || VH_LOG_TASK || 'all';
-            sel.innerHTML = '<option value="all">全部</option>' +
-                tasks.map(t => '<option value="' + t + '">' + LOG_TASK_LABELS[t] + '</option>').join('');
+            let html = '<option value="all">全部</option>';
+            LOG_TASK_GROUPS.forEach(group => {
+                const items = group.items.filter(task => tasks.includes(task));
+                if (!items.length) return;
+                html += '<optgroup label="' + escapeHtml(group.label) + '">' +
+                    items.map(t => '<option value="' + t + '">' + escapeHtml(LOG_TASK_LABELS[t]) + '</option>').join('') +
+                    '</optgroup>';
+            });
+            const grouped = LOG_TASK_GROUPS.flatMap(group => group.items);
+            tasks.filter(t => !grouped.includes(t)).forEach(t => {
+                html += '<option value="' + t + '">' + escapeHtml(LOG_TASK_LABELS[t]) + '</option>';
+            });
+            sel.innerHTML = html;
             sel.value = (current === 'all' || tasks.includes(current)) ? current : 'all';
             VH_LOG_TASK = sel.value;
         }
@@ -7920,13 +8004,22 @@
             const allOpt = sel.querySelector('option[value="all"]');
             if (allOpt) allOpt.textContent = '全部' + (totalCount ? ' (' + totalCount + ')' : '');
             let st;
+            let entries;
             if (VH_LOG_TASK === 'all') {
-                st = {running: anyRunning, logs: vhAllLogLines(), count: totalCount};
+                entries = vhAllLogLines().slice(-2000);
+                st = {running: anyRunning, count: totalCount};
             } else {
                 st = LOG_STATE[VH_LOG_TASK] || {running: false, logs: []};
+                entries = (st.logs || []).slice(-800).map(line => ({line: String(line), task: ''}));
             }
             const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 24;
-            body.innerText = (st.logs && st.logs.length) ? st.logs.join('\n') : '暂无日志。';
+            const html = entries.length
+                ? entries.map(entry => vhLogLineHtml(entry, VH_LOG_TASK === 'all')).join('')
+                : '<div class="text-muted p-2">暂无日志。</div>';
+            if (body._vhLogHtml !== html) {
+                body.innerHTML = html;
+                body._vhLogHtml = html;
+            }
             if (forceScroll || atBottom) body.scrollTop = body.scrollHeight;
             if (badge) {
                 badge.textContent = st.running ? '运行中' : '空闲';
@@ -7960,7 +8053,8 @@
         }
         function vhDownloadLogTask() {
             const logs = VH_LOG_TASK === 'all'
-                ? vhAllLogLines()
+                ? vhAllLogLines().map(entry =>
+                    '[' + (LOG_TASK_LABELS[entry.task] || entry.task) + '] ' + entry.line)
                 : ((LOG_STATE[VH_LOG_TASK] || {}).logs || []);
             const blob = new Blob([logs.join('\n')], {type: 'text/plain'});
             const a = document.createElement('a');

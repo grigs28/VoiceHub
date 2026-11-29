@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.35"
+APP_VERSION = "0.0.36"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -712,6 +712,8 @@ async def login_submit(request: Request):
             and secrets.compare_digest(username, user)
             and _password_matches(password, env_password, override)):
         _login_success(key)
+        client = request.client.host if request.client else ""
+        _log_event("auth", f"登录成功：{username}（{client or 'unknown'}）")
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(
             "voicehub_session", _sign_session(username),
@@ -720,12 +722,16 @@ async def login_submit(request: Request):
         return resp
     _login_fail(key)
     await asyncio.sleep(0.5)  # 拖慢暴力破解节奏
+    client = request.client.host if request.client else ""
+    _log_event("auth", f"登录失败：{username or '(空用户)'}（{client or 'unknown'}）")
     return _login_page("用户名或密码错误", 401)
 
 
 @app.get("/logout")
-async def logout():
+async def logout(request: Request):
     _bump_epoch()
+    user = getattr(request.state, "user", "")
+    _log_event("auth", f"退出登录：{user or 'anonymous'}")
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie("voicehub_session")
     return resp
@@ -794,6 +800,7 @@ async def change_password(request: Request, payload: PasswordChangeRequest):
     except OSError:
         pass
     logger.info("Password updated for user %s", user)
+    _log_event("settings", f"修改密码：用户 {user} 更新成功")
     return {"status": "updated", "user": user}
 
 
@@ -1178,7 +1185,35 @@ process_state = {
     "dataset_builder": {"running": False, "logs": TaskLog("dataset_builder"), "cancel": False},
     "preparer": {"running": False, "logs": TaskLog("preparer"), "cancel": False, "process": None, "status": "idle", "output_file": None},
     "batch_preparer": {"running": False, "logs": TaskLog("batch_preparer"), "cancel": False, "tasks": [], "current_task_idx": -1},
+    # 事件型日志：同步操作没有子进程，只记录关键动作。
+    "novel": {"running": False, "logs": TaskLog("novel")},
+    "chapters": {"running": False, "logs": TaskLog("chapters")},
+    "script_edit": {"running": False, "logs": TaskLog("script_edit")},
+    "voice_config": {"running": False, "logs": TaskLog("voice_config")},
+    "config": {"running": False, "logs": TaskLog("config")},
+    "settings": {"running": False, "logs": TaskLog("settings")},
+    "auth": {"running": False, "logs": TaskLog("auth")},
 }
+
+
+def _log_event(task_name, message):
+    """向事件型任务写一条关键操作日志，并保留磁盘上的历史。"""
+    state = process_state.get(task_name)
+    text = str(message or "").strip()
+    if not text:
+        return
+    if state is None:
+        _persist_task_log(task_name, text)
+        return
+    logs = state.get("logs")
+    if logs is None:
+        logs = TaskLog(task_name)
+        state["logs"] = logs
+    if not logs:
+        disk_lines = _read_disk_logs(task_name, 200)
+        if disk_lines:
+            logs.extend(disk_lines)
+    logs.append(text)
 
 def _task_log(state, message):
     state["logs"].append(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {message}")
@@ -1313,6 +1348,7 @@ async def create_novel(request: NovelCreateRequest):
         "updated_at": now, "source_file": "",
     })
     _save_novels_index(index)
+    _log_event("novel", f"创建小说：{name}（{nid}）")
     return {"status": "ok", "novel": _novel_public(index["novels"][-1])}
 
 
@@ -1330,8 +1366,9 @@ async def open_novel(novel_id: str):
             item["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             break
     _save_novels_index(index)
-    return {"status": "ok", "novel": _novel_public(
-        next(n for n in index["novels"] if n.get("id") == novel_id))}
+    opened = next(n for n in index["novels"] if n.get("id") == novel_id)
+    _log_event("novel", f"打开小说：{opened.get('name', novel_id)}")
+    return {"status": "ok", "novel": _novel_public(opened)}
 
 
 @app.put("/api/novels/{novel_id}")
@@ -1342,9 +1379,11 @@ async def rename_novel(novel_id: str, request: NovelRenameRequest):
         raise HTTPException(status_code=400, detail="名称不能为空")
     for item in index["novels"]:
         if item.get("id") == novel_id:
+            old_name = item.get("name", "")
             item["name"] = name[:100]
             item["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             _save_novels_index(index)
+            _log_event("novel", f"重命名小说：{old_name} → {item['name']}")
             return {"status": "ok", "novel": _novel_public(item)}
     raise HTTPException(status_code=404, detail="小说不存在")
 
@@ -1357,11 +1396,14 @@ async def delete_novel(novel_id: str):
     if any(st.get("running") for st in process_state.values()):
         raise HTTPException(status_code=400, detail="有任务正在运行，暂时不能删除小说")
     before = len(index["novels"])
+    deleted_name = next((n.get("name", novel_id) for n in index["novels"]
+                         if n.get("id") == novel_id), novel_id)
     index["novels"] = [n for n in index["novels"] if n.get("id") != novel_id]
     if len(index["novels"]) == before:
         raise HTTPException(status_code=404, detail="小说不存在")
     _save_novels_index(index)
     shutil.rmtree(_novel_dir(novel_id), ignore_errors=True)
+    _log_event("novel", f"删除小说：{deleted_name}（{novel_id}）")
     return {"status": "ok"}
 
 
@@ -1515,6 +1557,9 @@ async def save_config(config: AppConfig):
         json.dump(data, f, indent=2, ensure_ascii=False)
     # Reset engine so it picks up new TTS settings on next use
     project_manager.engine = None
+    llm_model = ((data.get("llm") or {}).get("model_name") or "")[:80]
+    tts_mode = (data.get("tts") or {}).get("mode", "")
+    _log_event("config", f"保存模型配置：LLM {llm_model or '未设置'} / TTS {tts_mode or '未设置'}")
     return {"status": "saved"}
 
 class LLMProbeRequest(BaseModel):
@@ -1566,6 +1611,7 @@ async def llm_models(request: LLMProbeRequest):
         raise
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"连接 LLM 失败：{e}")
+    _log_event("config", f"获取 LLM 模型列表：{len(models)} 个")
     return {"models": models}
 
 
@@ -1603,11 +1649,15 @@ async def llm_test(request: LLMProbeRequest):
                 "reply": reply[:100]}
 
     try:
-        return await asyncio.to_thread(_call)
-    except HTTPException:
+        result = await asyncio.to_thread(_call)
+    except HTTPException as e:
+        _log_event("config", f"测试 LLM：{model} 失败（{e.detail}）")
         raise
     except Exception as e:  # noqa: BLE001
+        _log_event("config", f"测试 LLM：{model} 失败（{e}）")
         raise HTTPException(status_code=502, detail=f"连接 LLM 失败：{e}")
+    _log_event("config", f"测试 LLM：{model} 成功，耗时 {result.get('latency_ms', 0)} ms")
+    return result
 
 
 class _HTMLTextExtractor(HTMLParser):
@@ -1757,7 +1807,7 @@ async def upload_file(file: UploadFile = File(...)):
     if current.get("name") in ("", "默认小说", "未命名小说"):
         fields["name"] = os.path.splitext(original)[0][:100] or "未命名小说"
     _update_active_novel(**fields)
-
+    _log_event("novel", f"上传源文件：{original} → {os.path.basename(file_path)}")
     return {"filename": os.path.basename(file_path), "path": file_path}
 
 class ChapterParseRequest(BaseModel):
@@ -1817,6 +1867,7 @@ async def parse_chapters(request: ChapterParseRequest):
     text = _read_text_auto(source)
     chapters = _split_chapters(text, request.keyword)
     if not chapters and not request.allow_single:
+        _log_event("chapters", f"解析章节：未识别到章节（关键字「{request.keyword or '第*章'}」）")
         return {"status": "no_chapters", "keyword": request.keyword or "第*章",
                 "source": os.path.basename(source)}
     if not chapters:
@@ -1836,6 +1887,8 @@ async def parse_chapters(request: ChapterParseRequest):
         atomic_json_write(doc, CHAPTERS_PATH)
         _save_chapter_progress({}, source)
         _clear_script_parts()
+    total_chars = sum(ch.get("chars", 0) for ch in chapters)
+    _log_event("chapters", f"解析章节：关键字「{doc['keyword']}」识别 {len(chapters)} 章，共 {total_chars} 字")
     return _chapter_payload(doc)
 
 
@@ -1900,6 +1953,10 @@ async def update_chapter(index: int, request: ChapterUpdateRequest):
             _remove_chapters_from_script([index])
         with _CHAPTERS_LOCK:
             atomic_json_write(doc, CHAPTERS_PATH)
+        if invalidate:
+            _log_event("chapters", f"编辑章节 #{index}：{ch.get('title', '')}（{ch.get('chars', 0)} 字）")
+        elif request.selected is not None:
+            _log_event("chapters", f"章节 #{index} 选择状态：{'选中' if ch.get('selected') else '未选'}")
         return _chapter_payload(doc)
     raise HTTPException(status_code=404, detail="章节不存在")
 
@@ -1926,6 +1983,18 @@ async def select_chapters(request: ChapterSelectionRequest):
                     else bool(request.selected)
     with _CHAPTERS_LOCK:
         atomic_json_write(doc, CHAPTERS_PATH)
+    selected_count = sum(1 for ch in doc["chapters"] if ch.get("selected"))
+    if request.mode == "all":
+        scope = "仅解析成功" if request.parsed_only else "全部"
+        _log_event("chapters", f"全选章节（{scope}）：已选 {selected_count}/{len(doc['chapters'])} 章")
+    elif request.mode == "none":
+        _log_event("chapters", "全不选章节")
+    elif request.mode == "set":
+        _log_event("chapters", f"设置章节选择：已选 {selected_count}/{len(doc['chapters'])} 章")
+    else:
+        changed = len(set(request.indices))
+        state = "选中" if request.selected is None or request.selected else "未选"
+        _log_event("chapters", f"更新章节选择：{changed} 章设为{state}")
     return _chapter_payload(doc)
 
 
@@ -1950,6 +2019,10 @@ async def delete_chapters(request: ChapterDeleteRequest):
         atomic_json_write(doc, CHAPTERS_PATH)
         _save_chapter_progress(progress, doc.get("source", ""))
     _remove_chapters_from_script(list(wanted))
+    preview = "、".join(f"#{i}" for i in sorted(wanted)[:10])
+    if len(wanted) > 10:
+        preview += "…"
+    _log_event("chapters", f"删除章节：{len(wanted)} 章（{preview}）")
     return _chapter_payload(doc)
 
 
@@ -1959,8 +2032,8 @@ async def chapter_options(request: ChapterOptionsRequest):
     doc["include_chapter_title"] = bool(request.include_chapter_title)
     with _CHAPTERS_LOCK:
         atomic_json_write(doc, CHAPTERS_PATH)
+    _log_event("chapters", "章标题参与配音：" + ("开启" if request.include_chapter_title else "关闭"))
     return _chapter_payload(doc)
-
 
 
 @app.post("/api/generate_script")
@@ -2108,6 +2181,7 @@ async def assemble_script_from_parts():
     if not entries:
         raise HTTPException(status_code=400, detail="还没有已完成的章节")
     atomic_json_write(entries, SCRIPT_PATH)
+    _log_event("script_edit", f"组装标注脚本：{len(entries)} 条")
     return {"status": "ok", "entries": len(entries)}
 
 
@@ -2128,6 +2202,8 @@ async def update_script_entry(index: int, request: ScriptEntryUpdate):
     if request.chapter_title is not None:
         entry["chapter_title"] = request.chapter_title
     atomic_json_write(data, SCRIPT_PATH)
+    snippet = str(entry.get("text", ""))[:24]
+    _log_event("script_edit", f"编辑脚本条目 #{index}：{entry.get('speaker', '')}「{snippet}」")
     return {"status": "ok", "index": index, "entry": entry, "chunks_stale": True}
 
 
@@ -2138,6 +2214,7 @@ async def delete_script_entry(index: int):
         raise HTTPException(status_code=404, detail="条目不存在")
     removed = data.pop(index)
     atomic_json_write(data, SCRIPT_PATH)
+    _log_event("script_edit", f"删除脚本条目 #{index}：{removed.get('speaker', '')}")
     return {"status": "ok", "removed": removed, "total": len(data),
             "chunks_stale": True}
 
@@ -2153,6 +2230,7 @@ async def append_script_entry(request: ScriptEntryUpdate):
         "chapter_title": request.chapter_title or "",
     })
     atomic_json_write(data, SCRIPT_PATH)
+    _log_event("script_edit", f"追加脚本条目：{data[-1].get('speaker', '')}")
     return {"status": "ok", "total": len(data), "chunks_stale": True}
 
 
@@ -2169,6 +2247,7 @@ async def insert_script_entry(index: int, request: ScriptEntryUpdate):
         "chapter_title": request.chapter_title or "",
     })
     atomic_json_write(data, SCRIPT_PATH)
+    _log_event("script_edit", f"插入脚本条目 #{index + 1}：{data[index + 1].get('speaker', '')}")
     return {"status": "ok", "total": len(data), "chunks_stale": True}
 
 
@@ -2180,6 +2259,7 @@ async def rebuild_chunks():
     if os.path.exists(_chunks_real):
         os.remove(_chunks_real)
     chunks = project_manager.load_chunks()
+    _log_event("script_edit", f"重建音频分段：{len(chunks)} 段")
     return {"status": "ok", "total": len(chunks)}
 
 
@@ -2206,6 +2286,30 @@ async def get_all_logs():
             "logs": logs[-800:],
         }
     return out
+
+
+class ClientLogEventRequest(BaseModel):
+    task: str
+    message: str
+
+
+_CLIENT_LOG_TASKS = {
+    "settings", "config", "chapters", "script_edit", "novel",
+    "voice_config", "auth",
+}
+
+
+@app.post("/api/logs/event")
+async def client_log_event(payload: ClientLogEventRequest):
+    """前端关键操作写日志（主题/语言等纯客户端设置）。"""
+    task = str(payload.task or "").strip()
+    if task not in _CLIENT_LOG_TASKS:
+        raise HTTPException(status_code=400, detail="不支持的事件类型")
+    message = str(payload.message or "").strip()[:500]
+    if not message:
+        raise HTTPException(status_code=400, detail="日志内容为空")
+    _log_event(task, message)
+    return {"status": "ok"}
 
 
 @app.post("/api/logs/{task_name}/stop")
@@ -2368,7 +2472,7 @@ async def save_voice_config(config_data: Dict[str, VoiceConfigItem]):
         current_config[voice_name] = config.model_dump()
 
     atomic_json_write(current_config, VOICE_CONFIG_PATH)
-
+    _log_event("voice_config", f"保存音色配置：{len(config_data)} 个角色")
     return {"status": "saved"}
 
 @app.get("/api/audiobook")
@@ -2394,6 +2498,7 @@ async def restore_chunk(request: ChunkRestoreRequest):
     chunks = project_manager.restore_chunk(request.at_index, request.chunk)
     if chunks is None:
         raise HTTPException(status_code=400, detail="Failed to restore chunk")
+    _log_event("script_edit", f"恢复分段到位置 #{request.at_index}：共 {len(chunks)} 段")
     return {"status": "ok", "total": len(chunks)}
 
 @app.post("/api/chunks/{index}")
@@ -2404,6 +2509,7 @@ async def update_chunk(index: int, update: ChunkUpdate):
     if not chunk:
         raise HTTPException(status_code=404, detail="Chunk not found")
     logger.info(f"Chunk {index} updated, instruct is now: '{chunk.get('instruct', '')}'")
+    _log_event("script_edit", f"编辑分段 #{index}：{chunk.get('speaker', '')}「{str(chunk.get('text', ''))[:24]}」")
     return chunk
 
 @app.post("/api/chunks/{index}/insert")
@@ -2412,6 +2518,7 @@ async def insert_chunk(index: int):
     chunks = project_manager.insert_chunk(index)
     if chunks is None:
         raise HTTPException(status_code=404, detail="Invalid chunk index")
+    _log_event("script_edit", f"插入分段 #{index + 1}：共 {len(chunks)} 段")
     return {"status": "ok", "total": len(chunks)}
 
 @app.delete("/api/chunks/{index}")
@@ -2421,6 +2528,7 @@ async def delete_chunk(index: int):
     if result is None:
         raise HTTPException(status_code=400, detail="Cannot delete chunk (invalid index or last remaining chunk)")
     deleted, chunks = result
+    _log_event("script_edit", f"删除分段 #{index}：共 {len(chunks)} 段")
     return {"status": "ok", "deleted": deleted, "total": len(chunks)}
 
 @app.post("/api/chunks/{index}/generate")
@@ -2520,6 +2628,7 @@ async def upload_merge_asset(kind: str, file: UploadFile = File(...)):
             if total > 100 * 1024 * 1024:
                 raise HTTPException(status_code=400, detail="片头/片尾不能超过 100MB")
             await out.write(chunk)
+    _log_event("audio", f"上传{'片头' if kind == 'intro' else '片尾'}：{os.path.basename(dest)}（{total} 字节）")
     return {"kind": kind, "filename": os.path.basename(dest), "size": total}
 
 
@@ -2533,6 +2642,7 @@ async def delete_merge_asset(kind: str):
                 os.remove(os.path.join(project_manager.merge_assets_dir, old))
             except OSError:
                 pass
+    _log_event("audio", f"删除{'片头' if kind == 'intro' else '片尾'}")
     return {"status": "deleted"}
 
 
@@ -2572,6 +2682,7 @@ async def unload_models_endpoint():
     if engine is None:
         return {"status": "noop", "unloaded": []}
     unloaded = engine.unload_models()
+    _log_event("config", "手动卸载 TTS 模型" + (f"：{', '.join(unloaded)}" if unloaded else ""))
     return {"status": "ok", "unloaded": unloaded}
 
 @app.post("/api/export_audacity")
@@ -2658,6 +2769,7 @@ async def upload_m4b_cover(file: UploadFile = File(...)):
     content = await file.read()
     with open(cover_path, "wb") as f:
         f.write(content)
+    _log_event("m4b_export", f"上传 M4B 封面：{file.filename or 'cover'}（{len(content)} 字节）")
     return {"status": "uploaded", "path": cover_path}
 
 @app.delete("/api/m4b_cover")
@@ -2666,6 +2778,7 @@ async def delete_m4b_cover():
     cover_path = os.path.join(ROOT_DIR, "m4b_cover.jpg")
     if os.path.exists(cover_path):
         os.remove(cover_path)
+    _log_event("m4b_export", "删除 M4B 封面")
     return {"status": "removed"}
 
 @app.post("/api/generate_batch")
@@ -3016,6 +3129,7 @@ async def save_script(request: ScriptSaveRequest):
         shutil.copy2(VOICE_CONFIG_PATH, os.path.join(SCRIPTS_DIR, f"{safe_name}.voice_config.json"))
 
     logger.info(f"Script saved as '{safe_name}'")
+    _log_event("script_edit", f"保存脚本：{safe_name}")
     return {"status": "saved", "name": safe_name}
 
 class ScriptLoadRequest(BaseModel):
@@ -3046,6 +3160,7 @@ async def load_script(request: ScriptLoadRequest):
         os.remove(_chunks_real)
 
     logger.info(f"Script '{safe_name}' loaded")
+    _log_event("script_edit", f"载入脚本：{safe_name}")
     return {"status": "loaded", "name": safe_name}
 
 @app.delete("/api/scripts/{name}")
@@ -3064,6 +3179,7 @@ async def delete_script(name: str):
         os.remove(companion)
 
     logger.info(f"Script '{safe_name}' deleted")
+    _log_event("script_edit", f"删除已保存脚本：{safe_name}")
     return {"status": "deleted", "name": safe_name}
 
 ## ── Voice Designer ──────────────────────────────────────────────
@@ -3148,6 +3264,7 @@ async def voice_design_save(request: VoiceDesignSaveRequest):
     _save_manifest(DESIGNED_VOICES_MANIFEST, manifest)
 
     logger.info(f"Designed voice saved: '{request.name}' as {dest_filename}")
+    _log_event("voice_config", f"保存设计音色：{request.name}（{voice_id}）")
     return {"status": "saved", "voice_id": voice_id}
 
 @app.get("/api/voice_design/list")
@@ -3176,6 +3293,7 @@ async def voice_design_delete(voice_id: str):
     _save_manifest(DESIGNED_VOICES_MANIFEST, manifest)
 
     logger.info(f"Designed voice deleted: {voice_id}")
+    _log_event("voice_config", f"删除设计音色：{entry.get('name', voice_id)}（{voice_id}）")
     return {"status": "deleted", "voice_id": voice_id}
 
 ## ── Clone Voice Uploads ───────────────────────────────────────
@@ -3217,6 +3335,7 @@ async def clone_voices_upload(file: UploadFile = File(...)):
     _save_manifest(CLONE_VOICES_MANIFEST, manifest)
 
     logger.info(f"Clone voice uploaded: '{base_name}' as {dest_filename}")
+    _log_event("voice_config", f"上传克隆音色：{base_name}（{voice_id}）")
     return {"status": "uploaded", "voice_id": voice_id, "filename": dest_filename}
 
 @app.delete("/api/clone_voices/{voice_id}")
@@ -3238,6 +3357,7 @@ async def clone_voices_delete(voice_id: str):
     _save_manifest(CLONE_VOICES_MANIFEST, manifest)
 
     logger.info(f"Clone voice deleted: {voice_id}")
+    _log_event("voice_config", f"删除克隆音色：{entry.get('name', voice_id)}（{voice_id}）")
     return {"status": "deleted", "voice_id": voice_id}
 
 ## ── LoRA Training ──────────────────────────────────────────────
@@ -3314,6 +3434,7 @@ async def lora_upload_dataset(file: UploadFile = File(...)):
                     sample_count += 1
 
         logger.info(f"LoRA dataset uploaded: '{dataset_name}' ({sample_count} samples)")
+        _log_event("lora_training", f"上传 LoRA 数据集：{dataset_name}（{sample_count} 条）")
         return {"status": "uploaded", "dataset_id": dataset_name, "sample_count": sample_count}
 
     finally:
@@ -3460,6 +3581,7 @@ async def lora_delete_dataset(dataset_id: str):
 
     shutil.rmtree(dataset_dir)
     logger.info(f"LoRA dataset deleted: {dataset_id}")
+    _log_event("lora_training", f"删除 LoRA 数据集：{dataset_id}")
     return {"status": "deleted", "dataset_id": dataset_id}
 
 @app.post("/api/lora/train")
@@ -3574,6 +3696,7 @@ async def lora_delete_model(adapter_id: str):
     _save_manifest(LORA_MODELS_MANIFEST, manifest)
 
     logger.info(f"LoRA adapter deleted: {adapter_id}")
+    _log_event("lora_training", f"删除 LoRA 音色适配器：{adapter_id}")
     return {"status": "deleted", "adapter_id": adapter_id}
 
 @app.post("/api/lora/download/{adapter_id}")
@@ -3591,6 +3714,7 @@ async def lora_download_builtin(adapter_id: str):
     try:
         download_builtin_adapter(adapter_id, BUILTIN_LORA_DIR)
         logger.info(f"Built-in adapter downloaded: {adapter_id}")
+        _log_event("lora_training", f"下载内置 LoRA 适配器：{adapter_id}")
         return {"status": "downloaded", "adapter_id": adapter_id}
     except Exception as e:
         logger.error(f"Download failed for {adapter_id}: {e}")
@@ -3772,6 +3896,7 @@ async def dataset_builder_create(request: DatasetBuilderCreateRequest):
     if os.path.exists(work_dir):
         raise HTTPException(status_code=400, detail=f"Project '{safe_name}' already exists")
     _save_builder_state(safe_name, {"description": "", "global_seed": "", "samples": []})
+    _log_event("dataset_builder", f"创建数据集项目：{safe_name}")
     return {"name": safe_name}
 
 @app.post("/api/dataset_builder/update_meta")
@@ -4070,6 +4195,7 @@ async def dataset_builder_save(request: DatasetSaveRequest):
 
         sample_count = len(metadata_lines)
         logger.info(f"Dataset saved: '{safe_name}' ({sample_count} samples, ref=sample_{ref_idx:03d})")
+        _log_event("dataset_builder", f"保存训练数据集：{safe_name}（{sample_count} 条样本）")
 
         return {
             "status": "saved",
@@ -4093,6 +4219,7 @@ async def dataset_builder_delete(name: str):
         raise HTTPException(status_code=404, detail="Dataset builder project not found")
     shutil.rmtree(work_dir, ignore_errors=True)
     logger.info(f"Dataset builder project discarded: {safe_name}")
+    _log_event("dataset_builder", f"删除数据集项目：{safe_name}")
     return {"status": "deleted", "name": safe_name}
 
 # ── Preparer ─────────────────────────────────────────────────────────────────
