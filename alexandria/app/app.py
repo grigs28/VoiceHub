@@ -40,7 +40,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.8"
+APP_VERSION = "0.0.9"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -257,7 +257,7 @@ class _SessionAuthMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(_SessionAuthMiddleware)
 
-_LOGIN_HTML = """<!DOCTYPE html>
+_LOGIN_HTML = r"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
@@ -342,6 +342,16 @@ _LOGIN_HTML = """<!DOCTYPE html>
   }
   .hint { font-size: 0.76rem; color: var(--muted); line-height: 1.6; }
   .divider { height: 1px; background: var(--line); margin: 18px 0 16px; }
+  .lang-row {
+    display: flex; justify-content: flex-end; align-items: center; gap: 6px;
+    margin: -12px 0 14px; font-size: 0.72rem;
+  }
+  .login-lang {
+    background: none; border: 0; padding: 2px 4px; color: var(--muted);
+    font-size: 0.72rem; letter-spacing: 0.04em;
+  }
+  .login-lang.active { color: var(--cinnabar); font-weight: 700; }
+  .lang-sep { color: #C7BAA4; }
 </style>
 </head>
 <body>
@@ -355,6 +365,11 @@ _LOGIN_HTML = """<!DOCTYPE html>
       </div>
     </div>
     <div class="version-line">VOICEHUB STUDIO · v__VERSION__</div>
+    <div class="lang-row">
+      <button type="button" class="login-lang" data-lang="zh" onclick="setLoginLang('zh')">中文</button>
+      <span class="lang-sep">/</span>
+      <button type="button" class="login-lang" data-lang="en" onclick="setLoginLang('en')">English</button>
+    </div>
     <!--ERROR-->
     <form method="post" action="/login">
       <div class="mb-3">
@@ -373,6 +388,76 @@ _LOGIN_HTML = """<!DOCTYPE html>
     <div class="hint mt-2">首次访问请先下载并安装证书到“受信任的根证书颁发机构”。</div>
   </div>
 </div>
+<script>
+(function () {
+  var lang = "zh";
+  try { lang = localStorage.getItem("voicehub_lang") || "zh"; } catch (e) {}
+  var EN = {
+    "有声剧制作台": "Audiobook Studio",
+    "用户名": "Username",
+    "密码": "Password",
+    "登录": "Sign in",
+    "下载 HTTPS 证书": "Download HTTPS certificate",
+    "首次访问请先下载并安装证书到“受信任的根证书颁发机构”。": "On first visit, download and install the certificate into “Trusted Root Certification Authorities”.",
+    "用户名或密码错误": "Incorrect username or password"
+  };
+  function tr(s) {
+    var m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    if (!m || !m[2]) return s;
+    var core = m[2];
+    if (Object.prototype.hasOwnProperty.call(EN, core)) {
+      return m[1] + EN[core] + m[3];
+    }
+    var r = core.match(/^尝试次数过多，请 (\d+) 秒后再试$/);
+    if (r) {
+      return m[1] + "Too many attempts. Try again in " + r[1] + " seconds." + m[3];
+    }
+    return s;
+  }
+  function walk(el) {
+    if (el.tagName === "SCRIPT" || el.tagName === "STYLE") return;
+    var attrs = ["placeholder", "title", "aria-label"];
+    for (var i = 0; i < attrs.length; i++) {
+      var v = el.getAttribute(attrs[i]);
+      if (v) {
+        var nv = tr(v);
+        if (nv !== v) el.setAttribute(attrs[i], nv);
+      }
+    }
+    for (var j = 0; j < el.childNodes.length; j++) {
+      var n = el.childNodes[j];
+      if (n.nodeType === Node.TEXT_NODE) {
+        var t = tr(n.nodeValue);
+        if (t !== n.nodeValue) n.nodeValue = t;
+      } else if (n.nodeType === Node.ELEMENT_NODE) {
+        walk(n);
+      }
+    }
+  }
+  function mark() {
+    document.querySelectorAll(".login-lang").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.lang === lang);
+    });
+  }
+  window.setLoginLang = function (l) {
+    try { localStorage.setItem("voicehub_lang", l); } catch (e) {}
+    location.reload();
+  };
+  function apply() {
+    if (lang === "en") {
+      document.documentElement.lang = "en";
+      document.title = "Sign in · VoiceHub";
+      walk(document.body);
+    }
+    mark();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", apply);
+  } else {
+    apply();
+  }
+})();
+</script>
 </body>
 </html>"""
 

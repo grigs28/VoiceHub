@@ -157,6 +157,32 @@
             border-color: var(--brass);
             color: #1B1408;
         }
+        .lang-switch {
+            display: inline-flex;
+            align-items: stretch;
+            margin-left: 0.2rem;
+            margin-right: 0.45rem;
+            border: 1px solid rgba(216, 185, 124, 0.4);
+            border-radius: 999px;
+            overflow: hidden;
+            background: rgba(216, 185, 124, 0.06);
+        }
+        .lang-btn {
+            border: 0;
+            background: transparent;
+            color: rgba(244, 239, 228, 0.62);
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            letter-spacing: 0.04em;
+            padding: 0.24rem 0.52rem;
+            line-height: 1.2;
+        }
+        .lang-btn:hover { color: #FFF7E8; }
+        .lang-btn.active {
+            background: var(--brass);
+            color: #1B1408;
+            font-weight: 700;
+        }
         .navbar-console .navbar-nav .nav-link {
             border-radius: 4px;
             cursor: pointer;
@@ -569,6 +595,12 @@
             }
             .brand-sub { display: none; }
         }
+        @media (max-width: 575.98px) {
+            #app-version-badge { display: none; }
+            .brand-title { font-size: 1.18rem; }
+            .brand-wave { height: 26px; gap: 3px; }
+            .lang-btn { padding: 0.22rem 0.45rem; }
+        }
         @media (prefers-reduced-motion: reduce) {
             html { scroll-behavior: auto; }
             .brand-wave i { animation: none; }
@@ -588,6 +620,12 @@
             </a>
             <button type="button" class="btn btn-sm btn-outline-light ms-2"
                     id="app-version-badge" onclick="showChangelog(event)">—</button>
+            <div class="lang-switch" role="group" aria-label="界面语言">
+                <button type="button" class="lang-btn" data-lang="zh"
+                        onclick="setUILang('zh')">中</button>
+                <button type="button" class="lang-btn" data-lang="en"
+                        onclick="setUILang('en')">EN</button>
+            </div>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
                 <span class="navbar-toggler-icon"></span>
             </button>
@@ -1653,33 +1691,37 @@
         }
 
         // --- Navigation ---
+        function activateTab(tab, persist) {
+            const link = document.querySelector('.nav-link[data-tab="' + tab + '"]');
+            const target = document.getElementById(tab + '-tab');
+            if (!link || !target) return;
+            document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+            link.classList.add('active');
+            document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
+            target.style.display = 'block';
+            if (persist) {
+                try { localStorage.setItem('voicehub_tab', tab); } catch (e) {}
+            }
+            // Trigger tab specific loads
+            if (tab === 'editor') {
+                loadChunks();
+            } else if (tab === 'voices') {
+                loadVoices();
+            } else if (tab === 'designer') {
+                loadDesignedVoices();
+            } else if (tab === 'training') {
+                loadLoraDatasets();
+                loadLoraModels();
+            } else if (tab === 'dataset-builder') {
+                dsbLoadProjects(dsbCurrentProject);
+            }
+        }
+
         document.querySelectorAll('.nav-link').forEach(link => {
             link.addEventListener('click', (e) => {
                 if (e.target.closest('.dropdown')) return;
-                // Remove active class from all links
-                document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
-                // Add active to clicked
-                e.target.classList.add('active');
-
-                // Hide all tabs
-                document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
-                // Show target tab
-                const targetId = e.target.dataset.tab + '-tab';
-                document.getElementById(targetId).style.display = 'block';
-
-                // Trigger tab specific loads
-                if (e.target.dataset.tab === 'editor') {
-                    loadChunks();
-                } else if (e.target.dataset.tab === 'voices') {
-                    loadVoices();
-                } else if (e.target.dataset.tab === 'designer') {
-                    loadDesignedVoices();
-                } else if (e.target.dataset.tab === 'training') {
-                    loadLoraDatasets();
-                    loadLoraModels();
-                } else if (e.target.dataset.tab === 'dataset-builder') {
-                    dsbLoadProjects(dsbCurrentProject);
-                }
+                const tab = link.dataset.tab;
+                if (tab) activateTab(tab, true);
             });
         });
 
@@ -4525,6 +4567,11 @@
 
             let lang = 'zh';
             try { lang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
+            document.querySelectorAll('.lang-btn').forEach(btn => {
+                const on = btn.dataset.lang === lang;
+                btn.classList.toggle('active', on);
+                btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
             const langEl = document.getElementById('settings-lang-current');
             if (langEl) langEl.textContent = lang === 'en' ? 'English' : '中文';
             try {
@@ -4711,6 +4758,12 @@
         initOptionalFeatures();
         updateSystemStats();
         setInterval(updateSystemStats, 10000); // Update every 10s
+
+        // 恢复上次所在标签页（切换语言刷新后仍停留在当前页）
+        try {
+            const savedTab = localStorage.getItem('voicehub_tab') || 'script';
+            if (savedTab !== 'script') activateTab(savedTab, false);
+        } catch (e) {}
 
         // ── Preparer ──────────────────────────────────────────────
         let prepBatchQueue = [];

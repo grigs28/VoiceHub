@@ -1,10 +1,79 @@
-/* VoiceHub: 中文 UI 本地化层（可逆，不改上游 HTML/JS）。 */
+/* VoiceHub: 中英文 UI 本地化层（zh：英文源→中文；en：补充中文文案→英文）。 */
 (function () {
   "use strict";
-  var uiLang = null;
-  try { uiLang = localStorage.getItem("voicehub_lang"); } catch (e) {}
+  var uiLang = "zh";
+  try { uiLang = localStorage.getItem("voicehub_lang") || "zh"; } catch (e) {}
+
+  // 仅中文界面里新增的文案；英文模式需要把它们翻回英文
+  var EN_MAP = {
+    "有声剧制作台": "Audiobook Studio",
+    "用户设置": "User Settings",
+    "当前用户：": "Signed in as: ",
+    "版本：": "Version: ",
+    "界面语言：": "Language: ",
+    "界面语言": "Language",
+    "存储目录：": "Storage: ",
+    "上传：": "Uploads: ",
+    "生成：": "Generated: ",
+    "配置：": "Config: ",
+    "磁盘：": "Disk: ",
+    "下载/安装 HTTPS 证书": "Download / install HTTPS certificate",
+    "退出登录": "Sign out",
+    "ImageHub 远程（50 → 70）": "ImageHub remote (50 → 70)",
+    "由服务端环境变量 VOICEHUB_IMAGEHUB_URL / KEY 配置；50 调用 70 的 ImageHub 批量接口。": "Configured by server env VOICEHUB_IMAGEHUB_URL / KEY; the web app on 50 calls the ImageHub batch API on 70.",
+    "查看解析结果": "View parsed script",
+    "查看当前脚本的逐条解析：说话人、文本、表演指令；支持搜索、筛选和下载 JSON。": "Inspect the current script line by line: speaker, text and instruct; search, filter and download JSON.",
+    "解析结果": "Parsed script",
+    "全部说话人": "All speakers",
+    "下载 JSON": "Download JSON",
+    "说话人": "Speaker",
+    "文本": "Text",
+    "表演指令": "Instruct",
+    "上一页": "Previous",
+    "下一页": "Next",
+    "更新日志 · VoiceHub 书声": "Changelog · VoiceHub",
+    "加载中...": "Loading...",
+    "关闭": "Close",
+    "安装 HTTPS 证书": "Install HTTPS certificate",
+    "VoiceHub 使用自签证书，SAN 为": "VoiceHub uses a self-signed certificate with SAN",
+    "、127.0.0.1": ", 127.0.0.1",
+    "。首次访问请先下载并安装到“受信任的根证书颁发机构”。": ". On first visit, download and install it into \"Trusted Root Certification Authorities\".",
+    "当前 ImageHub（70）的证书 SAN 只包含": "The current ImageHub (70) certificate SAN only contains",
+    "，不能直接用于 50；如需一张证书同时覆盖 70/50，需要重新签发包含两个 IP 的证书并更新 70。": ", so it cannot be used directly for 50. To cover both 70 and 50 with one certificate, reissue it with both IPs and update 70.",
+    "下载 voicehub.crt": "Download voicehub.crt",
+    "双击证书 → 安装证书 → 本地计算机 → 受信任的根证书颁发机构；或管理员 CMD：": "Double-click the certificate → Install Certificate → Local Machine → Trusted Root Certification Authorities; or run as administrator:",
+    "钥匙串访问 → 系统 → 证书 → 导入 voicehub.crt → 始终信任。": "Keychain Access → System → Certificates → import voicehub.crt → Always Trust.",
+    "搜索文本 / 说话人 / 表演指令": "Search text / speaker / instruct",
+    "未知": "Unknown",
+    "没有匹配的条目": "No matching entries",
+    "还没有解析结果，请先点“生成标注脚本”。": "No parsed script yet. Generate an annotated script first.",
+    "用户名或密码错误": "Incorrect username or password",
+    "用户名": "Username",
+    "密码": "Password",
+    "登录": "Sign in",
+    "下载 HTTPS 证书": "Download HTTPS certificate",
+    "首次访问请先下载并安装证书到“受信任的根证书颁发机构”。": "On first visit, download and install the certificate into \"Trusted Root Certification Authorities\"."
+  };
+  var EN_SKIP = {"SCRIPT": 1, "STYLE": 1, "CODE": 1, "PRE": 1, "TEXTAREA": 1};
+  var EN_PATTERNS = [
+    [/^第 (\d+)\/(\d+) 页 · 筛选后 (\d+) 条 · 全部 (\d+) 条$/, function (m) {
+      return "Page " + m[1] + "/" + m[2] + " · " + m[3] + " filtered · " + m[4] + " total";
+    }],
+    [/^共 (\d+) 条 · (\d+) 个说话人$/, function (m) {
+      return m[1] + " entries · " + m[2] + " speakers";
+    }],
+    [/^加载失败：([\s\S]*)$/, function (m) { return "Load failed: " + m[1]; }],
+    [/^尝试次数过多，请 (\d+) 秒后再试$/, function (m) {
+      return "Too many attempts. Try again in " + m[1] + " seconds.";
+    }]
+  ];
+
   if (uiLang === "en") {
-    document.documentElement.lang = "en";
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", setupEnglish);
+    } else {
+      setupEnglish();
+    }
     return;
   }
   var MAP = {
@@ -649,6 +718,70 @@
     });
     obs.observe(document.body, {childList: true, subtree: true, characterData: true});
   }
+  function enTranslateString(s) {
+    if (!s) return s;
+    var m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    if (!m || !m[2]) return s;
+    var lead = m[1], core = m[2], trail = m[3];
+    if (Object.prototype.hasOwnProperty.call(EN_MAP, core)) {
+      return lead + EN_MAP[core] + trail;
+    }
+    for (var i = 0; i < EN_PATTERNS.length; i++) {
+      var match = core.match(EN_PATTERNS[i][0]);
+      if (match) return lead + EN_PATTERNS[i][1](match) + trail;
+    }
+    return s;
+  }
+
+  function enSkip(el) {
+    return !el || EN_SKIP[el.tagName] || el.isContentEditable ||
+      (el.closest && el.closest("[data-i18n-ignore]"));
+  }
+
+  function enTranslateTextNode(node) {
+    var p = node.parentElement;
+    if (enSkip(p)) return;
+    var next = enTranslateString(node.nodeValue);
+    if (next !== node.nodeValue) node.nodeValue = next;
+  }
+
+  function enTranslateElement(el) {
+    if (!(el instanceof Element)) return;
+    var attrs = ["placeholder", "title", "aria-label"];
+    for (var i = 0; i < attrs.length; i++) {
+      var a = attrs[i], v = el.getAttribute(a);
+      if (v) {
+        var nv = enTranslateString(v);
+        if (nv !== v) el.setAttribute(a, nv);
+      }
+    }
+    if (enSkip(el)) return;
+    var children = el.childNodes;
+    for (var j = 0; j < children.length; j++) {
+      var ch = children[j];
+      if (ch.nodeType === Node.TEXT_NODE) enTranslateTextNode(ch);
+      else if (ch.nodeType === Node.ELEMENT_NODE) enTranslateElement(ch);
+    }
+  }
+
+  function setupEnglish() {
+    document.documentElement.lang = "en";
+    document.title = "VoiceHub";
+    enTranslateElement(document.body);
+    var obs = new MutationObserver(function (records) {
+      for (var i = 0; i < records.length; i++) {
+        var r = records[i];
+        if (r.type === "characterData") { enTranslateTextNode(r.target); continue; }
+        for (var j = 0; j < r.addedNodes.length; j++) {
+          var n = r.addedNodes[j];
+          if (n.nodeType === Node.TEXT_NODE) enTranslateTextNode(n);
+          else if (n.nodeType === Node.ELEMENT_NODE) enTranslateElement(n);
+        }
+      }
+    });
+    obs.observe(document.body, {childList: true, subtree: true, characterData: true});
+  }
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", setup);
   } else {
