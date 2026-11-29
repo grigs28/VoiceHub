@@ -4,11 +4,14 @@ import gc
 import json
 import shutil
 import logging
+import base64
+import secrets
+import uuid
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
+from starlette.middleware.base import BaseHTTPMiddleware
 from typing import List, Optional, Dict
 import re
 import time
@@ -106,14 +109,29 @@ if _startup_chunks:
         print(f"Startup: reset {_reset_count} stuck 'generating' chunk(s) to 'pending'")
     del _startup_chunks, _reset_count
 
-# CORS for development
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+class _BasicAuthMiddleware(BaseHTTPMiddleware):
+    """可选 HTTP Basic Auth；设置 VOICEHUB_AUTH_USER/PASS 后生效。"""
+
+    async def dispatch(self, request, call_next):
+        user = os.environ.get("VOICEHUB_AUTH_USER", "")
+        pwd = os.environ.get("VOICEHUB_AUTH_PASS", "")
+        if not user or not pwd:
+            return await call_next(request)
+        header = request.headers.get("authorization", "")
+        if header.startswith("Basic "):
+            try:
+                u, p = base64.b64decode(header[6:]).decode("utf-8").split(":", 1)
+            except Exception:
+                u = p = ""
+            if (secrets.compare_digest(u, user)
+                    and secrets.compare_digest(p, pwd)):
+                return await call_next(request)
+        return Response(
+            "Unauthorized", status_code=401,
+            headers={"WWW-Authenticate": 'Basic realm="VoiceHub"'})
+
+
+app.add_middleware(_BasicAuthMiddleware)
 
 # --- System Helpers ---
 
@@ -602,8 +620,13 @@ async def save_config(config: AppConfig):
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                 old = json.load(f)
             old_key = ((old.get("llm") or {}).get("api_key") or "")
-            if old_key:
+            old_url = ((old.get("llm") or {}).get("base_url") or "").strip()
+            new_url = ((data.get("llm") or {}).get("base_url") or "").strip()
+            if old_key and old_url == new_url:
                 data.setdefault("llm", {})["api_key"] = old_key
+            else:
+                # base_url 变了：不把旧 key 带到新端点
+                data.setdefault("llm", {})["api_key"] = ""
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
             pass
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -710,13 +733,20 @@ def extract_epub_text(epub_path: str) -> str:
 
 @app.post("/api/upload")
 async def upload_file(file: UploadFile = File(...)):
-    file_path = os.path.join(UPLOADS_DIR, file.filename)
+    original = os.path.basename(file.filename or "upload.txt")
+    ext = os.path.splitext(original)[1].lower()
+    if ext not in (".txt", ".md", ".epub"):
+        raise HTTPException(status_code=400,
+                            detail="只支持 .txt / .md / .epub 文件")
+    stem = _sanitize_name(os.path.splitext(original)[0])[:60] or "upload"
+    safe_name = f"{stem}_{uuid.uuid4().hex[:8]}{ext}"
+    file_path = _safe_join(UPLOADS_DIR, safe_name)
     async with aiofiles.open(file_path, 'wb') as out_file:
         content = await file.read()
         await out_file.write(content)
 
     # Convert EPUB to plain text
-    if file.filename.lower().endswith('.epub'):
+    if ext == ".epub":
         try:
             text = extract_epub_text(file_path)
         except Exception as e:
@@ -725,7 +755,8 @@ async def upload_file(file: UploadFile = File(...)):
         if not text.strip():
             os.remove(file_path)
             raise HTTPException(status_code=400, detail="No readable text content found in EPUB.")
-        txt_path = file_path.rsplit('.', 1)[0] + '.txt'
+        txt_path = _safe_join(
+            UPLOADS_DIR, os.path.splitext(safe_name)[0] + ".txt")
         with open(txt_path, 'w', encoding='utf-8') as f:
             f.write(text)
         file_path = txt_path
@@ -744,7 +775,7 @@ async def upload_file(file: UploadFile = File(...)):
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
 
-    return {"filename": file.filename, "path": file_path}
+    return {"filename": os.path.basename(file_path), "path": file_path}
 
 class GenerateScriptRequest(BaseModel):
     single_speaker: bool = False
@@ -1298,6 +1329,22 @@ async def cancel_audio():
 
 ## ── Saved Scripts ──────────────────────────────────────────────
 
+def _safe_join(base: str, *parts) -> str:
+    """把用户可控的相对路径限制在 base 目录内。"""
+    base_real = os.path.realpath(base)
+    path = os.path.realpath(os.path.join(base_real, *parts))
+    if path != base_real and not path.startswith(base_real + os.sep):
+        raise HTTPException(status_code=400, detail="非法路径")
+    return path
+
+
+def _safe_preparer_name(name: str) -> str:
+    base = os.path.basename(name or "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", base):
+        raise HTTPException(status_code=400, detail="非法文件名")
+    return base
+
+
 def _sanitize_name(name: str) -> str:
     """Make a string safe for use as a filename."""
     name = re.sub(r'[^\w\- ]', '', name).strip()
@@ -1352,13 +1399,16 @@ async def load_script(request: ScriptLoadRequest):
     if process_state["audio"]["running"]:
         raise HTTPException(status_code=409, detail="Cannot load a script while audio generation is running.")
 
-    src = os.path.join(SCRIPTS_DIR, f"{request.name}.json")
+    safe_name = _sanitize_name(request.name)
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Invalid script name")
+    src = _safe_join(SCRIPTS_DIR, f"{safe_name}.json")
     if not os.path.exists(src):
         raise HTTPException(status_code=404, detail=f"Saved script '{request.name}' not found.")
 
     shutil.copy2(src, SCRIPT_PATH)
 
-    companion = os.path.join(SCRIPTS_DIR, f"{request.name}.voice_config.json")
+    companion = _safe_join(SCRIPTS_DIR, f"{safe_name}.voice_config.json")
     if os.path.exists(companion):
         shutil.copy2(companion, VOICE_CONFIG_PATH)
 
@@ -1366,23 +1416,26 @@ async def load_script(request: ScriptLoadRequest):
     if os.path.exists(CHUNKS_PATH):
         os.remove(CHUNKS_PATH)
 
-    logger.info(f"Script '{request.name}' loaded")
-    return {"status": "loaded", "name": request.name}
+    logger.info(f"Script '{safe_name}' loaded")
+    return {"status": "loaded", "name": safe_name}
 
 @app.delete("/api/scripts/{name}")
 async def delete_script(name: str):
     """Delete a saved script."""
-    filepath = os.path.join(SCRIPTS_DIR, f"{name}.json")
+    safe_name = _sanitize_name(name)
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Invalid script name")
+    filepath = _safe_join(SCRIPTS_DIR, f"{safe_name}.json")
     if not os.path.exists(filepath):
         raise HTTPException(status_code=404, detail=f"Saved script '{name}' not found.")
 
     os.remove(filepath)
-    companion = os.path.join(SCRIPTS_DIR, f"{name}.voice_config.json")
+    companion = _safe_join(SCRIPTS_DIR, f"{safe_name}.voice_config.json")
     if os.path.exists(companion):
         os.remove(companion)
 
-    logger.info(f"Script '{name}' deleted")
-    return {"status": "deleted", "name": name}
+    logger.info(f"Script '{safe_name}' deleted")
+    return {"status": "deleted", "name": safe_name}
 
 ## ── Voice Designer ──────────────────────────────────────────────
 
@@ -1426,7 +1479,10 @@ async def voice_design_preview(request: VoiceDesignPreviewRequest):
 async def voice_design_save(request: VoiceDesignSaveRequest):
     """Save a preview voice as a permanent designed voice."""
     previews_dir = os.path.join(DESIGNED_VOICES_DIR, "previews")
-    preview_path = os.path.join(previews_dir, request.preview_file)
+    preview_name = os.path.basename(request.preview_file or "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+\.wav", preview_name):
+        raise HTTPException(status_code=400, detail="Invalid preview file")
+    preview_path = _safe_join(previews_dir, preview_name)
 
     if not os.path.exists(preview_path):
         raise HTTPException(status_code=404, detail="Preview file not found")
@@ -1438,7 +1494,7 @@ async def voice_design_save(request: VoiceDesignSaveRequest):
     # Generate unique ID
     voice_id = f"{safe_name}_{int(time.time())}"
     dest_filename = f"{voice_id}.wav"
-    dest_path = os.path.join(DESIGNED_VOICES_DIR, dest_filename)
+    dest_path = _safe_join(DESIGNED_VOICES_DIR, dest_filename)
 
     shutil.copy2(preview_path, dest_path)
 
@@ -1470,7 +1526,10 @@ async def voice_design_delete(voice_id: str):
         raise HTTPException(status_code=404, detail="Voice not found")
 
     # Delete WAV file
-    wav_path = os.path.join(DESIGNED_VOICES_DIR, entry["filename"])
+    filename = os.path.basename(entry.get("filename") or "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+\.wav", filename):
+        raise HTTPException(status_code=400, detail="Invalid voice filename")
+    wav_path = _safe_join(DESIGNED_VOICES_DIR, filename)
     if os.path.exists(wav_path):
         os.remove(wav_path)
 
@@ -1505,7 +1564,7 @@ async def clone_voices_upload(file: UploadFile = File(...)):
 
     voice_id = f"{safe_name}_{int(time.time())}"
     dest_filename = f"{voice_id}{ext}"
-    dest_path = os.path.join(CLONE_VOICES_DIR, dest_filename)
+    dest_path = _safe_join(CLONE_VOICES_DIR, dest_filename)
 
     async with aiofiles.open(dest_path, "wb") as out_file:
         content = await file.read()
@@ -1530,7 +1589,10 @@ async def clone_voices_delete(voice_id: str):
     if not entry:
         raise HTTPException(status_code=404, detail="Clone voice not found")
 
-    wav_path = os.path.join(CLONE_VOICES_DIR, entry["filename"])
+    filename = os.path.basename(entry.get("filename") or "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", filename):
+        raise HTTPException(status_code=400, detail="Invalid voice filename")
+    wav_path = _safe_join(CLONE_VOICES_DIR, filename)
     if os.path.exists(wav_path):
         os.remove(wav_path)
 
@@ -2017,7 +2079,10 @@ async def lora_preview(adapter_id: str):
 
 def _load_builder_state(name):
     """Load project state from dataset builder working directory."""
-    state_path = os.path.join(DATASET_BUILDER_DIR, name, "state.json")
+    safe_name = _sanitize_name(name)
+    if not safe_name:
+        return {"description": "", "global_seed": "", "samples": []}
+    state_path = _safe_join(DATASET_BUILDER_DIR, safe_name, "state.json")
     if os.path.exists(state_path):
         try:
             with open(state_path, "r", encoding="utf-8") as f:
@@ -2033,7 +2098,10 @@ def _load_builder_state(name):
 
 def _save_builder_state(name, state):
     """Save per-sample state to dataset builder working directory."""
-    work_dir = os.path.join(DATASET_BUILDER_DIR, name)
+    safe_name = _sanitize_name(name)
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
+    work_dir = _safe_join(DATASET_BUILDER_DIR, safe_name)
     os.makedirs(work_dir, exist_ok=True)
     with open(os.path.join(work_dir, "state.json"), "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
@@ -2118,7 +2186,10 @@ async def dataset_builder_generate_sample(request: DatasetSampleGenRequest):
     if not engine:
         raise HTTPException(status_code=500, detail="Failed to initialize TTS engine")
 
-    work_dir = os.path.join(DATASET_BUILDER_DIR, request.dataset_name)
+    safe_dataset = _sanitize_name(request.dataset_name)
+    if not safe_dataset:
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
+    work_dir = _safe_join(DATASET_BUILDER_DIR, safe_dataset)
     os.makedirs(work_dir, exist_ok=True)
 
     try:
@@ -2129,13 +2200,13 @@ async def dataset_builder_generate_sample(request: DatasetSampleGenRequest):
         )
 
         dest_filename = f"sample_{request.sample_index:03d}.wav"
-        dest_path = os.path.join(work_dir, dest_filename)
+        dest_path = _safe_join(work_dir, dest_filename)
         shutil.copy2(wav_path, dest_path)
 
         # Update state (cache-bust URL so browser loads fresh audio on regen)
         cache_bust = int(time.time())
-        audio_url = f"/dataset_builder/{request.dataset_name}/{dest_filename}?t={cache_bust}"
-        state = _load_builder_state(request.dataset_name)
+        audio_url = f"/dataset_builder/{safe_dataset}/{dest_filename}?t={cache_bust}"
+        state = _load_builder_state(safe_dataset)
         samples = state.get("samples", [])
         # Ensure list is large enough
         while len(samples) <= request.sample_index:
@@ -2149,7 +2220,7 @@ async def dataset_builder_generate_sample(request: DatasetSampleGenRequest):
             "description": request.description,
         }
         state["samples"] = samples
-        _save_builder_state(request.dataset_name, state)
+        _save_builder_state(safe_dataset, state)
 
         return {
             "status": "done",
@@ -2376,12 +2447,15 @@ async def dataset_builder_save(request: DatasetSaveRequest):
 @app.delete("/api/dataset_builder/{name}")
 async def dataset_builder_delete(name: str):
     """Discard a dataset builder working project."""
-    work_dir = os.path.join(DATASET_BUILDER_DIR, name)
+    safe_name = _sanitize_name(name)
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
+    work_dir = _safe_join(DATASET_BUILDER_DIR, safe_name)
     if not os.path.exists(work_dir):
         raise HTTPException(status_code=404, detail="Dataset builder project not found")
     shutil.rmtree(work_dir, ignore_errors=True)
-    logger.info(f"Dataset builder project discarded: {name}")
-    return {"status": "deleted", "name": name}
+    logger.info(f"Dataset builder project discarded: {safe_name}")
+    return {"status": "deleted", "name": safe_name}
 
 # ── Preparer ─────────────────────────────────────────────────────────────────
 
@@ -2420,7 +2494,10 @@ async def preparer_start(
     if not has_space:
         raise HTTPException(status_code=400, detail=f"Insufficient disk space ({free_gb} GB free, 2 GB required).")
 
-    audio_path = os.path.join(UPLOADS_DIR, config.audio_filename)
+    config.audio_filename = _safe_preparer_name(config.audio_filename)
+    config.output_filename = _safe_preparer_name(config.output_filename)
+    audio_path = _safe_join(UPLOADS_DIR, config.audio_filename)
+    output_path = _safe_join(PREPARER_OUTPUT_DIR, config.output_filename)
     async with aiofiles.open(audio_path, "wb") as f:
         while chunk := await audio_file.read(1024 * 1024):
             await f.write(chunk)
@@ -2436,7 +2513,7 @@ async def preparer_start(
 
         cmd = [sys.executable, "-u", PREPARER_SCRIPT_PATH,
                "--audio", audio_path,
-               "--output", os.path.join(PREPARER_OUTPUT_DIR, config.output_filename),
+               "--output", output_path,
                "--lang", config.lang,
                "--min-confidence", str(config.min_confidence),
                "--min-snr", str(config.min_snr)]
@@ -2517,6 +2594,10 @@ async def preparer_batch_start(request: BatchPreparerRequest, background_tasks: 
     if process_state["batch_preparer"]["running"]:
         raise HTTPException(status_code=400, detail="Batch preparer is already running.")
 
+    for t in request.tasks:
+        t.audio_filename = _safe_preparer_name(t.audio_filename)
+        t.output_filename = _safe_preparer_name(t.output_filename)
+
     has_space, free_gb = check_disk_space(ROOT_DIR, 5.0)
     if not has_space:
         raise HTTPException(status_code=400, detail=f"Insufficient disk space ({free_gb} GB free, 5 GB recommended).")
@@ -2537,17 +2618,19 @@ async def preparer_batch_start(request: BatchPreparerRequest, background_tasks: 
             state["current_task_idx"] = i
             state["tasks"][i]["status"] = "running"
 
-            audio_path = os.path.join(UPLOADS_DIR, task.audio_filename)
+            audio_path = _safe_join(UPLOADS_DIR, task.audio_filename)
             if not os.path.exists(audio_path):
                 state["logs"].append(f"[{i+1}/{len(request.tasks)}] Skipping — audio not found: {task.audio_filename}")
                 state["tasks"][i]["status"] = "failed"
                 continue
 
             state["logs"].append(f"--- [{i+1}/{len(request.tasks)}] {task.audio_filename} ---")
+            output_path = _safe_join(
+                PREPARER_OUTPUT_DIR, task.output_filename)
 
             cmd = [sys.executable, "-u", PREPARER_SCRIPT_PATH,
                    "--audio", audio_path,
-                   "--output", os.path.join(PREPARER_OUTPUT_DIR, task.output_filename),
+                   "--output", output_path,
                    "--lang", request.lang,
                    "--min-confidence", str(request.min_confidence),
                    "--min-snr", str(request.min_snr)]
