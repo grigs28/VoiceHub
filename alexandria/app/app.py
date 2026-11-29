@@ -53,6 +53,169 @@ DATA_DIR = os.path.dirname(CONFIG_PATH)
 CHAPTERS_PATH = os.path.join(DATA_DIR, "chapters.json")
 CHAPTER_PROGRESS_PATH = os.path.join(DATA_DIR, "chapter_progress.json")
 SCRIPT_PARTS_DIR = os.path.join(DATA_DIR, "script_parts")
+
+# ── 小说库：每个小说一个目录，通过 data/ 下的符号链接切换当前小说 ──
+def _novel_json(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+NOVELS_ROOT = os.path.join(DATA_DIR, "novels")
+NOVELS_INDEX = os.path.join(DATA_DIR, "novels.json")
+NOVEL_ITEMS = [
+    "chapters.json", "chapter_progress.json", "annotated_script.json",
+    "chunks.json", "voice_config.json", "state.json",
+    "cloned_audiobook.mp3", "audiobook.m4b",
+    "script_parts", "uploads", "voicelines", "designed_voices",
+    "clone_voices", "merge_assets", "chapter_audio", "logs",
+    "scripts", "preparer_output", "dataset_builder", "lora_datasets",
+    "lora_models", "persona_refs",
+]
+
+
+def _novel_dir(novel_id: str) -> str:
+    return os.path.join(NOVELS_ROOT, novel_id)
+
+
+def _novels_index():
+    data = _novel_json(NOVELS_INDEX, None)
+    if not isinstance(data, dict):
+        return {"active": "", "novels": []}
+    data.setdefault("active", "")
+    data.setdefault("novels", [])
+    return data
+
+
+def _save_novels_index(data):
+    os.makedirs(NOVELS_ROOT, exist_ok=True)
+    atomic_json_write(data, NOVELS_INDEX)
+
+
+def _new_novel_id(name):
+    base = re.sub(r"[^A-Za-z0-9\u4e00-\u9fff_-]+", "_", name or "novel")[:40]
+    return f"{base}_{uuid.uuid4().hex[:6]}"
+
+
+def _switch_novel_links(novel_id):
+    """把 data/ 下的条目指向 novels/<id>/，让现有全局接口自动使用当前小说。"""
+    target_dir = _novel_dir(novel_id)
+    os.makedirs(target_dir, exist_ok=True)
+    for item in NOVEL_ITEMS:
+        target = os.path.join(target_dir, item)
+        link = os.path.join(DATA_DIR, item)
+        if item.endswith(".json") or item.endswith(".mp3") or item.endswith(".m4b"):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+        else:
+            os.makedirs(target, exist_ok=True)
+        if os.path.islink(link):
+            try:
+                os.unlink(link)
+            except OSError:
+                pass
+        elif os.path.exists(link):
+            # 首次迁移：把现有数据挪进当前小说目录
+            try:
+                shutil.move(link, target)
+            except Exception as e:
+                logger.warning(f"迁移 {link} 失败: {e}")
+        if not os.path.lexists(link):
+            os.symlink(target, link)
+
+
+def _novel_source_name(novel_id):
+    state = _novel_json(os.path.join(_novel_dir(novel_id), "state.json"), {})
+    path = state.get("input_file_path") if isinstance(state, dict) else None
+    return os.path.basename(path) if path else ""
+
+
+def _novel_phase(novel_id):
+    d = _novel_dir(novel_id)
+    chapters = _novel_json(os.path.join(d, "chapters.json"), None)
+    script = _novel_json(os.path.join(d, "annotated_script.json"), None)
+    chunks = _novel_json(os.path.join(d, "chunks.json"), None)
+    voices = _novel_json(os.path.join(d, "voice_config.json"), None)
+    manifest = _novel_json(os.path.join(d, "chapter_audio", "manifest.json"), None)
+    chapter_count = len(chapters.get("chapters", [])) if isinstance(chapters, dict) else 0
+    entries = len(script) if isinstance(script, list) else 0
+    chunk_total = len(chunks) if isinstance(chunks, list) else 0
+    chunk_done = sum(1 for c in chunks if c.get("status") == "done") if isinstance(chunks, list) else 0
+    voice_count = len(voices) if isinstance(voices, dict) else 0
+    merged = os.path.exists(os.path.join(d, "cloned_audiobook.mp3"))
+    if merged:
+        phase = "done"
+    elif chunk_total and chunk_done == chunk_total:
+        phase = "audio"
+    elif voice_count:
+        phase = "voices"
+    elif entries:
+        phase = "script"
+    elif chapter_count:
+        phase = "chapters"
+    else:
+        phase = "uploaded"
+    return {
+        "phase": phase,
+        "chapter_count": chapter_count,
+        "script_entries": entries,
+        "chunk_total": chunk_total,
+        "chunk_done": chunk_done,
+        "voice_count": voice_count,
+        "merged": merged,
+    }
+
+
+def _novel_public(item):
+    nid = item.get("id", "")
+    stats = _novel_phase(nid)
+    return {
+        "id": nid,
+        "name": item.get("name") or "未命名小说",
+        "source_file": _novel_source_name(nid) or item.get("source_file", ""),
+        "created_at": item.get("created_at", ""),
+        "updated_at": item.get("updated_at", ""),
+        **stats,
+    }
+
+
+def ensure_novels():
+    os.makedirs(NOVELS_ROOT, exist_ok=True)
+    index = _novels_index()
+    if not index["novels"]:
+        nid = _new_novel_id("默认小说")
+        os.makedirs(_novel_dir(nid), exist_ok=True)
+        now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        index = {"active": nid, "novels": [{
+            "id": nid, "name": "默认小说", "created_at": now, "updated_at": now,
+            "source_file": "",
+        }]}
+        _save_novels_index(index)
+    active = index.get("active") or index["novels"][0]["id"]
+    if not any(n.get("id") == active for n in index["novels"]):
+        active = index["novels"][0]["id"]
+    index["active"] = active
+    _save_novels_index(index)
+    _switch_novel_links(active)
+    return active
+
+
+def active_novel_id():
+    return _novels_index().get("active", "")
+
+ensure_novels()
+
+
+def _update_active_novel(**fields):
+    index = _novels_index()
+    active = index.get("active")
+    for item in index["novels"]:
+        if item.get("id") == active:
+            item.update(fields)
+            item["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            break
+    _save_novels_index(index)
 VOICE_CONFIG_PATH = os.path.join(ROOT_DIR, "voice_config.json")
 SCRIPT_PATH = os.path.join(ROOT_DIR, "annotated_script.json")
 AUDIOBOOK_PATH = os.path.join(ROOT_DIR, "cloned_audiobook.mp3")
@@ -922,6 +1085,87 @@ async def read_favicon():
         return FileResponse(favicon_path, media_type="image/png")
     raise HTTPException(status_code=404, detail="Favicon not found")
 
+class NovelCreateRequest(BaseModel):
+    name: str = ""
+
+
+class NovelRenameRequest(BaseModel):
+    name: str = ""
+
+
+@app.get("/api/novels")
+async def list_novels():
+    index = _novels_index()
+    return {
+        "active": index.get("active", ""),
+        "novels": [_novel_public(n) for n in index.get("novels", [])],
+    }
+
+
+@app.post("/api/novels")
+async def create_novel(request: NovelCreateRequest):
+    index = _novels_index()
+    name = (request.name or "").strip() or "未命名小说"
+    nid = _new_novel_id(name)
+    os.makedirs(_novel_dir(nid), exist_ok=True)
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    index["novels"].append({
+        "id": nid, "name": name, "created_at": now,
+        "updated_at": now, "source_file": "",
+    })
+    _save_novels_index(index)
+    return {"status": "ok", "novel": _novel_public(index["novels"][-1])}
+
+
+@app.post("/api/novels/{novel_id}/open")
+async def open_novel(novel_id: str):
+    index = _novels_index()
+    if not any(n.get("id") == novel_id for n in index["novels"]):
+        raise HTTPException(status_code=404, detail="小说不存在")
+    if any(st.get("running") for st in process_state.values()):
+        raise HTTPException(status_code=400, detail="有任务正在运行，暂时不能切换小说")
+    _switch_novel_links(novel_id)
+    index["active"] = novel_id
+    for item in index["novels"]:
+        if item.get("id") == novel_id:
+            item["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            break
+    _save_novels_index(index)
+    return {"status": "ok", "novel": _novel_public(
+        next(n for n in index["novels"] if n.get("id") == novel_id))}
+
+
+@app.put("/api/novels/{novel_id}")
+async def rename_novel(novel_id: str, request: NovelRenameRequest):
+    index = _novels_index()
+    name = (request.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="名称不能为空")
+    for item in index["novels"]:
+        if item.get("id") == novel_id:
+            item["name"] = name[:100]
+            item["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            _save_novels_index(index)
+            return {"status": "ok", "novel": _novel_public(item)}
+    raise HTTPException(status_code=404, detail="小说不存在")
+
+
+@app.delete("/api/novels/{novel_id}")
+async def delete_novel(novel_id: str):
+    index = _novels_index()
+    if index.get("active") == novel_id:
+        raise HTTPException(status_code=400, detail="不能删除当前打开的小说")
+    if any(st.get("running") for st in process_state.values()):
+        raise HTTPException(status_code=400, detail="有任务正在运行，暂时不能删除小说")
+    before = len(index["novels"])
+    index["novels"] = [n for n in index["novels"] if n.get("id") != novel_id]
+    if len(index["novels"]) == before:
+        raise HTTPException(status_code=404, detail="小说不存在")
+    _save_novels_index(index)
+    shutil.rmtree(_novel_dir(novel_id), ignore_errors=True)
+    return {"status": "ok"}
+
+
 @app.get("/api/config")
 async def get_config():
     default_config = {
@@ -1306,6 +1550,14 @@ async def upload_file(file: UploadFile = File(...)):
     state["input_file_path"] = file_path
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
+
+    index = _novels_index()
+    active = index.get("active")
+    current = next((n for n in index["novels"] if n.get("id") == active), {})
+    fields = {"source_file": os.path.basename(file_path)}
+    if current.get("name") in ("", "默认小说", "未命名小说"):
+        fields["name"] = os.path.splitext(original)[0][:100] or "未命名小说"
+    _update_active_novel(**fields)
 
     return {"filename": os.path.basename(file_path), "path": file_path}
 

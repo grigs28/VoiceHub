@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VoiceHub 书声</title>
+    <script>try{if(localStorage.getItem('voicehub_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -681,9 +682,194 @@
             .brand-wave i { animation: none; }
             .btn, .chunk-action-btn { transition: none; }
         }
+
+        /* ── BiaoShu 风格：侧栏 / 小说库 / 工作台 / 深色主题 / 右侧日志 ── */
+        :root {
+            --ink: #16283f;
+            --ink-deep: #0f1c2e;
+            --paper: #f5f7fa;
+            --paper-card: #ffffff;
+            --cinnabar: #0d7377;
+            --cinnabar-dark: #0a5c5f;
+            --brass: #c2872b;
+            --brass-soft: #e0b15d;
+            --pine: #0d7377;
+            --graphite: #16283f;
+            --muted: #5d6b7e;
+            --line: #d7dee7;
+            --line-strong: #bcd9d9;
+            --font-display: "Heiti SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+            --font-body: "Heiti SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+            --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+            --vh-sidebar: 286px;
+            --vh-log: 360px;
+        }
+        :root[data-theme="dark"] {
+            --ink: #e6edf7;
+            --ink-deep: #f2f6fc;
+            --paper: #0b1220;
+            --paper-card: #131c2e;
+            --cinnabar: #2dd4bf;
+            --cinnabar-dark: #14b8a6;
+            --brass: #f0b45c;
+            --brass-soft: #f3c97e;
+            --pine: #2dd4bf;
+            --graphite: #e6edf7;
+            --muted: #93a4bd;
+            --line: rgba(148, 163, 184, 0.22);
+            --line-strong: rgba(148, 163, 184, 0.35);
+            --bs-body-bg: #0b1220;
+            --bs-body-color: #e6edf7;
+            --bs-border-color: rgba(148, 163, 184, 0.22);
+            color-scheme: dark;
+        }
+        body {
+            background:
+                radial-gradient(circle at 82% 6%, rgba(33, 116, 253, 0.10), transparent 30%),
+                radial-gradient(circle at 18% 16%, rgba(91, 84, 211, 0.08), transparent 32%),
+                linear-gradient(180deg, #ffffff 0%, var(--paper) 48%, #f1f6ff 100%);
+            background-attachment: fixed;
+            color: var(--ink);
+        }
+        :root[data-theme="dark"] body {
+            background:
+                radial-gradient(circle at 82% 6%, rgba(45, 212, 191, 0.08), transparent 32%),
+                linear-gradient(180deg, #0d1524 0%, var(--paper) 55%, #0a101d 100%);
+        }
+        .vh-sidebar {
+            position: fixed;
+            inset: 0 auto 0 0;
+            z-index: 1040;
+            display: flex;
+            width: var(--vh-sidebar);
+            flex-direction: column;
+            padding: 22px 14px;
+            background: linear-gradient(180deg, #ffffff 0%, #f7f9fc 100%);
+            border-right: 1px solid #e6e9f0;
+            box-shadow: 24px 0 60px rgba(33, 116, 253, 0.06);
+            transition: width .2s ease, transform .2s ease;
+        }
+        :root[data-theme="dark"] .vh-sidebar {
+            background: linear-gradient(180deg, #0d1524 0%, #0a101d 100%);
+            border-right-color: rgba(148, 163, 184, 0.18);
+            box-shadow: 24px 0 60px rgba(0, 0, 0, 0.45);
+        }
+        .vh-brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 20px; border-bottom: 1px solid var(--line); }
+        .vh-brand-mark { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: rgba(13, 115, 119, 0.1); color: var(--cinnabar); font-size: 1.2rem; }
+        .vh-brand-title { display: flex; flex-direction: column; gap: 2px; }
+        .vh-brand-title strong { font-size: 1rem; letter-spacing: .04em; color: var(--ink); }
+        .vh-brand-title span { font-size: .68rem; letter-spacing: .16em; color: var(--muted); }
+        .vh-nav { display: flex; flex-direction: column; gap: 4px; padding: 14px 0; overflow-y: auto; }
+        .vh-nav-label { padding: 10px 10px 4px; color: var(--muted); font-size: .68rem; letter-spacing: .16em; }
+        .vh-nav-item {
+            display: flex; align-items: center; gap: 10px; width: 100%;
+            padding: 9px 10px; border: 1px solid transparent; border-radius: 8px;
+            background: transparent; color: var(--ink); text-align: left; font-size: .88rem;
+        }
+        .vh-nav-item i { width: 18px; color: var(--muted); text-align: center; }
+        .vh-nav-item:hover { background: rgba(13, 115, 119, 0.07); border-color: rgba(13, 115, 119, 0.12); }
+        .vh-nav-item.active { background: linear-gradient(135deg, var(--cinnabar), var(--cinnabar-dark)); color: #fff; box-shadow: 0 8px 18px rgba(13, 115, 119, 0.22); }
+        .vh-nav-item.active i { color: #fff; }
+        .vh-sidebar-footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+        .vh-content { margin-left: var(--vh-sidebar); margin-right: var(--vh-log); max-width: none !important; width: auto; padding-left: 24px; padding-right: 24px; }
+        .navbar-console { margin-left: var(--vh-sidebar); margin-right: var(--vh-log); }
+        .navbar-console .navbar-brand, .navbar-console .navbar-toggler, .navbar-console .navbar-nav.me-auto { display: none !important; }
+        .vh-library { padding-top: 6px; }
+        .vh-library-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+        .vh-kicker { color: var(--cinnabar); font-size: .72rem; letter-spacing: .18em; font-weight: 700; }
+        .vh-library-title { margin: 4px 0; font-size: 1.55rem; }
+        .vh-library-sub { color: var(--muted); margin: 0; font-size: .85rem; }
+        .vh-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .vh-stat { padding: 14px 16px; background: var(--paper-card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 2px 8px rgba(23,32,51,.04); }
+        .vh-stat-label { color: var(--muted); font-size: .72rem; }
+        .vh-stat-value { display: block; margin-top: 4px; font-size: 1.5rem; font-weight: 800; color: var(--ink); }
+        .vh-stat-hint { color: var(--muted); font-size: .68rem; }
+        .vh-library-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+        .vh-novel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+        .vh-novel-card { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--paper-card); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+        .vh-novel-card:hover { border-color: var(--cinnabar); box-shadow: 0 12px 28px rgba(13,115,119,.1); transform: translateY(-1px); }
+        .vh-novel-card h3 { margin: 0; font-size: 1.02rem; }
+        .vh-novel-file { color: var(--muted); font-size: .74rem; font-family: var(--font-mono); overflow-wrap: anywhere; }
+        .vh-novel-meta { color: var(--muted); font-size: .78rem; display: flex; flex-wrap: wrap; gap: 8px; }
+        .vh-novel-stages { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; }
+        .vh-stage-pill { padding: 2px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .68rem; }
+        .vh-stage-pill.done { border-color: var(--cinnabar); color: var(--cinnabar); }
+        .vh-stage-pill.active { background: var(--cinnabar); border-color: var(--cinnabar); color: #fff; }
+        .vh-novel-actions { display: flex; gap: 8px; margin-top: 8px; }
+        .vh-workspace-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+        .vh-back { border: 1px solid var(--line); background: var(--paper-card); color: var(--ink); border-radius: 8px; padding: 6px 10px; font-size: .8rem; }
+        .vh-novel-title { margin: 0; font-size: 1.25rem; }
+        .vh-novel-sub { color: var(--muted); font-size: .76rem; }
+        .vh-phase-bar { display: flex; gap: 8px; overflow-x: auto; padding: 8px; margin-bottom: 14px; background: var(--paper-card); border: 1px solid var(--line); border-radius: 12px; }
+        .vh-phase-step { flex: 1 1 0; min-width: 120px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); text-align: left; opacity: .65; }
+        .vh-phase-step .n { display: block; color: var(--cinnabar); font-size: .7rem; font-weight: 700; }
+        .vh-phase-step .t { display: block; font-size: .84rem; font-weight: 600; }
+        .vh-phase-step .s { display: block; color: var(--muted); font-size: .68rem; }
+        .vh-phase-step.done { opacity: .85; }
+        .vh-phase-step.current { opacity: 1; border-color: var(--cinnabar); background: rgba(13,115,119,.06); box-shadow: inset 0 0 0 1px var(--cinnabar); }
+        :root[data-theme="dark"] .vh-phase-step.current { background: rgba(45,212,191,.08); }
+        .vh-log-rail {
+            position: fixed; top: 0; right: 0; bottom: 0; z-index: 1030;
+            display: flex; width: var(--vh-log); flex-direction: column;
+            background: var(--paper-card); border-left: 1px solid var(--line);
+            box-shadow: -18px 0 40px rgba(15,26,24,.07);
+        }
+        :root[data-theme="dark"] .vh-log-rail { box-shadow: -18px 0 40px rgba(0,0,0,.35); }
+        .vh-log-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+        .vh-log-title { margin: 0; font-size: .92rem; }
+        .vh-log-body { flex: 1; margin: 0; overflow: auto; padding: 10px 12px; white-space: pre-wrap; background: #0f1a18; color: #c9d8c6; font-family: var(--font-mono); font-size: .74rem; line-height: 1.55; }
+        :root[data-theme="dark"] .vh-log-body { background: #070d17; color: #cbd5e1; }
+        .vh-log-foot { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+        .vh-log-rail.collapsed { width: 44px; }
+        .vh-log-rail.collapsed .vh-log-head span, .vh-log-rail.collapsed .vh-log-body,
+        .vh-log-rail.collapsed .vh-log-foot, .vh-log-rail.collapsed select { display: none; }
+        :root[data-theme="dark"] .card, :root[data-theme="dark"] .modal-content,
+        :root[data-theme="dark"] .dropdown-menu, :root[data-theme="dark"] .offcanvas,
+        :root[data-theme="dark"] .vh-stat, :root[data-theme="dark"] .vh-novel-card,
+        :root[data-theme="dark"] .vh-phase-bar, :root[data-theme="dark"] .vh-log-rail {
+            background: var(--paper-card); color: var(--ink);
+        }
+        :root[data-theme="dark"] .form-control, :root[data-theme="dark"] .form-select {
+            background: #0f1828; color: var(--ink); border-color: var(--line);
+        }
+        @media (max-width: 1300px) {
+            :root { --vh-log: 0px; }
+            .vh-log-rail { transform: translateX(100%); }
+            .vh-log-rail.is-open { transform: none; }
+            .vh-content { margin-right: 0; padding-right: 24px; }
+            .navbar-console { margin-right: 0; }
+        }
+        @media (max-width: 900px) {
+            :root { --vh-sidebar: 0px; }
+            .vh-sidebar { transform: translateX(-100%); }
+            .vh-sidebar.is-open { transform: none; }
+            .vh-content { margin-left: 0; padding-left: 16px; }
+            .navbar-console { margin-left: 0; }
+        }
     </style>
 </head>
 <body>
+    <aside class="vh-sidebar" id="vhSidebar">
+        <div class="vh-brand">
+            <div class="vh-brand-mark"><i class="fas fa-book-open"></i></div>
+            <div class="vh-brand-title"><strong>VoiceHub 书声</strong><span>有声剧制作台</span></div>
+        </div>
+        <nav class="vh-nav" aria-label="主菜单">
+            <button type="button" class="vh-nav-item active" data-nav="library" onclick="vhShowLibrary()"><i class="fas fa-layer-group"></i>我的小说</button>
+            <button type="button" class="vh-nav-item" data-nav="workspace" onclick="vhShowWorkspace()"><i class="fas fa-pen-nib"></i>小说工作台</button>
+            <div class="vh-nav-label">高级工具</div>
+            <button type="button" class="vh-nav-item" data-nav="designer" onclick="vhShowTool('designer')"><i class="fas fa-wand-magic-sparkles"></i>音色设计</button>
+            <button type="button" class="vh-nav-item" data-nav="dataset-builder" onclick="vhShowTool('dataset-builder')"><i class="fas fa-flask"></i>数据集</button>
+            <button type="button" class="vh-nav-item" data-nav="training" onclick="vhShowTool('training')"><i class="fas fa-microchip"></i>训练</button>
+            <button type="button" class="vh-nav-item" data-nav="preparer" onclick="vhShowTool('preparer')"><i class="fas fa-file-audio"></i>预处理</button>
+        </nav>
+        <div class="vh-sidebar-footer">
+            <button type="button" class="vh-nav-item" onclick="vhToggleLogRail()"><i class="fas fa-terminal"></i>运行日志</button>
+            <button type="button" class="vh-nav-item" onclick="vhToggleTheme()"><i class="fas fa-circle-half-stroke"></i>深色 / 浅色</button>
+            <button type="button" class="vh-nav-item" data-nav="setup" onclick="vhShowTool('setup')"><i class="fas fa-gear"></i>系统设置</button>
+        </div>
+    </aside>
+
     <nav class="navbar navbar-expand-lg navbar-dark navbar-console mb-4">
         <div class="container">
             <a class="navbar-brand" href="#">
@@ -758,7 +944,52 @@
         </div>
     </nav>
 
-    <div class="container-wide">
+    <div class="container-wide vh-content">
+
+        <section id="library-view" class="vh-library">
+            <div class="vh-library-head">
+                <div>
+                    <div class="vh-kicker">我的小说</div>
+                    <h1 class="vh-library-title">小说制作总览</h1>
+                    <p class="vh-library-sub">管理已上传的小说，按已完成阶段继续拆分章节、生成脚本与角色音色。</p>
+                </div>
+                <div class="d-flex gap-2">
+                    <button class="btn btn-primary" onclick="document.getElementById('novel-import-file').click()">
+                        <i class="fas fa-plus me-1"></i>导入小说
+                    </button>
+                    <input type="file" id="novel-import-file" accept=".txt,.md,.epub" style="display:none;" onchange="vhImportNovel(this)">
+                </div>
+            </div>
+            <div class="vh-stats">
+                <div class="vh-stat"><span class="vh-stat-label">小说总数</span><span class="vh-stat-value" id="vh-stat-total">—</span><span class="vh-stat-hint">已上传的小说</span></div>
+                <div class="vh-stat"><span class="vh-stat-label">进行中</span><span class="vh-stat-value" id="vh-stat-active">—</span><span class="vh-stat-hint">有任务或未完成的阶段</span></div>
+                <div class="vh-stat"><span class="vh-stat-label">本月新增</span><span class="vh-stat-value" id="vh-stat-month">—</span><span class="vh-stat-hint">本月导入</span></div>
+                <div class="vh-stat"><span class="vh-stat-label">完成率</span><span class="vh-stat-value" id="vh-stat-rate">—</span><span class="vh-stat-hint">已完成合并的小说</span></div>
+            </div>
+            <div class="vh-library-toolbar">
+                <input type="search" class="form-control form-control-sm" id="vh-novel-search" placeholder="搜索小说名或文件名" style="max-width:300px;" oninput="vhRenderNovels()">
+                <button class="btn btn-sm btn-outline-secondary" onclick="vhLoadNovels()">刷新</button>
+            </div>
+            <div class="vh-novel-grid" id="vh-novel-grid"></div>
+        </section>
+
+        <section id="workspace-head" style="display:none;">
+            <div class="vh-workspace-head">
+                <button class="vh-back" onclick="vhShowLibrary()"><i class="fas fa-arrow-left me-1"></i>我的小说</button>
+                <div>
+                    <h2 class="vh-novel-title" id="vh-workspace-title">—</h2>
+                    <div class="vh-novel-sub" id="vh-workspace-sub">—</div>
+                </div>
+                <div class="ms-auto small text-muted" id="vh-workspace-stats"></div>
+            </div>
+            <nav class="vh-phase-bar" aria-label="制作阶段">
+                <button class="vh-phase-step" data-step="1" onclick="vhShowStep(1)"><span class="n">STEP 01</span><span class="t">拆分章节</span><span class="s">上传与分章</span></button>
+                <button class="vh-phase-step" data-step="2" onclick="vhShowStep(2)"><span class="n">STEP 02</span><span class="t">生成脚本</span><span class="s">逐章生成</span></button>
+                <button class="vh-phase-step" data-step="3" onclick="vhShowStep(3)"><span class="n">STEP 03</span><span class="t">角色音色</span><span class="s">角色与音色</span></button>
+                <button class="vh-phase-step" data-step="4" onclick="vhShowStep(4)"><span class="n">STEP 04</span><span class="t">音频编辑</span><span class="s">渲染与合并</span></button>
+                <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)"><span class="n">STEP 05</span><span class="t">合并与导出</span><span class="s">结果下载</span></button>
+            </nav>
+        </section>
 
         <!-- Setup Tab -->
         <div id="setup-tab" class="tab-content" style="display:none;">
@@ -1780,6 +2011,23 @@
     </div>
 
     <!-- Toast container -->
+    <aside class="vh-log-rail" id="vh-log-rail" aria-label="运行日志">
+        <div class="vh-log-head">
+            <h2 class="vh-log-title">运行日志</h2>
+            <span class="badge bg-secondary" id="vh-log-badge">空闲</span>
+            <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="vhToggleLogRail(true)" title="折叠">−</button>
+        </div>
+        <div class="px-2 pt-2">
+            <select class="form-select form-select-sm" id="vh-log-task" onchange="vhRenderLogRail(true)"></select>
+        </div>
+        <div class="vh-log-foot" style="border-top:0;padding-top:6px;">
+            <button class="btn btn-sm btn-outline-secondary" onclick="refreshLogs().then(()=>vhRenderLogRail(true))">刷新</button>
+            <button class="btn btn-sm btn-outline-danger" onclick="vhStopLogTask()">停止</button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="vhClearLogTask()">清空</button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="vhDownloadLogTask()">下载</button>
+        </div>
+        <div class="vh-log-body" id="vh-log-rail-body">暂无日志。</div>
+    </aside>
     <div id="toast-container" class="position-fixed bottom-0 end-0 p-3" style="z-index: 1090;"></div>
 
     <!-- Confirm modal -->
@@ -5567,6 +5815,7 @@
             lora_training: 'LoRA 训练',
             dataset_gen: '数据集生成',
             dataset_builder: '数据集构建',
+            design: '音色设计',
             preparer: '预处理',
             batch_preparer: '批量预处理'
         };
@@ -5690,6 +5939,7 @@
             window._scriptWasRunning = scriptRunning;
             const modalEl = document.getElementById('logsModal');
             if (modalEl && modalEl.classList.contains('show')) renderLogsModal(false);
+            if (typeof vhRenderLogRail === 'function') vhRenderLogRail(false);
         }
 
         async function stopTask(task) {
@@ -5770,6 +6020,318 @@
             initLogsUI();
         }
 
+
+        // ── 小说库 / 工作台 / 主题 / 右侧日志栏 ─────────────────────
+        let VH_NOVELS = [];
+        let VH_ACTIVE = '';
+        let VH_STEP = 1;
+        let VH_VIEW = 'library';
+        let VH_LOG_TASK = '';
+
+        const VH_STEP_TABS = {1: 'script', 2: 'script', 3: 'voices', 4: 'editor', 5: 'audio'};
+        const VH_STEP_LABELS = {1: '拆分章节', 2: '生成脚本', 3: '角色音色', 4: '音频编辑', 5: '合并与导出'};
+        const VH_PHASE_RANK = {uploaded: 0, chapters: 1, script: 2, voices: 3, audio: 4, done: 5};
+
+        function vhActiveNovel() {
+            return VH_NOVELS.find(n => n.id === VH_ACTIVE) || null;
+        }
+
+        function vhChooseStep(novel) {
+            if (!novel) return 1;
+            const rank = VH_PHASE_RANK[novel.phase] || 0;
+            if (rank >= 5) return 5;
+            if (rank >= 4) return 5;
+            if (rank >= 3) return 4;
+            if (rank >= 2) return 3;
+            if (rank >= 1) return 2;
+            return 1;
+        }
+
+        function vhPhaseRank(id) {
+            const n = VH_NOVELS.find(x => x.id === id);
+            return n ? (VH_PHASE_RANK[n.phase] || 0) : 0;
+        }
+
+        async function vhLoadNovels() {
+            try {
+                const data = await API.get('/api/novels');
+                VH_NOVELS = data.novels || [];
+                VH_ACTIVE = data.active || '';
+                vhRenderNovels();
+                vhUpdateWorkspaceHeader();
+            } catch (e) {
+                const grid = document.getElementById('vh-novel-grid');
+                if (grid) grid.innerHTML = '<div class="text-danger small">加载小说失败：' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        function vhNextLabel(novel) {
+            const step = vhChooseStep(novel);
+            return '继续 · ' + VH_STEP_LABELS[step];
+        }
+
+        function vhRenderNovels() {
+            const grid = document.getElementById('vh-novel-grid');
+            if (!grid) return;
+            const q = (document.getElementById('vh-novel-search')?.value || '').trim().toLowerCase();
+            const list = VH_NOVELS.filter(n => !q ||
+                (n.name || '').toLowerCase().includes(q) ||
+                (n.source_file || '').toLowerCase().includes(q));
+            const total = VH_NOVELS.length;
+            const active = VH_NOVELS.filter(n => n.phase !== 'done').length;
+            const month = VH_NOVELS.filter(n => (n.created_at || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length;
+            const done = VH_NOVELS.filter(n => n.phase === 'done').length;
+            document.getElementById('vh-stat-total').textContent = total;
+            document.getElementById('vh-stat-active').textContent = active;
+            document.getElementById('vh-stat-month').textContent = month;
+            document.getElementById('vh-stat-rate').textContent = total ? Math.round(done / total * 100) + '%' : '0%';
+            if (!list.length) {
+                grid.innerHTML = '<div class="text-muted small">还没有小说，点击「导入小说」开始。</div>';
+                return;
+            }
+            grid.innerHTML = list.map(n => {
+                const rank = VH_PHASE_RANK[n.phase] || 0;
+                const pills = [1,2,3,4,5].map(i => {
+                    const cls = rank >= i ? 'done' : (i === vhChooseStep(n) ? 'active' : '');
+                    return '<span class="vh-stage-pill ' + cls + '">' + i + ' ' + VH_STEP_LABELS[i] + '</span>';
+                }).join('');
+                return '<article class="vh-novel-card" onclick="vhOpenNovel(\'' + n.id + '\')">' +
+                    '<h3>' + escapeHtml(n.name || '未命名小说') + '</h3>' +
+                    '<div class="vh-novel-file">' + escapeHtml(n.source_file || '未上传源文件') + '</div>' +
+                    '<div class="vh-novel-meta"><span>' + (n.chapter_count || 0) + ' 章</span>' +
+                    '<span>' + (n.script_entries || 0) + ' 条脚本</span>' +
+                    '<span>' + (n.chunk_done || 0) + '/' + (n.chunk_total || 0) + ' 分段</span></div>' +
+                    '<div class="vh-novel-stages">' + pills + '</div>' +
+                    '<div class="vh-novel-actions">' +
+                    '<button class="btn btn-sm btn-primary" onclick="event.stopPropagation();vhOpenNovel(\'' + n.id + '\')">' + vhNextLabel(n) + '</button>' +
+                    '<button class="btn btn-sm btn-outline-danger" onclick="event.stopPropagation();vhDeleteNovel(\'' + n.id + '\')">删除</button>' +
+                    '</div></article>';
+            }).join('');
+        }
+
+        function vhSetNavActive(key) {
+            document.querySelectorAll('.vh-nav-item[data-nav]').forEach(b => {
+                b.classList.toggle('active', b.dataset.nav === key);
+            });
+        }
+
+        function vhHideTabs() {
+            document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
+        }
+
+        function vhShowLibrary() {
+            VH_VIEW = 'library';
+            document.getElementById('library-view').style.display = '';
+            document.getElementById('workspace-head').style.display = 'none';
+            vhHideTabs();
+            vhSetNavActive('library');
+            try { history.replaceState(null, '', location.pathname); } catch (e) {}
+        }
+
+        function vhShowWorkspace() {
+            VH_VIEW = 'workspace';
+            document.getElementById('library-view').style.display = 'none';
+            document.getElementById('workspace-head').style.display = '';
+            vhSetNavActive('workspace');
+            vhUpdateWorkspaceHeader();
+            vhShowStep(VH_STEP, false);
+        }
+
+        function vhUpdateWorkspaceHeader() {
+            const n = vhActiveNovel();
+            if (!n) return;
+            const t = document.getElementById('vh-workspace-title');
+            const sub = document.getElementById('vh-workspace-sub');
+            const stats = document.getElementById('vh-workspace-stats');
+            if (t) t.textContent = n.name || '未命名小说';
+            if (sub) sub.textContent = (n.source_file ? '源文件：' + n.source_file + ' · ' : '') + (n.chapter_count || 0) + ' 章';
+            if (stats) stats.textContent = '脚本 ' + (n.script_entries || 0) + ' 条 · 分段 ' + (n.chunk_done || 0) + '/' + (n.chunk_total || 0);
+            document.querySelectorAll('.vh-phase-step').forEach(btn => {
+                const i = parseInt(btn.dataset.step, 10);
+                const rank = VH_PHASE_RANK[n.phase] || 0;
+                btn.classList.toggle('done', rank >= i);
+                btn.classList.toggle('current', i === VH_STEP);
+            });
+        }
+
+        function vhPrepareScriptSplit() {
+            const scriptTab = document.getElementById('script-tab');
+            if (!scriptTab || document.getElementById('chapter-step-panel')) return;
+            const panel = document.createElement('div');
+            panel.id = 'chapter-step-panel';
+            scriptTab.insertBefore(panel, scriptTab.firstElementChild);
+            const firstCard = scriptTab.querySelector('.card');
+            if (firstCard) {
+                const uploadBlock = firstCard.querySelector('.mb-4');
+                if (uploadBlock) panel.appendChild(uploadBlock);
+                firstCard.classList.add('script-gen-only');
+            }
+            const chapterCard = document.getElementById('chapter-card');
+            if (chapterCard) panel.appendChild(chapterCard);
+            scriptTab.querySelectorAll('.card').forEach(card => {
+                if (card === firstCard) return;
+                if (card.querySelector('#saved-scripts-list') || card.querySelector('#script-logs')) {
+                    card.classList.add('script-gen-only');
+                }
+            });
+        }
+
+        function vhShowStep(step, syncUrl = true) {
+            VH_STEP = Math.min(5, Math.max(1, step || 1));
+            VH_VIEW = 'workspace';
+            document.getElementById('library-view').style.display = 'none';
+            document.getElementById('workspace-head').style.display = '';
+            vhSetNavActive('workspace');
+            vhPrepareScriptSplit();
+            const tab = VH_STEP_TABS[VH_STEP];
+            activateTab(tab, false);
+            const panel = document.getElementById('chapter-step-panel');
+            document.querySelectorAll('.script-gen-only').forEach(el => {
+                el.style.display = (VH_STEP === 2 ? '' : 'none');
+            });
+            if (panel) panel.style.display = (VH_STEP === 1 ? '' : 'none');
+            vhUpdateWorkspaceHeader();
+            if (syncUrl) {
+                try {
+                    const u = new URL(location.href);
+                    u.searchParams.set('novel', VH_ACTIVE);
+                    u.searchParams.set('step', String(VH_STEP));
+                    history.replaceState(null, '', u);
+                } catch (e) {}
+            }
+        }
+
+        function vhShowTool(tab) {
+            VH_VIEW = 'tool';
+            document.getElementById('library-view').style.display = 'none';
+            document.getElementById('workspace-head').style.display = 'none';
+            vhSetNavActive(tab);
+            activateTab(tab, false);
+        }
+
+        async function vhOpenNovel(id) {
+            try {
+                const r = await API.post('/api/novels/' + encodeURIComponent(id) + '/open', {});
+                const novel = r.novel || {};
+                VH_ACTIVE = id;
+                VH_NOVELS = VH_NOVELS.map(n => n.id === id ? Object.assign({}, n, novel) : n);
+                const step = vhChooseStep(novel);
+                window.location.href = location.pathname + '?novel=' + encodeURIComponent(id) + '&step=' + step;
+            } catch (e) {
+                showToast('打开小说失败：' + e.message, 'error');
+            }
+        }
+
+        async function vhDeleteNovel(id) {
+            const n = VH_NOVELS.find(x => x.id === id);
+            if (!await showConfirm('删除小说「' + (n ? n.name : id) + '」及全部数据？不可恢复。')) return;
+            try {
+                const res = await fetch('/api/novels/' + encodeURIComponent(id), {method: 'DELETE'});
+                await API._handleError(res);
+                await vhLoadNovels();
+                showToast('小说已删除', 'success');
+            } catch (e) {
+                showToast('删除失败：' + e.message, 'error');
+            }
+        }
+
+        async function vhImportNovel(input) {
+            if (!input.files || !input.files.length) return;
+            const file = input.files[0];
+            const name = file.name.replace(/\.[^.]+$/, '');
+            try {
+                const created = await API.post('/api/novels', {name: name});
+                const id = created.novel.id;
+                await API.post('/api/novels/' + encodeURIComponent(id) + '/open', {});
+                await API.upload(file);
+                window.location.href = location.pathname + '?novel=' + encodeURIComponent(id) + '&step=1';
+            } catch (e) {
+                showToast('导入失败：' + e.message, 'error');
+            } finally {
+                input.value = '';
+            }
+        }
+
+        function vhToggleTheme() {
+            const root = document.documentElement;
+            const dark = root.getAttribute('data-theme') !== 'dark';
+            if (dark) root.setAttribute('data-theme', 'dark');
+            else root.removeAttribute('data-theme');
+            try { localStorage.setItem('voicehub_theme', dark ? 'dark' : 'light'); } catch (e) {}
+        }
+
+        function vhToggleLogRail(collapse) {
+            const rail = document.getElementById('vh-log-rail');
+            if (!rail) return;
+            if (collapse === true) rail.classList.add('collapsed');
+            else rail.classList.toggle('collapsed');
+            if (window.innerWidth <= 1300) rail.classList.toggle('is-open');
+        }
+
+        function vhLogTaskOptions() {
+            const sel = document.getElementById('vh-log-task');
+            if (!sel) return;
+            const tasks = Object.keys(LOG_TASK_LABELS);
+            const current = sel.value || VH_LOG_TASK;
+            sel.innerHTML = tasks.map(t => '<option value="' + t + '">' + LOG_TASK_LABELS[t] + '</option>').join('');
+            if (current) sel.value = current;
+            if (!sel.value && tasks.length) sel.value = tasks[0];
+            VH_LOG_TASK = sel.value;
+        }
+
+        function vhRenderLogRail(forceScroll) {
+            const sel = document.getElementById('vh-log-task');
+            const body = document.getElementById('vh-log-rail-body');
+            const badge = document.getElementById('vh-log-badge');
+            if (!sel || !body) return;
+            VH_LOG_TASK = sel.value || VH_LOG_TASK;
+            Object.keys(LOG_TASK_LABELS).forEach(key => {
+                const opt = sel.querySelector('option[value="' + key + '"]');
+                if (!opt) return;
+                const st = LOG_STATE[key];
+                opt.textContent = LOG_TASK_LABELS[key] + (st && st.count ? ' (' + st.count + ')' : '');
+            });
+            const st = LOG_STATE[VH_LOG_TASK] || {running: false, logs: []};
+            const atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 24;
+            body.innerText = (st.logs && st.logs.length) ? st.logs.join('\n') : '暂无日志。';
+            if (forceScroll || atBottom) body.scrollTop = body.scrollHeight;
+            if (badge) {
+                badge.textContent = st.running ? '运行中' : '空闲';
+                badge.className = 'badge ' + (st.running ? 'bg-warning text-dark' : 'bg-secondary');
+            }
+        }
+
+        function vhStopLogTask() {
+            if (VH_LOG_TASK) stopTask(VH_LOG_TASK);
+        }
+        async function vhClearLogTask() {
+            if (VH_LOG_TASK) await clearTaskLogs(VH_LOG_TASK);
+        }
+        function vhDownloadLogTask() {
+            const st = LOG_STATE[VH_LOG_TASK] || {logs: []};
+            const blob = new Blob([(st.logs || []).join('\n')], {type: 'text/plain'});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'voicehub-' + VH_LOG_TASK + '.log';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        }
+
+        async function vhInit() {
+            vhPrepareScriptSplit();
+            vhLogTaskOptions();
+            await vhLoadNovels();
+            const params = new URLSearchParams(location.search);
+            const wanted = params.get('novel');
+            const step = parseInt(params.get('step') || '0', 10);
+            if (wanted && wanted === VH_ACTIVE) {
+                VH_STEP = step >= 1 && step <= 5 ? step : vhChooseStep(vhActiveNovel());
+                vhShowStep(VH_STEP, false);
+            } else {
+                vhShowLibrary();
+            }
+            setInterval(() => { vhRenderLogRail(false); }, 2000);
+        }
         // Init
         loadConfig();
         loadUserSettings();
@@ -5780,6 +6342,7 @@
         initOptionalFeatures();
         updateSystemStats();
         setInterval(updateSystemStats, 10000); // Update every 10s
+        vhInit();
 
         // 恢复上次所在标签页（切换语言刷新后仍停留在当前页）
         try {
