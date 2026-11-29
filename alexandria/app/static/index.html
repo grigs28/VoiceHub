@@ -1006,6 +1006,24 @@
             color: var(--amber);
             transform: none;
         }
+        .vh-sidebar-version {
+            flex: 0 0 100%;
+            width: 100%;
+            padding: 6px 10px 2px;
+            border: 0;
+            background: transparent;
+            color: var(--sidebar-muted);
+            font-family: var(--font-mono);
+            font-size: var(--fs-tag);
+            letter-spacing: 0.04em;
+            text-align: left;
+        }
+        .vh-sidebar-version:hover { color: var(--amber); }
+        body.sidebar-collapsed .vh-sidebar-version {
+            padding: 6px 0 2px;
+            font-size: 10px;
+            text-align: center;
+        }
         .vh-sidebar-footer .navbar-nav { width: 100%; gap: 4px; margin: 0; padding: 0; }
         .vh-sidebar-footer .navbar-nav .nav-item { width: 100%; }
         .vh-sidebar-footer .dropdown-toggle {
@@ -2112,6 +2130,7 @@
         </nav>
         <div class="vh-sidebar-footer">
             <button type="button" class="vh-nav-item" onclick="vhToggleTheme()"><i class="fas fa-circle-half-stroke"></i>主题切换</button>
+            <button type="button" class="vh-sidebar-version" id="vh-sidebar-version" onclick="showChangelog(event)" title="查看更新日志">v—</button>
         </div>
     </aside>
 
@@ -6543,6 +6562,8 @@
                 version = v.version || '—';
             } catch (e) {}
             document.getElementById('app-version').textContent = version;
+            const sideVersion = document.getElementById('vh-sidebar-version');
+            if (sideVersion) sideVersion.textContent = 'v' + version;
             const badge = document.getElementById('app-version-badge');
             if (badge) badge.textContent = version;
 
