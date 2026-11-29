@@ -858,6 +858,30 @@
         body.log-collapsed .vh-log-rail .vh-log-head .ms-auto { margin: 0 !important; }
         body.log-collapsed .vh-content { margin-right: 76px; padding-right: 16px; }
         .vh-content, .navbar-console { transition: margin-right .2s ease; }
+
+        .vh-collapse-btn {
+            margin-left: auto; width: 26px; height: 26px; border: 1px solid var(--line);
+            border-radius: 8px; background: transparent; color: var(--muted); line-height: 1;
+        }
+        .vh-collapse-btn:hover { color: var(--cinnabar); border-color: var(--cinnabar); }
+        body.sidebar-collapsed { --vh-sidebar: 88px; }
+        body.sidebar-collapsed .vh-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+        body.sidebar-collapsed .vh-brand-title,
+        body.sidebar-collapsed .vh-nav-label,
+        body.sidebar-collapsed .vh-nav-item { font-size: 0; }
+        body.sidebar-collapsed .vh-sidebar-footer .vh-nav-item { font-size: 0; }
+        body.sidebar-collapsed .vh-nav-item { justify-content: center; padding: 10px 0; }
+        body.sidebar-collapsed .vh-nav-item i { font-size: 1rem; width: auto; }
+        body.sidebar-collapsed .vh-collapse-btn i { transform: rotate(180deg); }
+        body.sidebar-collapsed .vh-sidebar-footer .navbar-nav .nav-item.small { display: none; }
+        body.sidebar-collapsed .vh-sidebar-footer .dropdown-toggle,
+        body.sidebar-collapsed .vh-sidebar-footer .log-nav-btn { font-size: 0; padding: 8px 0; justify-content: center; }
+        body.sidebar-collapsed .vh-sidebar-footer .dropdown-toggle i,
+        body.sidebar-collapsed .vh-sidebar-footer .log-nav-btn i { font-size: .95rem; margin: 0 !important; }
+        body.sidebar-collapsed .vh-sidebar-footer .dropdown-toggle .fa-gear { display: none; }
+        body.sidebar-collapsed .vh-sidebar { padding-left: 10px; padding-right: 10px; }
+        body.log-wide { --vh-log: 560px; }
+        .vh-sidebar, .vh-content { transition: width .2s ease, margin .2s ease, padding .2s ease; }
         .vh-inline-log-hidden { display: none !important; }
         .vh-content { margin-top: 0; padding-top: 24px; }
         .vh-log-rail { top: 16px; }
@@ -891,6 +915,9 @@
         <div class="vh-brand">
             <div class="vh-brand-mark"><i class="fas fa-book-open"></i></div>
             <div class="vh-brand-title"><strong>VoiceHub 书声</strong><span>有声剧制作台</span></div>
+            <button class="vh-collapse-btn" type="button" onclick="vhToggleSidebar()" title="折叠/展开侧栏">
+                <i class="fas fa-angles-left"></i>
+            </button>
         </div>
         <nav class="vh-nav" aria-label="主菜单">
             <button type="button" class="vh-nav-item active" data-nav="library" onclick="vhShowLibrary()"><i class="fas fa-layer-group"></i>我的小说</button>
@@ -2059,7 +2086,8 @@
         <div class="vh-log-head">
             <h2 class="vh-log-title">运行日志</h2>
             <span class="badge bg-secondary" id="vh-log-badge">空闲</span>
-            <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="vhToggleLogRail(true)" title="折叠">−</button>
+            <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="vhExpandLogRail()" title="加宽/还原">⤢</button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="vhToggleLogRail(true)" title="折叠">−</button>
         </div>
         <div class="px-2 pt-2">
             <select class="form-select form-select-sm" id="vh-log-task" onchange="vhRenderLogRail(true)"></select>
@@ -6253,6 +6281,13 @@
             document.getElementById('workspace-head').style.display = 'none';
             vhSetNavActive(tab);
             activateTab(tab, false);
+            try {
+                const u = new URL(location.href);
+                if (VH_ACTIVE) u.searchParams.set('novel', VH_ACTIVE);
+                u.searchParams.set('tool', tab);
+                u.searchParams.delete('step');
+                history.replaceState(null, '', u);
+            } catch (e) {}
         }
 
         async function vhOpenNovel(id) {
@@ -6301,6 +6336,25 @@
         function vhOpenUserMenu() {
             const el = document.getElementById('userMenu');
             if (el) bootstrap.Dropdown.getOrCreateInstance(el).show();
+        }
+
+        function vhToggleSidebar() {
+            document.body.classList.toggle('sidebar-collapsed');
+            try {
+                localStorage.setItem('voicehub_sidebar_collapsed',
+                    document.body.classList.contains('sidebar-collapsed') ? '1' : '0');
+            } catch (e) {}
+        }
+
+        function vhExpandLogRail() {
+            const rail = document.getElementById('vh-log-rail');
+            if (!rail) return;
+            if (rail.classList.contains('collapsed')) {
+                vhSetLogCollapsed(false);
+                document.body.classList.remove('log-wide');
+                return;
+            }
+            document.body.classList.toggle('log-wide');
         }
 
         function vhToggleTheme() {
@@ -6442,6 +6496,11 @@
             try {
                 if (localStorage.getItem('voicehub_log_collapsed') === '1') vhSetLogCollapsed(true);
             } catch (e) {}
+            try {
+                if (localStorage.getItem('voicehub_sidebar_collapsed') === '1') {
+                    document.body.classList.add('sidebar-collapsed');
+                }
+            } catch (e) {}
             vhHideInlineLogs();
             vhMoveTopNav();
             vhPrepareScriptSplit();
@@ -6451,7 +6510,11 @@
             const params = new URLSearchParams(location.search);
             const wanted = params.get('novel');
             const step = parseInt(params.get('step') || '0', 10);
-            if (wanted && wanted === VH_ACTIVE) {
+            const tool = params.get('tool');
+            const validTools = ['designer','dataset-builder','training','preparer','setup'];
+            if (tool && validTools.includes(tool) && wanted === VH_ACTIVE) {
+                vhShowTool(tool);
+            } else if (wanted && wanted === VH_ACTIVE) {
                 VH_STEP = step >= 1 && step <= 6 ? step : vhChooseStep(vhActiveNovel());
                 vhShowStep(VH_STEP, false);
             } else {
