@@ -270,7 +270,7 @@ def split_into_chunks(text, max_size=3000):
     flush()
     return chunks
 
-def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_entries=None, max_retries=2, system_prompt=None, user_prompt_template=None, max_tokens=4096, temperature=0.6, top_p=0.8, top_k=0, min_p=0, presence_penalty=0.0, banned_tokens=None):
+def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_entries=None, max_retries=2, system_prompt=None, user_prompt_template=None, max_tokens=4096, temperature=0.6, top_p=0.8, top_k=0, min_p=0, presence_penalty=0.0, banned_tokens=None, context_label=None):
     """Process a text chunk and return JSON script entries"""
     # Use provided prompts or fall back to defaults
     sys_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
@@ -278,7 +278,9 @@ def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_e
 
     context_parts = []
 
-    if chunk_num == 1:
+    if context_label:
+        context_parts.append(context_label)
+    elif chunk_num == 1:
         context_parts.append("(Beginning of text)")
     elif chunk_num == total_chunks:
         context_parts.append("(End of text)")
@@ -436,16 +438,219 @@ def read_book_text(path):
             return f.read()
 
 
+def load_config():
+    config_path = (os.environ.get("ALEXANDRIA_CONFIG_PATH")
+                   or os.path.join(os.path.dirname(__file__), "config.json"))
+    config = {}
+    if os.path.exists(config_path):
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                config = json.load(f)
+        except Exception as e:
+            print(f"Warning: Failed to load config.json: {e}")
+    else:
+        print("Warning: config.json not found. Using defaults.")
+    return config
+
+
+def _load_json(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _save_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def _part_path(parts_dir, index):
+    return os.path.join(parts_dir, f"chapter_{int(index):05d}.json")
+
+
+def run_chapter_mode(args, config):
+    """逐章生成脚本；每章完成即写 part 与进度，支持断点续跑。"""
+    llm_config = config.get("llm", {})
+    base_url = llm_config.get("base_url", "http://localhost:11434/v1")
+    api_key = llm_config.get("api_key", "local")
+    model_name = llm_config.get("model_name", "richardyoung/qwen3-14b-abliterated:Q8_0")
+
+    prompts_config = config.get("prompts", {})
+    system_prompt = prompts_config.get("system_prompt") or DEFAULT_SYSTEM_PROMPT
+    user_prompt_template = prompts_config.get("user_prompt") or DEFAULT_USER_PROMPT
+
+    generation_config = config.get("generation", {})
+    chunk_size = generation_config.get("chunk_size", 3000)
+    max_tokens = generation_config.get("max_tokens", 4096)
+    temperature = generation_config.get("temperature", 0.6)
+    top_p = generation_config.get("top_p", 0.8)
+    top_k = generation_config.get("top_k", 0)
+    min_p = generation_config.get("min_p", 0)
+    presence_penalty = generation_config.get("presence_penalty", 0.0)
+    banned_tokens = generation_config.get("banned_tokens", [])
+
+    doc = _load_json(args.chapters_file, None)
+    chapters = (doc or {}).get("chapters") or []
+    if not chapters:
+        print("Error: 章节列表为空，请先解析章节")
+        sys.exit(1)
+
+    if args.chapter_indices:
+        wanted = {int(x) for x in args.chapter_indices.split(",") if x.strip()}
+        targets = [ch for ch in chapters if int(ch.get("index", 0)) in wanted]
+    else:
+        targets = [ch for ch in chapters if ch.get("selected", True)]
+    if not targets:
+        print("Error: 没有选中任何章节")
+        sys.exit(1)
+
+    progress_doc = _load_json(args.progress_file, {})
+    progress = progress_doc.get("chapters", {}) if isinstance(progress_doc, dict) else {}
+    source = (doc or {}).get("source", "")
+
+    os.makedirs(args.parts_dir, exist_ok=True)
+
+    if not args.resume:
+        for ch in targets:
+            idx = int(ch.get("index", 0))
+            progress.pop(str(idx), None)
+            part = _part_path(args.parts_dir, idx)
+            if os.path.exists(part):
+                os.remove(part)
+
+    # 已完成的章节条目作为后续章节的上下文
+    global_entries = []
+    for ch in chapters:
+        idx = int(ch.get("index", 0))
+        part = _part_path(args.parts_dir, idx)
+        if os.path.exists(part):
+            global_entries.extend(_load_json(part, []))
+
+    print(f"Connecting to: {base_url}")
+    print(f"Using model: {model_name}")
+    print(f"Chunk size: {chunk_size} chars, Max tokens: {max_tokens}")
+    print(f"Chapter mode: {len(targets)} selected chapters")
+
+    client = OpenAI(base_url=base_url, api_key=api_key)
+    failed = []
+
+    for pos, ch in enumerate(targets, 1):
+        idx = int(ch.get("index", 0))
+        title = ch.get("title", "")
+        text = ch.get("text", "") or ""
+        part = _part_path(args.parts_dir, idx)
+        status = progress.get(str(idx), {})
+
+        if args.resume and status.get("status") == "done" and os.path.exists(part):
+            print(f"[{pos}/{len(targets)}] 跳过已完成：{title}")
+            continue
+
+        print(f"[{pos}/{len(targets)}] {title} ({len(text)} chars)")
+        if not text.strip():
+            progress[str(idx)] = {"status": "done", "entries": 0, "error": ""}
+            _save_json(args.progress_file,
+                       {"source": source, "chapters": progress})
+            print("  空章节，跳过")
+            continue
+
+        progress[str(idx)] = {"status": "running", "entries": 0, "error": ""}
+        _save_json(args.progress_file, {"source": source, "chapters": progress})
+
+        try:
+            entries = []
+            if args.include_chapter_title and title:
+                entries.append({"speaker": "NARRATOR", "text": title,
+                                "instruct": "平稳叙述章节标题",
+                                "chapter": idx, "chapter_title": title})
+
+            generated = 0
+            print(f"  整章送模型解析（{len(text)} 字符）...")
+            got = process_chunk(
+                client, model_name, text, 1, 1,
+                previous_entries=global_entries or None,
+                system_prompt=system_prompt,
+                user_prompt_template=user_prompt_template,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                min_p=min_p,
+                presence_penalty=presence_penalty,
+                banned_tokens=banned_tokens,
+                context_label=f"(Current chapter: {title})",
+            )
+            for entry in got:
+                entry["chapter"] = idx
+                entry["chapter_title"] = title
+            entries.extend(got)
+            global_entries.extend(got)
+            generated += len(got)
+
+            if generated == 0:
+                raise RuntimeError("未生成任何条目")
+            _save_json(part, entries)
+            progress[str(idx)] = {"status": "done", "entries": len(entries), "error": ""}
+            _save_json(args.progress_file, {"source": source, "chapters": progress})
+            print(f"  完成：{len(entries)} 条")
+        except Exception as e:
+            progress[str(idx)] = {"status": "failed", "entries": 0, "error": str(e)}
+            _save_json(args.progress_file, {"source": source, "chapters": progress})
+            failed.append((idx, title, str(e)))
+            print(f"  本章失败：{e}；继续下一章")
+
+    # 按章节顺序拼装最终脚本
+    all_entries = []
+    for ch in chapters:
+        idx = int(ch.get("index", 0))
+        part = _part_path(args.parts_dir, idx)
+        if os.path.exists(part):
+            all_entries.extend(_load_json(part, []))
+
+    if not all_entries:
+        print("Error: 没有生成任何脚本条目")
+        sys.exit(1)
+
+    _write_script_output(all_entries)
+    if failed:
+        print(f"完成，但有 {len(failed)} 章失败：")
+        for idx, title, err in failed:
+            print(f"  第 {idx} 章 {title}: {err}")
+    else:
+        print("全部选中章节已完成")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate annotated audiobook script.")
-    parser.add_argument("input_file_path", help="Path to the input text/markdown/EPUB text file.")
+    parser.add_argument("input_file_path", nargs="?",
+                        help="Path to the input text/markdown/EPUB text file.")
     parser.add_argument("--single-speaker", action="store_true",
                         help="Skip LLM and attribute the whole text to one speaker.")
     parser.add_argument("--speaker-name", default="Narrator",
                         help="Speaker name used in single-speaker mode (default: Narrator).")
     parser.add_argument("--instruct", default="Neutral narration.",
                         help="Voice direction used in single-speaker mode.")
+    parser.add_argument("--chapters-file", help="chapters.json path for chapter mode.")
+    parser.add_argument("--progress-file", help="chapter_progress.json path.")
+    parser.add_argument("--parts-dir", help="Directory for per-chapter script parts.")
+    parser.add_argument("--chapter-indices", help="Comma-separated chapter indices.")
+    parser.add_argument("--include-chapter-title", action="store_true",
+                        help="Add the chapter title as a NARRATOR entry.")
+    parser.add_argument("--no-resume", dest="resume", action="store_false",
+                        default=True,
+                        help="Regenerate selected chapters even if already done.")
     args = parser.parse_args()
+
+    if args.chapters_file:
+        run_chapter_mode(args, load_config())
+        return
+
+    if not args.input_file_path:
+        print("Error: input file is required outside chapter mode")
+        sys.exit(1)
 
     input_file_path = args.input_file_path
     print(f"Processing book from: {input_file_path}")
@@ -466,17 +671,7 @@ def main():
         return
 
     # Load LLM config
-    config_path = (os.environ.get("ALEXANDRIA_CONFIG_PATH")
-                   or os.path.join(os.path.dirname(__file__), "config.json"))
-    config = {}
-    if os.path.exists(config_path):
-        try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                config = json.load(f)
-        except Exception as e:
-            print(f"Warning: Failed to load config.json: {e}")
-    else:
-        print("Warning: config.json not found. Using defaults.")
+    config = load_config()
 
     llm_config = config.get("llm", {})
     base_url = llm_config.get("base_url", "http://localhost:11434/v1")
@@ -511,11 +706,14 @@ def main():
         api_key=api_key
     )
 
-    # Split into chunks at natural boundaries
-    chunks = split_into_chunks(book_content, max_size=chunk_size)
+    # Split into chunks at natural boundaries（0 = 不分段）
+    if chunk_size and chunk_size > 0:
+        chunks = split_into_chunks(book_content, max_size=chunk_size)
+        print(f"Split into {len(chunks)} chunks at paragraph/sentence boundaries")
+    else:
+        chunks = [book_content]
+        print("Chunk size 0: sending the whole book in one request")
     total_chunks = len(chunks)
-
-    print(f"Split into {total_chunks} chunks at paragraph/sentence boundaries")
 
     all_entries = []
     for i, chunk in enumerate(chunks, 1):

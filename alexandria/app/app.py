@@ -24,6 +24,7 @@ import threading
 import zipfile
 import subprocess
 import aiofiles
+import requests
 from utils import atomic_json_write
 from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
@@ -40,7 +41,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.11"
+APP_VERSION = "0.0.12"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -48,6 +49,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 CONFIG_PATH = os.environ.get("ALEXANDRIA_CONFIG_PATH") or os.path.join(BASE_DIR, "config.json")
 DATA_DIR = os.path.dirname(CONFIG_PATH)
+CHAPTERS_PATH = os.path.join(DATA_DIR, "chapters.json")
+CHAPTER_PROGRESS_PATH = os.path.join(DATA_DIR, "chapter_progress.json")
+SCRIPT_PARTS_DIR = os.path.join(DATA_DIR, "script_parts")
 VOICE_CONFIG_PATH = os.path.join(ROOT_DIR, "voice_config.json")
 SCRIPT_PATH = os.path.join(ROOT_DIR, "annotated_script.json")
 AUDIOBOOK_PATH = os.path.join(ROOT_DIR, "cloned_audiobook.mp3")
@@ -1063,6 +1067,99 @@ async def save_config(config: AppConfig):
     project_manager.engine = None
     return {"status": "saved"}
 
+class LLMProbeRequest(BaseModel):
+    base_url: str = ""
+    api_key: str = ""
+    model_name: str = ""
+
+
+def _llm_probe_values(request: LLMProbeRequest):
+    config = _load_json_file(CONFIG_PATH, {}) or {}
+    llm = config.get("llm", {}) if isinstance(config, dict) else {}
+    base = (request.base_url or llm.get("base_url") or "").strip().rstrip("/")
+    if base.endswith("/chat/completions"):
+        base = base[:-len("/chat/completions")].rstrip("/")
+    if base.endswith("/models"):
+        base = base[:-len("/models")].rstrip("/")
+    if not re.match(r"^https?://[^/\s]+", base):
+        raise HTTPException(status_code=400, detail="Base URL 必须以 http:// 或 https:// 开头")
+    key = request.api_key
+    if not key or key == "***":
+        key = llm.get("api_key", "")
+    return base, key
+
+
+@app.post("/api/llm/models")
+async def llm_models(request: LLMProbeRequest):
+    base, key = _llm_probe_values(request)
+
+    def _fetch():
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        r = requests.get(base + "/models", headers=headers, timeout=20)
+        if r.status_code != 200:
+            raise HTTPException(status_code=r.status_code,
+                                detail=f"模型列表请求失败：{r.text[:300]}")
+        data = r.json()
+        items = data.get("data") if isinstance(data, dict) else None
+        if items is None and isinstance(data, dict):
+            items = data.get("models")
+        models = []
+        for item in items or []:
+            mid = item.get("id") if isinstance(item, dict) else item
+            if mid:
+                models.append(str(mid))
+        return sorted(set(models))
+
+    try:
+        models = await asyncio.to_thread(_fetch)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"连接 LLM 失败：{e}")
+    return {"models": models}
+
+
+@app.post("/api/llm/test")
+async def llm_test(request: LLMProbeRequest):
+    base, key = _llm_probe_values(request)
+    model = (request.model_name or "").strip()
+    if not model:
+        raise HTTPException(status_code=400, detail="请填写模型名称")
+
+    def _call():
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": "ping"}],
+            "max_tokens": 4,
+            "temperature": 0,
+        }
+        t0 = time.time()
+        r = requests.post(base + "/chat/completions", headers=headers,
+                          json=payload, timeout=30)
+        elapsed = int((time.time() - t0) * 1000)
+        if r.status_code != 200:
+            raise HTTPException(status_code=r.status_code,
+                                detail=f"LLM 测试失败：{r.text[:300]}")
+        data = r.json()
+        reply = ""
+        try:
+            reply = data["choices"][0]["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError):
+            pass
+        return {"ok": True, "latency_ms": elapsed, "model": model,
+                "reply": reply[:100]}
+
+    try:
+        return await asyncio.to_thread(_call)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"连接 LLM 失败：{e}")
+
+
 class _HTMLTextExtractor(HTMLParser):
     """Strip HTML tags from EPUB content, preserving block-level structure."""
     BLOCK_TAGS = frozenset({
@@ -1205,37 +1302,254 @@ async def upload_file(file: UploadFile = File(...)):
 
     return {"filename": os.path.basename(file_path), "path": file_path}
 
+class ChapterParseRequest(BaseModel):
+    keyword: str = "第*章"
+    allow_single: bool = False
+    include_chapter_title: Optional[bool] = None
+
+
+class ChapterUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    text: Optional[str] = None
+    selected: Optional[bool] = None
+
+
+class ChapterSelectionRequest(BaseModel):
+    mode: str = "indices"  # all | none | indices
+    indices: List[int] = []
+    parsed_only: bool = False
+    selected: Optional[bool] = None
+
+
+class ChapterDeleteRequest(BaseModel):
+    indices: List[int] = []
+
+
+class ChapterOptionsRequest(BaseModel):
+    include_chapter_title: bool
+
+
 class GenerateScriptRequest(BaseModel):
     single_speaker: bool = False
     speaker_name: str = "Narrator"
     instruct: str = "Neutral narration."
+    chapters: Optional[List[int]] = None
+    include_chapter_title: bool = False
+    resume: bool = True
+
+@app.get("/api/chapters")
+async def list_chapters():
+    doc = _load_json_file(CHAPTERS_PATH, None)
+    if not doc or not doc.get("chapters"):
+        return {"status": "empty", "keyword": "第*章",
+                "include_chapter_title": False, "source": "",
+                "total": 0, "selected": 0, "total_chars": 0,
+                "chapters": []}
+    return _chapter_payload(doc)
+
+
+@app.post("/api/chapters/parse")
+async def parse_chapters(request: ChapterParseRequest):
+    state = _load_json_file(os.path.join(ROOT_DIR, "state.json"), {})
+    source = state.get("input_file_path") if isinstance(state, dict) else None
+    if not source or not os.path.exists(source):
+        raise HTTPException(status_code=400, detail="请先选择书籍文件")
+
+    text = _read_text_auto(source)
+    chapters = _split_chapters(text, request.keyword)
+    if not chapters and not request.allow_single:
+        return {"status": "no_chapters", "keyword": request.keyword or "第*章",
+                "source": os.path.basename(source)}
+    if not chapters:
+        body = text.strip()
+        chapters = [{"index": 1, "title": "全文", "text": body,
+                     "chars": len(body), "selected": True}]
+
+    include_title = request.include_chapter_title
+    if include_title is None:
+        old = _load_json_file(CHAPTERS_PATH, {})
+        include_title = bool(old.get("include_chapter_title", False)) \
+            if isinstance(old, dict) else False
+    doc = {"keyword": request.keyword or "第*章", "source": source,
+           "include_chapter_title": bool(include_title),
+           "chapters": chapters}
+    with _CHAPTERS_LOCK:
+        atomic_json_write(doc, CHAPTERS_PATH)
+        _save_chapter_progress({}, source)
+        _clear_script_parts()
+    return _chapter_payload(doc)
+
+
+def _chapter_doc():
+    doc = _load_json_file(CHAPTERS_PATH, None)
+    if not doc or not doc.get("chapters"):
+        raise HTTPException(status_code=404, detail="还没有章节列表，请先解析章节")
+    return doc
+
+
+def _remove_chapters_from_script(indices):
+    """从已生成的 annotated_script.json 中移除指定章节的条目。"""
+    if not os.path.exists(SCRIPT_PATH):
+        return
+    data = _load_json_file(SCRIPT_PATH, None)
+    if not isinstance(data, list):
+        return
+    wanted = {str(i) for i in indices}
+    filtered = [e for e in data
+                if str(e.get("chapter")) not in wanted]
+    if len(filtered) != len(data):
+        atomic_json_write(filtered, SCRIPT_PATH)
+
+
+@app.get("/api/chapters/{index}/text")
+async def get_chapter_text(index: int):
+    doc = _chapter_doc()
+    for ch in doc["chapters"]:
+        if ch.get("index") == index:
+            return {"index": index, "title": ch.get("title", ""),
+                    "text": ch.get("text", ""), "chars": ch.get("chars", 0),
+                    "selected": bool(ch.get("selected", True))}
+    raise HTTPException(status_code=404, detail="章节不存在")
+
+
+@app.put("/api/chapters/{index}")
+async def update_chapter(index: int, request: ChapterUpdateRequest):
+    doc = _chapter_doc()
+    for ch in doc["chapters"]:
+        if ch.get("index") != index:
+            continue
+        invalidate = False
+        if request.title is not None:
+            ch["title"] = request.title.strip()[:200]
+            invalidate = True
+        if request.text is not None:
+            ch["text"] = request.text
+            ch["chars"] = len(request.text)
+            invalidate = True
+        if request.selected is not None:
+            ch["selected"] = bool(request.selected)
+        if invalidate:
+            part = os.path.join(SCRIPT_PARTS_DIR, f"chapter_{index:05d}.json")
+            if os.path.exists(part):
+                try:
+                    os.remove(part)
+                except OSError:
+                    pass
+            progress = _load_chapter_progress()
+            progress.pop(str(index), None)
+            _save_chapter_progress(progress, doc.get("source", ""))
+            _remove_chapters_from_script([index])
+        with _CHAPTERS_LOCK:
+            atomic_json_write(doc, CHAPTERS_PATH)
+        return _chapter_payload(doc)
+    raise HTTPException(status_code=404, detail="章节不存在")
+
+
+@app.post("/api/chapters/selection")
+async def select_chapters(request: ChapterSelectionRequest):
+    doc = _chapter_doc()
+    if request.mode == "all":
+        for ch in doc["chapters"]:
+            ch["selected"] = bool(ch.get("text", "").strip()) \
+                if request.parsed_only else True
+    elif request.mode == "none":
+        for ch in doc["chapters"]:
+            ch["selected"] = False
+    else:
+        wanted = set(request.indices)
+        for ch in doc["chapters"]:
+            if ch.get("index") in wanted:
+                ch["selected"] = True if request.selected is None \
+                    else bool(request.selected)
+    with _CHAPTERS_LOCK:
+        atomic_json_write(doc, CHAPTERS_PATH)
+    return _chapter_payload(doc)
+
+
+@app.post("/api/chapters/delete")
+async def delete_chapters(request: ChapterDeleteRequest):
+    doc = _chapter_doc()
+    wanted = set(request.indices)
+    if not wanted:
+        raise HTTPException(status_code=400, detail="未选择要删除的章节")
+    doc["chapters"] = [ch for ch in doc["chapters"]
+                       if ch.get("index") not in wanted]
+    progress = _load_chapter_progress()
+    for index in wanted:
+        progress.pop(str(index), None)
+        part = os.path.join(SCRIPT_PARTS_DIR, f"chapter_{index:05d}.json")
+        if os.path.exists(part):
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+    with _CHAPTERS_LOCK:
+        atomic_json_write(doc, CHAPTERS_PATH)
+        _save_chapter_progress(progress, doc.get("source", ""))
+    _remove_chapters_from_script(list(wanted))
+    return _chapter_payload(doc)
+
+
+@app.post("/api/chapters/options")
+async def chapter_options(request: ChapterOptionsRequest):
+    doc = _chapter_doc()
+    doc["include_chapter_title"] = bool(request.include_chapter_title)
+    with _CHAPTERS_LOCK:
+        atomic_json_write(doc, CHAPTERS_PATH)
+    return _chapter_payload(doc)
+
+
 
 @app.post("/api/generate_script")
 async def generate_script(background_tasks: BackgroundTasks, request: GenerateScriptRequest = GenerateScriptRequest()):
-    # Get input file from state.json
-    state_path = os.path.join(ROOT_DIR, "state.json")
-    if not os.path.exists(state_path):
-        raise HTTPException(status_code=400, detail="No input file selected")
-
-    with open(state_path, "r", encoding="utf-8") as f:
-        state = json.load(f)
-        input_file = state.get("input_file_path")
-
-    if not input_file:
-         raise HTTPException(status_code=400, detail="No input file found in state")
-
     if process_state["script"]["running"]:
-         raise HTTPException(status_code=400, detail="Script generation already running")
+        raise HTTPException(status_code=400, detail="Script generation already running")
 
-    cmd = [sys.executable, "-u", "generate_script.py", input_file]
-    if request.single_speaker:
-        cmd += [
-            "--single-speaker",
-            "--speaker-name", request.speaker_name or "Narrator",
-            "--instruct", request.instruct or "Neutral narration.",
-        ]
+    chapter_doc = _load_json_file(CHAPTERS_PATH, None)
+    use_chapters = isinstance(chapter_doc, dict) and "chapters" in chapter_doc
+    indices = []
+
+    if use_chapters:
+        if request.chapters is not None:
+            indices = [int(i) for i in request.chapters]
+        else:
+            indices = [int(ch["index"]) for ch in chapter_doc["chapters"]
+                       if ch.get("selected", True)]
+        if not indices:
+            raise HTTPException(status_code=400, detail="请至少选择一个章节")
+
+        chapter_doc["include_chapter_title"] = bool(request.include_chapter_title)
+        with _CHAPTERS_LOCK:
+            atomic_json_write(chapter_doc, CHAPTERS_PATH)
+
+        cmd = [sys.executable, "-u", "generate_script.py",
+               "--chapters-file", CHAPTERS_PATH,
+               "--progress-file", CHAPTER_PROGRESS_PATH,
+               "--parts-dir", SCRIPT_PARTS_DIR,
+               "--chapter-indices", ",".join(str(i) for i in indices)]
+        if request.include_chapter_title:
+            cmd.append("--include-chapter-title")
+        if not request.resume:
+            cmd.append("--no-resume")
+    else:
+        state_path = os.path.join(ROOT_DIR, "state.json")
+        if not os.path.exists(state_path):
+            raise HTTPException(status_code=400, detail="No input file selected")
+        with open(state_path, "r", encoding="utf-8") as f:
+            state = json.load(f)
+        input_file = state.get("input_file_path")
+        if not input_file:
+            raise HTTPException(status_code=400, detail="No input file found in state")
+
+        cmd = [sys.executable, "-u", "generate_script.py", input_file]
+        if request.single_speaker:
+            cmd += [
+                "--single-speaker",
+                "--speaker-name", request.speaker_name or "Narrator",
+                "--instruct", request.instruct or "Neutral narration.",
+            ]
     background_tasks.add_task(run_process, cmd, "script")
-    return {"status": "started"}
+    return {"status": "started", "chapters": len(indices) if use_chapters else 0}
 
 @app.post("/api/review_script")
 async def review_script(background_tasks: BackgroundTasks):
@@ -1341,6 +1655,16 @@ async def stop_task(task_name: str):
             "audio", "preparer", "batch_preparer",
             "dataset_builder", "dataset_gen"):
         st["running"] = False
+    if task_name == "script":
+        progress = _load_chapter_progress()
+        changed = False
+        for item in progress.values():
+            if isinstance(item, dict) and item.get("status") == "running":
+                item["status"] = "cancelled"
+                changed = True
+        if changed:
+            doc = _load_json_file(CHAPTERS_PATH, {}) or {}
+            _save_chapter_progress(progress, doc.get("source", ""))
     return {"status": "stopping" if (terminated or st.get("running")) else "stopped"}
 
 
@@ -1829,6 +2153,117 @@ def _sanitize_name(name: str) -> str:
     name = re.sub(r'[^\w\- ]', '', name).strip()
     name = re.sub(r'\s+', '_', name)
     return name.lower()
+
+
+# ── 章节管理 ─────────────────────────────────────────────────
+
+_CHAPTERS_LOCK = threading.Lock()
+
+
+def _load_json_file(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def _read_text_auto(path):
+    """UTF-8(含 BOM) → GB18030。"""
+    for enc in ("utf-8-sig", "gb18030"):
+        try:
+            with open(path, "r", encoding=enc) as f:
+                return f.read()
+        except UnicodeDecodeError:
+            continue
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def _chapter_keyword_regex(keyword):
+    kw = (keyword or "第*章").strip() or "第*章"
+    parts = []
+    for ch in kw:
+        parts.append(r"[^\n]{0,20}" if ch == "*" else re.escape(ch))
+    return re.compile(r"^\s*" + "".join(parts))
+
+
+def _split_chapters(text, keyword):
+    """按关键字行首匹配切章；标题行不计入正文。"""
+    rx = _chapter_keyword_regex(keyword)
+    lines = text.splitlines()
+    starts = []
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if not s or len(s) > 80:
+            continue
+        if rx.match(s):
+            starts.append(i)
+    if not starts:
+        return []
+
+    chapters = []
+    preface = "\n".join(lines[:starts[0]]).strip()
+    if preface:
+        chapters.append({"title": "前言", "text": preface})
+    for n, start in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(lines)
+        title = lines[start].strip()
+        body = "\n".join(lines[start + 1:end]).strip()
+        chapters.append({"title": title, "text": body})
+    for i, ch in enumerate(chapters, 1):
+        ch["index"] = i
+        ch["chars"] = len(ch["text"])
+        ch["selected"] = True
+    return chapters
+
+
+def _load_chapter_progress():
+    data = _load_json_file(CHAPTER_PROGRESS_PATH, {})
+    return data.get("chapters", {}) if isinstance(data, dict) else {}
+
+
+def _save_chapter_progress(progress, source=""):
+    atomic_json_write({"source": source, "chapters": progress},
+                      CHAPTER_PROGRESS_PATH)
+
+
+def _clear_script_parts():
+    if not os.path.isdir(SCRIPT_PARTS_DIR):
+        return
+    for f in os.listdir(SCRIPT_PARTS_DIR):
+        if f.endswith(".json"):
+            try:
+                os.remove(os.path.join(SCRIPT_PARTS_DIR, f))
+            except OSError:
+                pass
+
+
+def _chapter_payload(doc):
+    progress = _load_chapter_progress()
+    chapters = []
+    for ch in doc.get("chapters", []):
+        p = progress.get(str(ch.get("index")), {})
+        chapters.append({
+            "index": ch["index"],
+            "title": ch.get("title", ""),
+            "chars": ch.get("chars", len(ch.get("text", ""))),
+            "selected": bool(ch.get("selected", True)),
+            "status": p.get("status", "pending"),
+            "entries": p.get("entries", 0),
+            "error": p.get("error", ""),
+        })
+    return {
+        "status": "ok",
+        "keyword": doc.get("keyword", "第*章"),
+        "include_chapter_title": bool(doc.get("include_chapter_title", False)),
+        "source": os.path.basename(doc.get("source", "")),
+        "total": len(chapters),
+        "selected": sum(1 for c in chapters if c["selected"]),
+        "total_chars": sum(c["chars"] for c in chapters),
+        "chapters": chapters,
+    }
+
 
 @app.get("/api/scripts")
 async def list_saved_scripts():

@@ -74,6 +74,51 @@
     "数据集构建": "Dataset builder",
     "预处理": "Preparer",
     "批量预处理": "Batch preparer",
+    "章节列表": "Chapters",
+    "章节识别关键字": "Chapter keyword",
+    "* 为通配，例如 第*章、卷*、Chapter *": "* is a wildcard, e.g. 第*章, 卷*, Chapter *",
+    "章节模式会把整章一次性送模型解析；分段大小只用于未分章的整本模式。": "Chapter mode sends the whole chapter to the model in one request; chunk size only applies to whole-book mode.",
+    "解析章节": "Parse chapters",
+    "重新解析": "Re-parse",
+    "章标题参与配音": "Include chapter titles in narration",
+    "全选": "Select all",
+    "全不选": "Select none",
+    "删除已选": "Delete selected",
+    "搜索章节标题": "Search chapter titles",
+    "还没有章节列表": "No chapter list yet",
+    "章节标题": "Chapter title",
+    "字数": "Chars",
+    "操作": "Actions",
+    "预览": "Preview",
+    "编辑": "Edit",
+    "无标题": "Untitled",
+    "全文": "Whole book",
+    "前言": "Preface",
+    "状态": "Status",
+    "获取模型": "Fetch models",
+    "测试": "Test",
+    "正在获取模型列表...": "Fetching model list...",
+    "正在测试连接...": "Testing connection...",
+    "没有章节": "No chapters",
+    "待生成": "Pending",
+    "生成中": "Generating",
+    "已完成": "Done",
+    "已取消": "Cancelled",
+    "全选：是否只选择解析成功的章节？": "Select all: only chapters that parsed successfully?",
+    "是否改为全选所有章节？": "Select all chapters instead?",
+    "没有选中的章节": "No chapters selected",
+    "重新解析会清空当前章节选择和生成进度，继续？": "Re-parsing clears the current selection and generation progress. Continue?",
+    "未识别到章节，是否继续并把整本作为一章？": "No chapters detected. Continue with the whole book as one chapter?",
+    "章节预览 / 编辑": "Chapter preview / edit",
+    "正文": "Content",
+    "取消": "Cancel",
+    "保存": "Save",
+    "章节已保存": "Chapter saved",
+    "加载章节失败：": "Failed to load chapters: ",
+    "解析章节失败：": "Failed to parse chapters: ",
+    "更新选择失败：": "Failed to update selection: ",
+    "删除失败：": "Failed to delete: ",
+    "保存失败：": "Failed to save: ",
     "用户名": "Username",
     "密码": "Password",
     "登录": "Sign in",
@@ -93,7 +138,42 @@
       return "Too many attempts. Try again in " + m[1] + " seconds.";
     }],
     [/^停止失败：([\s\S]*)$/, function (m) { return "Failed to stop: " + m[1]; }],
-    [/^清空失败：([\s\S]*)$/, function (m) { return "Failed to clear: " + m[1]; }]
+    [/^清空失败：([\s\S]*)$/, function (m) { return "Failed to clear: " + m[1]; }],
+    [/^共 (\d+) 章 · 已选 (\d+) 章 · 约 ([\d,]+) 字$/, function (m) {
+      var n = parseInt(m[1], 10), s = parseInt(m[2], 10);
+      return n + (n === 1 ? " chapter" : " chapters") + " · " + s +
+             " selected · ~" + m[3] + " chars";
+    }],
+    [/^第 (\d+)\/(\d+) 页 · (\d+) 章$/, function (m) {
+      var n = parseInt(m[3], 10);
+      return "Page " + m[1] + "/" + m[2] + " · " + n +
+             (n === 1 ? " chapter" : " chapters");
+    }],
+    [/^(\d+) 章$/, function (m) {
+      var n = parseInt(m[1], 10);
+      return n + (n === 1 ? " chapter" : " chapters");
+    }],
+    [/^已识别 (\d+) 章$/, function (m) { return "Detected " + m[1] + " chapters"; }],
+    [/^删除已选 (\d+) 章？删除后可通过重新解析恢复。$/, function (m) {
+      return "Delete " + m[1] + " selected chapters? You can restore them by re-parsing.";
+    }],
+    [/^已删除 (\d+) 章$/, function (m) { return "Deleted " + m[1] + " chapters"; }],
+    [/^第 (\d+) 章 · (\d+) 字$/, function (m) {
+      return "Chapter " + m[1] + " · " + m[2] + " chars";
+    }],
+    [/^加载章节失败：([\s\S]*)$/, function (m) { return "Failed to load chapters: " + m[1]; }],
+    [/^解析章节失败：([\s\S]*)$/, function (m) { return "Failed to parse chapters: " + m[1]; }],
+    [/^更新选择失败：([\s\S]*)$/, function (m) { return "Failed to update selection: " + m[1]; }],
+    [/^删除失败：([\s\S]*)$/, function (m) { return "Failed to delete: " + m[1]; }],
+    [/^保存失败：([\s\S]*)$/, function (m) { return "Failed to save: " + m[1]; }],
+    [/^共 (\d+) 个可用模型，可点击模型名输入框选择。$/, function (m) {
+      return m[1] + " models available; click the model name field to choose.";
+    }],
+    [/^获取失败：([\s\S]*)$/, function (m) { return "Fetch failed: " + m[1]; }],
+    [/^连接成功 · (\d+) ms · 模型 (.+)$/, function (m) {
+      return "Connected · " + m[1] + " ms · model " + m[2];
+    }],
+    [/^连接失败：([\s\S]*)$/, function (m) { return "Connection failed: " + m[1]; }]
   ];
 
   if (uiLang === "en") {
@@ -160,7 +240,7 @@
   "Prompt Settings (Advanced)": "提示词设置（高级）",
   "Generation Settings": "生成设置",
   "Chunk Size (characters)": "分段大小（字符）",
-  "Size of text chunks sent to LLM (characters). Split at paragraph/sentence boundaries without dropping text; smaller = more precise, larger = more context.": "发送给 LLM 的文本分段大小（字符）。按段落/句末标点切分，不会丢字；越小越精确，越大上下文越多。",
+  "Size of text chunks sent to LLM (characters). 0 = no splitting, send the whole book in one request. Otherwise split at paragraph/sentence boundaries without dropping text; smaller = more precise, larger = more context.": "发送给 LLM 的文本分段大小（字符）。0 = 不分段，整本一次送模型；其他值按段落/句末标点切分，不会丢字。越小越精确，越大上下文越多。",
   "Max Tokens (response)": "最大 Token 数（响应）",
   "Maximum tokens for LLM response. Increase if output is being truncated.": "LLM 响应的最大 Token 数。如果输出被截断，请调大。",
   "LLM Sampling Parameters": "LLM 采样参数",
@@ -598,6 +678,18 @@
       return "正在处理分段 " + m[1] + "/" + m[2] + "（" + m[3] + " 字符）...";
     }],
     [/^Banned tokens:\s*(.+)$/, function (m) { return "禁用 Token：" + m[1]; }],
+    [/^Chapter mode:\s*(\d+) selected chapters$/, function (m) {
+      return "章节模式：已选 " + m[1] + " 章";
+    }],
+    [/^Chunk size 0: sending the whole book in one request$/, function () {
+      return "分段大小为 0：整本一次送模型";
+    }],
+    [/^\[(\d+)\/(\d+)\] (.+) \((\d+) chars\)$/, function (m) {
+      return "[第 " + m[1] + "/" + m[2] + " 章] " + m[3] + "（" + m[4] + " 字符）";
+    }],
+    [/^chunk (\d+)\/(\d+) \((\d+) chars\)\.\.\.$/, function (m) {
+      return "分段 " + m[1] + "/" + m[2] + "（" + m[3] + " 字符）...";
+    }],
     [/^Single-speaker mode: attributing all narration to '(.+)'$/, function (m) {
       return "单说话人模式：全部旁白归给 \"" + m[1] + "\"";
     }],

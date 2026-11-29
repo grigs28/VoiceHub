@@ -61,16 +61,46 @@ def merge_consecutive_narrators(entries, max_merged_length=800):
             run_count += 1
             j += 1
 
-        merged.append({
+        merged_entry = {
             "speaker": "NARRATOR",
             "text": combined_text,
             "instruct": instruct
-        })
+        }
+        if entry.get("chapter") is not None:
+            merged_entry["chapter"] = entry.get("chapter")
+            merged_entry["chapter_title"] = entry.get("chapter_title")
+        merged.append(merged_entry)
         if run_count > 1:
             merges += run_count - 1
         i = j
 
     return merged, merges
+
+
+def apply_chapter_meta(corrected, originals):
+    """把原条目的 chapter / chapter_title 带回复查后的条目。"""
+    if not corrected or not originals:
+        return corrected
+    meta = [(o.get("chapter"), o.get("chapter_title")) for o in originals]
+    if len(corrected) == len(originals):
+        for entry, (idx, title) in zip(corrected, meta):
+            if idx is not None:
+                entry["chapter"] = idx
+                entry["chapter_title"] = title
+        return corrected
+
+    by_text = {(o.get("text") or "").strip(): (o.get("chapter"), o.get("chapter_title"))
+               for o in originals}
+    last = meta[0]
+    for entry in corrected:
+        found = by_text.get((entry.get("text") or "").strip())
+        if found:
+            last = found
+        idx, title = last
+        if idx is not None:
+            entry["chapter"] = idx
+            entry["chapter_title"] = title
+    return corrected
 
 
 def review_batch(client, model_name, batch_entries, batch_num, total_batches,
@@ -408,6 +438,7 @@ def main():
             else:
                 print("  No changes")
 
+            corrected = apply_chapter_meta(corrected, batch)
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
     else:
@@ -482,6 +513,7 @@ def main():
             else:
                 print(f"  No changes")
 
+            corrected = apply_chapter_meta(corrected, batch)
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
 

@@ -186,6 +186,7 @@
         .navbar-console .navbar-nav .nav-link {
             border-radius: 4px;
             cursor: pointer;
+            white-space: nowrap;
             transition: color 0.18s ease, background-color 0.18s ease;
         }
         .navbar-console .nav-link.nav-pipeline {
@@ -239,6 +240,7 @@
             font-family: var(--font-mono);
             font-size: 0.72rem;
             color: #E9DFC9;
+            white-space: nowrap;
         }
         #sys-gpu i, #sys-disk i { color: var(--brass-soft) !important; }
 
@@ -562,6 +564,7 @@
             display: inline-flex;
             align-items: center;
             border-radius: 4px;
+            white-space: nowrap;
         }
         .log-nav-btn:hover { color: #FFF7E8; background: rgba(244, 239, 228, 0.06); }
         .log-dot {
@@ -614,6 +617,22 @@
         }
         ::-webkit-scrollbar-thumb:hover { background-color: #A8987E; background-clip: content-box; }
 
+        @media (max-width: 1600px) {
+            #app-version-badge { display: none; }
+            .brand-sub { display: none; }
+            .navbar-console .nav-link.nav-pipeline {
+                font-size: 0.96rem;
+                padding: 0.42rem 0.5rem;
+            }
+            .navbar-console .nav-link.nav-advanced {
+                font-size: 0.76rem;
+                padding: 0.32rem 0.42rem;
+            }
+            .navbar-console .nav-link.nav-pipeline.active::after {
+                left: 0.5rem;
+                right: 0.5rem;
+            }
+        }
         @media (max-width: 991.98px) {
             .container-wide { padding-left: 16px; padding-right: 16px; }
             .navbar-console .navbar-collapse {
@@ -741,7 +760,17 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Model Name</label>
-                            <input type="text" class="form-control" id="llm-model" placeholder="local-model">
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="llm-model" placeholder="local-model" list="llm-model-list">
+                                <button class="btn btn-outline-secondary" type="button" id="btn-llm-models">
+                                    <i class="fas fa-list me-1"></i>获取模型
+                                </button>
+                                <button class="btn btn-outline-primary" type="button" id="btn-llm-test">
+                                    <i class="fas fa-vial me-1"></i>测试
+                                </button>
+                            </div>
+                            <datalist id="llm-model-list"></datalist>
+                            <div id="llm-test-result" class="form-text"></div>
                         </div>
 
                         <h5 class="mb-3 mt-4">TTS Settings (Voice Generation)</h5>
@@ -862,8 +891,8 @@
                             <div class="row mb-3">
                                 <div class="col-md-6">
                                     <label class="form-label">Chunk Size (characters)</label>
-                                    <input type="number" class="form-control" id="chunk-size" value="3000" min="500">
-                                    <div class="form-text">Size of text chunks sent to LLM (characters). Split at paragraph/sentence boundaries without dropping text; smaller = more precise, larger = more context.</div>
+                                    <input type="number" class="form-control" id="chunk-size" value="3000" min="0">
+                                    <div class="form-text">Size of text chunks sent to LLM (characters). 0 = no splitting, send the whole book in one request. Otherwise split at paragraph/sentence boundaries without dropping text; smaller = more precise, larger = more context.</div>
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label">Max Tokens (response)</label>
@@ -972,6 +1001,65 @@
                         <label class="form-label">Select Book/Novel (Text, Markdown, or EPUB)</label>
                         <input type="file" class="form-control" id="file-upload" accept=".txt,.md,.epub">
                         <div id="upload-status" class="mt-2"></div>
+                    </div>
+
+                    <div class="card mb-4" id="chapter-card">
+                        <div class="card-header d-flex justify-content-between align-items-center">
+                            <h5 class="m-0">章节列表</h5>
+                            <span class="badge bg-secondary" id="chapter-count-badge">0 章</span>
+                        </div>
+                        <div class="card-body">
+                            <div class="row g-2 align-items-end mb-3">
+                                <div class="col-md-5">
+                                    <label class="form-label">章节识别关键字</label>
+                                    <input type="text" class="form-control form-control-sm" id="chapter-keyword" value="第*章" placeholder="第*章">
+                                    <div class="form-text">* 为通配，例如 第*章、卷*、Chapter *</div>
+                                    <div class="form-text">章节模式会把整章一次性送模型解析；分段大小只用于未分章的整本模式。</div>
+                                </div>
+                                <div class="col-md-7">
+                                    <button class="btn btn-outline-primary btn-sm" id="btn-parse-chapters" type="button">
+                                        <i class="fas fa-layer-group me-1"></i>解析章节
+                                    </button>
+                                    <button class="btn btn-outline-secondary btn-sm" id="btn-reparse-chapters" type="button">
+                                        <i class="fas fa-rotate me-1"></i>重新解析
+                                    </button>
+                                    <div class="form-check form-switch d-inline-block ms-3 align-middle mb-0">
+                                        <input class="form-check-input" type="checkbox" id="include-chapter-title">
+                                        <label class="form-check-label small" for="include-chapter-title">章标题参与配音</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                                <button class="btn btn-sm btn-outline-secondary" id="btn-chapters-all" type="button">全选</button>
+                                <button class="btn btn-sm btn-outline-secondary" id="btn-chapters-none" type="button">全不选</button>
+                                <button class="btn btn-sm btn-outline-danger" id="btn-chapters-delete" type="button">删除已选</button>
+                                <input type="text" class="form-control form-control-sm ms-auto" id="chapter-search"
+                                       placeholder="搜索章节标题" style="max-width:260px;">
+                            </div>
+                            <div id="chapter-summary" class="small text-muted mb-2">还没有章节列表</div>
+                            <div class="table-responsive" style="max-height:420px;">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead class="table-light" style="position:sticky;top:0;z-index:1;">
+                                        <tr>
+                                            <th style="width:42px;"></th>
+                                            <th style="width:64px;">#</th>
+                                            <th>章节标题</th>
+                                            <th style="width:90px;">字数</th>
+                                            <th style="width:96px;">状态</th>
+                                            <th style="width:150px;">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="chapters-body"></tbody>
+                                </table>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mt-2">
+                                <span id="chapter-page-info" class="small text-muted"></span>
+                                <div>
+                                    <button id="chapter-prev" class="btn btn-sm btn-outline-secondary" type="button">上一页</button>
+                                    <button id="chapter-next" class="btn btn-sm btn-outline-secondary" type="button">下一页</button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="mb-3">
@@ -1987,10 +2075,62 @@
             document.getElementById('prompt-chevron').classList.replace('fa-chevron-down', 'fa-chevron-right');
         });
 
+        function llmProbePayload() {
+            return {
+                base_url: document.getElementById('llm-url').value.trim(),
+                api_key: document.getElementById('llm-key').value,
+                model_name: document.getElementById('llm-model').value.trim()
+            };
+        }
+
+        async function fetchLLMModels() {
+            const btn = document.getElementById('btn-llm-models');
+            const out = document.getElementById('llm-test-result');
+            btn.disabled = true;
+            out.innerHTML = '<span class="text-info">正在获取模型列表...</span>';
+            try {
+                const data = await API.post('/api/llm/models', llmProbePayload());
+                const list = document.getElementById('llm-model-list');
+                list.innerHTML = (data.models || []).map(m =>
+                    '<option value="' + escapeHtml(m) + '"></option>').join('');
+                if (!document.getElementById('llm-model').value && data.models.length) {
+                    document.getElementById('llm-model').value = data.models[0];
+                }
+                out.innerHTML = '<span class="text-success">共 ' +
+                    data.models.length + ' 个可用模型，可点击模型名输入框选择。</span>';
+            } catch (e) {
+                out.innerHTML = '<span class="text-danger">获取失败：' +
+                    escapeHtml(e.message) + '</span>';
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function testLLM() {
+            const btn = document.getElementById('btn-llm-test');
+            const out = document.getElementById('llm-test-result');
+            btn.disabled = true;
+            out.innerHTML = '<span class="text-info">正在测试连接...</span>';
+            try {
+                const data = await API.post('/api/llm/test', llmProbePayload());
+                out.innerHTML = '<span class="text-success">连接成功 · ' +
+                    data.latency_ms + ' ms · 模型 ' + escapeHtml(data.model) + '</span>';
+            } catch (e) {
+                out.innerHTML = '<span class="text-danger">连接失败：' +
+                    escapeHtml(e.message) + '</span>';
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        document.getElementById('btn-llm-models').addEventListener('click', fetchLLMModels);
+        document.getElementById('btn-llm-test').addEventListener('click', testLLM);
+
         document.getElementById('config-form').addEventListener('submit', async (e) => {
             e.preventDefault();
 
-            let chunkSize = parseInt(document.getElementById('chunk-size').value) || 3000;
+            let chunkSize = parseInt(document.getElementById('chunk-size').value);
+            if (!Number.isFinite(chunkSize) || chunkSize < 0) chunkSize = 3000;
 
             // Validate parallel workers
             let parallelWorkers = parseInt(document.getElementById('parallel-workers').value) || 2;
@@ -2060,6 +2200,7 @@
             try {
                 const res = await API.upload(fileInput.files[0]);
                 statusEl.innerHTML = `<span class="text-success"><i class="fas fa-check me-1"></i>Loaded: ${escapeHtml(res.filename)}</span>`;
+                await parseChapters(false);
             } catch (e) {
                 statusEl.innerHTML = `<span class="text-danger"><i class="fas fa-times me-1"></i>Failed to load file: ${escapeHtml(e.message)}</span>`;
             }
@@ -2090,6 +2231,17 @@
             if (singleSpeaker) {
                 body.speaker_name = document.getElementById('single-speaker-name').value.trim() || 'Narrator';
                 body.instruct = document.getElementById('single-speaker-instruct').value.trim() || 'Neutral narration.';
+            }
+            if (!singleSpeaker && CHAPTER_META && CHAPTER_META.status === 'ok') {
+                const selected = CHAPTERS.filter(c => c.selected).map(c => c.index);
+                if (!selected.length) {
+                    showToast('请至少选择一个章节', 'warning');
+                    return;
+                }
+                body.chapters = selected;
+                body.include_chapter_title =
+                    document.getElementById('include-chapter-title').checked;
+                body.resume = true;
             }
 
             try {
@@ -4797,6 +4949,244 @@
             initParsedUI();
         }
 
+        // ── 章节管理 ──────────────────────────────────────────────
+        let CHAPTERS = [];
+        let CHAPTER_META = {status: 'empty'};
+        let chapterPage = 0;
+        const CHAPTER_PAGE_SIZE = 50;
+        let chapterSearch = '';
+        let chapterEditIndex = null;
+
+        const CHAPTER_STATUS = {
+            pending: ['待生成', 'bg-secondary'],
+            running: ['生成中', 'bg-warning text-dark'],
+            done: ['已完成', 'bg-success'],
+            failed: ['失败', 'bg-danger'],
+            cancelled: ['已取消', 'bg-secondary']
+        };
+
+        function chapterStatusBadge(status) {
+            const pair = CHAPTER_STATUS[status] || [status || '待生成', 'bg-secondary'];
+            return '<span class="badge ' + pair[1] + '">' + pair[0] + '</span>';
+        }
+
+        function renderChapterList() {
+            const tbody = document.getElementById('chapters-body');
+            if (!tbody) return;
+            const q = chapterSearch.trim().toLowerCase();
+            const filtered = CHAPTERS.filter(c =>
+                !q || (c.title || '').toLowerCase().includes(q));
+            const pages = Math.max(1, Math.ceil(filtered.length / CHAPTER_PAGE_SIZE));
+            if (chapterPage >= pages) chapterPage = pages - 1;
+            const start = chapterPage * CHAPTER_PAGE_SIZE;
+            const slice = filtered.slice(start, start + CHAPTER_PAGE_SIZE);
+
+            tbody.innerHTML = slice.length ? slice.map(c => {
+                const title = escapeHtml(c.title || '(无标题)');
+                return '<tr>' +
+                    '<td><input class="form-check-input chapter-select" type="checkbox" ' +
+                        'data-index="' + c.index + '" ' + (c.selected ? 'checked' : '') + '></td>' +
+                    '<td class="text-muted small">' + c.index + '</td>' +
+                    '<td><a href="#" class="chapter-title-link" data-index="' + c.index + '">' +
+                        title + '</a></td>' +
+                    '<td class="small">' + (c.chars || 0) + '</td>' +
+                    '<td>' + chapterStatusBadge(c.status) + '</td>' +
+                    '<td>' +
+                        '<button class="btn btn-sm btn-outline-secondary chapter-preview" ' +
+                            'data-index="' + c.index + '">预览</button> ' +
+                        '<button class="btn btn-sm btn-outline-primary chapter-edit" ' +
+                            'data-index="' + c.index + '">编辑</button>' +
+                    '</td></tr>';
+            }).join('') : '<tr><td colspan="6" class="text-center text-muted py-3">没有章节</td></tr>';
+
+            const selected = CHAPTERS.filter(c => c.selected).length;
+            const chars = CHAPTERS.reduce((s, c) => s + (c.chars || 0), 0);
+            document.getElementById('chapter-summary').textContent =
+                '共 ' + CHAPTERS.length + ' 章 · 已选 ' + selected +
+                ' 章 · 约 ' + chars.toLocaleString() + ' 字';
+            document.getElementById('chapter-count-badge').textContent =
+                CHAPTERS.length + ' 章';
+            document.getElementById('chapter-page-info').textContent =
+                '第 ' + (chapterPage + 1) + '/' + pages + ' 页 · ' +
+                filtered.length + ' 章';
+            document.getElementById('chapter-prev').disabled = chapterPage <= 0;
+            document.getElementById('chapter-next').disabled = chapterPage >= pages - 1;
+        }
+
+        function applyChapterData(data) {
+            if (data && data.status) CHAPTER_META = data;
+            CHAPTERS = (data && data.chapters) || [];
+            if (data && data.keyword) {
+                document.getElementById('chapter-keyword').value = data.keyword;
+            }
+            if (data) {
+                document.getElementById('include-chapter-title').checked =
+                    !!data.include_chapter_title;
+            }
+            renderChapterList();
+        }
+
+        async function loadChapters(silent) {
+            try {
+                const data = await API.get('/api/chapters');
+                applyChapterData(data);
+            } catch (e) {
+                if (!silent) showToast('加载章节失败：' + e.message, 'error');
+            }
+        }
+
+        async function parseChapters(allowSingle) {
+            const keyword = document.getElementById('chapter-keyword').value.trim() || '第*章';
+            const includeTitle = document.getElementById('include-chapter-title').checked;
+            try {
+                const data = await API.post('/api/chapters/parse', {
+                    keyword: keyword,
+                    allow_single: !!allowSingle,
+                    include_chapter_title: includeTitle
+                });
+                if (data.status === 'no_chapters') {
+                    if (await showConfirm('未识别到章节，是否继续并把整本作为一章？')) {
+                        return parseChapters(true);
+                    }
+                    return;
+                }
+                applyChapterData(data);
+                showToast('已识别 ' + data.total + ' 章', 'success');
+            } catch (e) {
+                showToast('解析章节失败：' + e.message, 'error');
+            }
+        }
+
+        async function setChapterSelection(mode, indices, parsedOnly, selected) {
+            try {
+                const payload = {
+                    mode: mode, indices: indices || [], parsed_only: !!parsedOnly
+                };
+                if (selected !== undefined && selected !== null) {
+                    payload.selected = selected;
+                }
+                const data = await API.post('/api/chapters/selection', payload);
+                applyChapterData(data);
+            } catch (e) {
+                showToast('更新选择失败：' + e.message, 'error');
+            }
+        }
+
+        async function selectAllChapters() {
+            const parsedOnly = await showConfirm('全选：是否只选择解析成功的章节？');
+            if (!parsedOnly) {
+                if (!await showConfirm('是否改为全选所有章节？')) return;
+            }
+            await setChapterSelection('all', [], parsedOnly);
+        }
+
+        async function deleteSelectedChapters() {
+            const indices = CHAPTERS.filter(c => c.selected).map(c => c.index);
+            if (!indices.length) {
+                showToast('没有选中的章节', 'warning');
+                return;
+            }
+            if (!await showConfirm('删除已选 ' + indices.length +
+                    ' 章？删除后可通过重新解析恢复。')) return;
+            try {
+                const data = await API.post('/api/chapters/delete', {indices: indices});
+                applyChapterData(data);
+                showToast('已删除 ' + indices.length + ' 章', 'success');
+            } catch (e) {
+                showToast('删除失败：' + e.message, 'error');
+            }
+        }
+
+        async function openChapterModal(index) {
+            try {
+                const data = await API.get('/api/chapters/' + index + '/text');
+                chapterEditIndex = index;
+                document.getElementById('chapter-edit-title').value = data.title || '';
+                document.getElementById('chapter-edit-text').value = data.text || '';
+                document.getElementById('chapter-edit-meta').textContent =
+                    '第 ' + index + ' 章 · ' + (data.chars || 0) + ' 字';
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('chapterEditModal')).show();
+            } catch (e) {
+                showToast('加载章节失败：' + e.message, 'error');
+            }
+        }
+
+        async function saveChapterEdit() {
+            if (chapterEditIndex == null) return;
+            const title = document.getElementById('chapter-edit-title').value.trim();
+            const text = document.getElementById('chapter-edit-text').value;
+            try {
+                const res = await fetch('/api/chapters/' + chapterEditIndex, {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({title: title, text: text})
+                });
+                await API._handleError(res);
+                const data = await res.json();
+                applyChapterData(data);
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('chapterEditModal')).hide();
+                showToast('章节已保存', 'success');
+            } catch (e) {
+                showToast('保存失败：' + e.message, 'error');
+            }
+        }
+
+        function initChaptersUI() {
+            document.getElementById('btn-parse-chapters').addEventListener('click', () => {
+                parseChapters(false);
+            });
+            document.getElementById('btn-reparse-chapters').addEventListener('click', async () => {
+                if (!await showConfirm('重新解析会清空当前章节选择和生成进度，继续？')) return;
+                parseChapters(false);
+            });
+            document.getElementById('btn-chapters-all').addEventListener('click', selectAllChapters);
+            document.getElementById('btn-chapters-none').addEventListener('click', () => {
+                setChapterSelection('none', [], false);
+            });
+            document.getElementById('btn-chapters-delete').addEventListener('click', deleteSelectedChapters);
+            document.getElementById('chapter-search').addEventListener('input', (e) => {
+                chapterSearch = e.target.value;
+                chapterPage = 0;
+                renderChapterList();
+            });
+            document.getElementById('chapter-prev').addEventListener('click', () => {
+                if (chapterPage > 0) { chapterPage--; renderChapterList(); }
+            });
+            document.getElementById('chapter-next').addEventListener('click', () => {
+                chapterPage++; renderChapterList();
+            });
+            document.getElementById('include-chapter-title').addEventListener('change', async (e) => {
+                try {
+                    const data = await API.post('/api/chapters/options', {
+                        include_chapter_title: e.target.checked
+                    });
+                    CHAPTER_META = data;
+                } catch (err) { /* 允许在未分章时切换 */ }
+            });
+            document.getElementById('chapters-body').addEventListener('click', (e) => {
+                const cb = e.target.closest('.chapter-select');
+                if (cb) {
+                    setChapterSelection('indices',
+                        [parseInt(cb.dataset.index, 10)], false, cb.checked);
+                    return;
+                }
+                const link = e.target.closest('.chapter-title-link, .chapter-preview, .chapter-edit');
+                if (link) {
+                    e.preventDefault();
+                    openChapterModal(parseInt(link.dataset.index, 10));
+                }
+            });
+            document.getElementById('chapter-edit-save').addEventListener('click', saveChapterEdit);
+            loadChapters(true);
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initChaptersUI);
+        } else {
+            initChaptersUI();
+        }
+
         // ── 统一日志中心 ──────────────────────────────────────────
         const LOG_TASK_LABELS = {
             script: '脚本生成',
@@ -4915,6 +5305,20 @@
             const dot = document.getElementById('log-running-dot');
             if (dot) dot.classList.toggle('show', anyRunning);
             updateTabLogWindows();
+            if (LOG_STATE.script && LOG_STATE.script.running &&
+                    typeof loadChapters === 'function') {
+                const now = Date.now();
+                if (!window._chapterPollAt || now - window._chapterPollAt > 4000) {
+                    window._chapterPollAt = now;
+                    loadChapters(true);
+                }
+            }
+            const scriptRunning = !!(LOG_STATE.script && LOG_STATE.script.running);
+            if (window._scriptWasRunning && !scriptRunning &&
+                    typeof loadChapters === 'function') {
+                loadChapters(true);
+            }
+            window._scriptWasRunning = scriptRunning;
             const modalEl = document.getElementById('logsModal');
             if (modalEl && modalEl.classList.contains('show')) renderLogsModal(false);
         }
@@ -5159,6 +5563,29 @@
             }, 1000);
         }
     </script>
+    <div class="modal fade" id="chapterEditModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">章节预览 / 编辑</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-2">
+                        <label class="form-label" for="chapter-edit-title">章节标题</label>
+                        <input type="text" class="form-control" id="chapter-edit-title">
+                        <div class="form-text" id="chapter-edit-meta"></div>
+                    </div>
+                    <label class="form-label" for="chapter-edit-text">正文</label>
+                    <textarea class="form-control font-monospace" id="chapter-edit-text" rows="18"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" id="chapter-edit-save">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div class="modal fade" id="logsModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">

@@ -9,7 +9,12 @@ def atomic_json_write(data, target_path, max_retries=5):
 
     Includes retry logic with exponential backoff for Windows file locking
     (Access is denied / file in use errors).
+
+    If target_path is a symlink (e.g. /app/chunks.json -> /app/data/chunks.json),
+    resolve it first so os.replace does not replace the symlink itself.
     """
+    if os.path.islink(target_path):
+        target_path = os.path.realpath(target_path)
     directory = os.path.dirname(target_path) or "."
     fd, tmp_path = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=directory)
     try:
