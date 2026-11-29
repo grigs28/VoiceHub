@@ -400,8 +400,9 @@ def _write_script_output(all_entries):
         json.dump(all_entries, f, indent=2, ensure_ascii=False)
 
     chunks_path = os.path.join("..", "chunks.json")
-    if os.path.exists(chunks_path):
-        os.remove(chunks_path)
+    _real_chunks = os.path.realpath(chunks_path) if os.path.islink(chunks_path) else chunks_path
+    if os.path.exists(_real_chunks):
+        os.remove(_real_chunks)
         print("Cleared old chunks.json")
 
     speakers = set(entry.get("speaker") or entry.get("type") or "UNKNOWN" for entry in all_entries)

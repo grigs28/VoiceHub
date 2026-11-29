@@ -37,29 +37,61 @@ def _is_structural_text(text):
     return False
 
 
-def _make_chunk(speaker, text, instruct, pause_after=None):
+def _make_chunk(speaker, text, instruct, pause_after=None,
+                chapter=None, chapter_title=None):
     """Build a chunk dict, omitting pause_after when None for clean JSON."""
     chunk = {"speaker": speaker, "text": text, "instruct": instruct}
+    if chapter is not None:
+        chunk["chapter"] = chapter
+        chunk["chapter_title"] = chapter_title or ""
     if pause_after is not None:
         chunk["pause_after"] = pause_after
     return chunk
 
 
 def group_into_chunks(script_entries, max_chars=MAX_CHUNK_CHARS):
-    """Group consecutive entries by same speaker into chunks up to max_chars"""
+    """Group consecutive entries by same speaker into chunks up to max_chars.
+
+    Never merge across chapter boundaries; chapter metadata is kept on chunks.
+    """
     if not script_entries:
         return []
 
     chunks = []
-    current_speaker = get_speaker(script_entries[0])
-    current_text = script_entries[0].get("text", "")
-    current_instruct = script_entries[0].get("instruct", "")
-    current_pause_after = script_entries[0].get("pause_after")
+    first = script_entries[0]
+    current_chapter = first.get("chapter")
+    current_chapter_title = first.get("chapter_title")
+    current_speaker = get_speaker(first)
+    current_text = first.get("text", "")
+    current_instruct = first.get("instruct", "")
+    current_pause_after = first.get("pause_after")
+
+    def flush():
+        nonlocal current_text, current_pause_after
+        chunks.append(_make_chunk(current_speaker, current_text, current_instruct,
+                                  current_pause_after, current_chapter,
+                                  current_chapter_title))
+        current_text = ""
+        current_pause_after = None
 
     for entry in script_entries[1:]:
         speaker = get_speaker(entry)
         text = entry.get("text", "")
         instruct = entry.get("instruct", "")
+        chapter = entry.get("chapter")
+        chapter_title = entry.get("chapter_title")
+
+        chapter_changed = (chapter is not None and current_chapter is not None
+                           and chapter != current_chapter)
+        if chapter_changed:
+            flush()
+            current_chapter = chapter
+            current_chapter_title = chapter_title
+            current_speaker = speaker
+            current_text = text
+            current_instruct = instruct
+            current_pause_after = entry.get("pause_after")
+            continue
 
         # Don't merge structural text (titles, chapter headings, dedications)
         if (speaker == current_speaker and instruct == current_instruct
@@ -68,22 +100,21 @@ def group_into_chunks(script_entries, max_chars=MAX_CHUNK_CHARS):
             combined = current_text + " " + text
             if len(combined) <= max_chars:
                 current_text = combined
-                # Last merged entry's pause_after wins
                 current_pause_after = entry.get("pause_after", current_pause_after)
             else:
-                chunks.append(_make_chunk(current_speaker, current_text, current_instruct, current_pause_after))
+                flush()
                 current_text = text
                 current_instruct = instruct
                 current_pause_after = entry.get("pause_after")
         else:
-            chunks.append(_make_chunk(current_speaker, current_text, current_instruct, current_pause_after))
+            flush()
             current_speaker = speaker
             current_text = text
             current_instruct = instruct
             current_pause_after = entry.get("pause_after")
 
-    # Don't forget the last chunk
-    chunks.append(_make_chunk(current_speaker, current_text, current_instruct, current_pause_after))
+    if current_text:
+        flush()
 
     return chunks
 
@@ -103,6 +134,11 @@ class ProjectManager:
 
         self.engine = None
         self._chunks_lock = threading.Lock()  # Thread-safe file writes
+        self.data_dir = os.path.dirname(self.config_path)
+        self.merge_assets_dir = os.path.join(self.data_dir, "merge_assets")
+        self.chapter_audio_dir = os.path.join(self.data_dir, "chapter_audio")
+        os.makedirs(self.merge_assets_dir, exist_ok=True)
+        os.makedirs(self.chapter_audio_dir, exist_ok=True)
 
     def get_engine(self):
         if self.engine:
@@ -137,10 +173,24 @@ class ProjectManager:
         if os.path.exists(self.chunks_path):
             try:
                 with open(self.chunks_path, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    existing = json.load(f)
+                needs_chapter_rebuild = (
+                    existing and not any("chapter" in c for c in existing)
+                    and os.path.exists(self.script_path))
+                if not needs_chapter_rebuild:
+                    return existing
+                try:
+                    with open(self.script_path, "r", encoding="utf-8") as f:
+                        script_check = json.load(f)
+                    if not any("chapter" in e for e in script_check):
+                        return existing
+                except (json.JSONDecodeError, ValueError):
+                    return existing
+                print("Chunks have no chapter metadata; rebuilding from script")
             except (json.JSONDecodeError, ValueError) as e:
                 print(f"WARNING: chunks.json is corrupted ({e}). Regenerating from script...")
-                os.remove(self.chunks_path)
+                _real = os.path.realpath(self.chunks_path) if os.path.islink(self.chunks_path) else self.chunks_path
+                os.remove(_real)
 
         # If no chunks (or corrupted), generate from script
         if os.path.exists(self.script_path):
@@ -232,6 +282,9 @@ class ProjectManager:
                 "status": "pending",
                 "audio_path": None
             }
+            if source.get("chapter") is not None:
+                new_chunk["chapter"] = source.get("chapter")
+                new_chunk["chapter_title"] = source.get("chapter_title", "")
             chunks.insert(after_index + 1, new_chunk)
 
             # Re-number all IDs
@@ -438,27 +491,160 @@ class ProjectManager:
                 print(f"Error loading audio segment {path}: {e}")
         return result
 
-    def merge_audio(self):
-        chunks_with_audio = self._load_chunks_with_audio()
-        if not chunks_with_audio:
-            return False, "No audio segments found"
+    def _chunk_segment(self, chunk):
+        path = chunk.get("audio_path")
+        if not path:
+            return None
+        full_path = os.path.join(self.root_dir, path)
+        if not os.path.exists(full_path):
+            return None
+        try:
+            return AudioSegment.from_file(full_path)
+        except Exception as e:
+            print(f"Error loading audio segment {path}: {e}")
+            return None
 
+    def _merge_chunk_group(self, items):
+        """Merge [(chunk, segment)] in order using the configured pauses."""
         pause_ms, same_speaker_pause_ms = self._load_pause_defaults()
-        timeline = compute_timeline(chunks_with_audio, pause_ms, same_speaker_pause_ms)
-
-        # Build final audio from timeline
+        timeline = compute_timeline(items, pause_ms, same_speaker_pause_ms)
+        if not timeline:
+            return None
         audio_segments = [seg for _, seg, _ in timeline]
         speakers = [chunk["speaker"] for chunk, _, _ in timeline]
         pause_overrides = [chunk.get("pause_after") for chunk, _, _ in timeline]
+        return combine_audio_with_pauses(
+            audio_segments, speakers, pause_ms, same_speaker_pause_ms,
+            pause_overrides)
 
-        final_audio = combine_audio_with_pauses(
-            audio_segments, speakers, pause_ms, same_speaker_pause_ms, pause_overrides
-        )
+    def _load_merge_asset(self, kind):
+        for ext in (".mp3", ".wav", ".m4a", ".flac", ".ogg"):
+            path = os.path.join(self.merge_assets_dir, kind + ext)
+            if os.path.exists(path):
+                try:
+                    return AudioSegment.from_file(path), path
+                except Exception as e:
+                    print(f"Error loading {kind} asset: {e}")
+                    return None, None
+        return None, None
+
+    @staticmethod
+    def _fit_audio(segment, reference):
+        if segment is None or reference is None:
+            return segment
+        return (segment.set_frame_rate(reference.frame_rate)
+                .set_channels(reference.channels)
+                .set_sample_width(reference.sample_width))
+
+    def merge_audio(self, chapters=None, include_intro=False,
+                    include_outro=False, per_chapter=True,
+                    chapter_gap_ms=1000):
+        """Merge rendered chunks, optionally per chapter with intro/outro.
+
+        Returns (success, result) where result is a message string or dict.
+        """
+        chunks = self.load_chunks()
+        wanted = None
+        if chapters is not None:
+            wanted = {int(x) for x in chapters}
+            chunks = [c for c in chunks
+                      if c.get("chapter") is not None
+                      and int(c.get("chapter")) in wanted]
+            if not chunks:
+                return False, "没有选中章节的音频分段"
+
+        chapter_order = []
+        grouped = {}
+        for chunk in chunks:
+            key = chunk.get("chapter")
+            if key not in grouped:
+                grouped[key] = []
+                chapter_order.append(key)
+            grouped[key].append(chunk)
+
+        # Load audio; chapters with missing segments cannot be merged
+        prepared = {}
+        incomplete = []
+        for key in chapter_order:
+            items = []
+            missing = False
+            for chunk in grouped[key]:
+                segment = self._chunk_segment(chunk)
+                if segment is None:
+                    missing = True
+                else:
+                    items.append((chunk, segment))
+            if missing:
+                incomplete.append(key)
+            prepared[key] = items
+
+        if wanted is not None and incomplete:
+            names = ", ".join(str(k) for k in incomplete if k is not None)
+            return False, f"以下章节还有未渲染的分段：{names}"
+
+        merged_chapters = []
+        chapter_segments = []
+        for key in chapter_order:
+            items = prepared.get(key) or []
+            if not items or key in incomplete:
+                continue
+            audio = self._merge_chunk_group(items)
+            if audio is None:
+                continue
+            chapter_segments.append((key, audio))
+            if per_chapter:
+                title = next((c.get("chapter_title") for c in grouped[key]
+                              if c.get("chapter_title")), "") or f"chapter_{key}"
+                idx = key if key is not None else 0
+                filename = f"chapter_{int(idx):05d}.mp3"
+                path = os.path.join(self.chapter_audio_dir, filename)
+                audio.export(path, format="mp3")
+                merged_chapters.append({
+                    "chapter": idx, "title": title,
+                    "filename": filename, "duration_sec": round(len(audio) / 1000, 2),
+                })
+
+        if not chapter_segments:
+            return False, "没有可合并的音频"
+
+        # Combined audio: chapters in order, separated by a chapter gap
+        combined = None
+        for key, audio in chapter_segments:
+            if combined is None:
+                combined = audio
+            else:
+                if chapter_gap_ms and chapter_gap_ms > 0:
+                    combined += AudioSegment.silent(
+                        duration=int(chapter_gap_ms),
+                        frame_rate=combined.frame_rate)
+                combined += audio
+        if combined is None:
+            return False, "没有可合并的音频"
+
+        if include_intro:
+            intro, _ = self._load_merge_asset("intro")
+            if intro is not None:
+                combined = self._fit_audio(intro, combined) + combined
+        if include_outro:
+            outro, _ = self._load_merge_asset("outro")
+            if outro is not None:
+                combined = combined + self._fit_audio(outro, combined)
+
         output_filename = "cloned_audiobook.mp3"
         output_path = os.path.join(self.root_dir, output_filename)
-        final_audio.export(output_path, format="mp3")
+        combined.export(output_path, format="mp3")
 
-        return True, output_filename
+        manifest = {
+            "output": output_filename,
+            "chapters": merged_chapters,
+            "skipped_chapters": [k for k in incomplete if k is not None],
+            "per_chapter": bool(per_chapter),
+            "include_intro": bool(include_intro),
+            "include_outro": bool(include_outro),
+            "chapter_gap_ms": int(chapter_gap_ms),
+        }
+        atomic_json_write(manifest, os.path.join(self.chapter_audio_dir, "manifest.json"))
+        return True, manifest
 
     def export_audacity(self):
         """Export project as an Audacity-compatible zip with per-speaker WAV tracks,

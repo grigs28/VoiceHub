@@ -535,8 +535,9 @@ def main():
 
     # Delete chunks.json so editor regenerates
     chunks_path = os.path.join(os.path.dirname(__file__), "..", "chunks.json")
-    if os.path.exists(chunks_path):
-        os.remove(chunks_path)
+    _real_chunks = os.path.realpath(chunks_path) if os.path.islink(chunks_path) else chunks_path
+    if os.path.exists(_real_chunks):
+        os.remove(_real_chunks)
         print("Cleared old chunks.json")
 
     # Final summary

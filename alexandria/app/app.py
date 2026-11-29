@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.16"
+APP_VERSION = "0.0.17"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -819,7 +819,7 @@ process_state = {
 }
 
 def _task_log(state, message):
-    state["logs"].append(f"[{datetime.datetime.now():%H:%M:%S}] {message}")
+    state["logs"].append(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {message}")
 
 
 def run_process(command: List[str], task_name: str):
@@ -895,7 +895,7 @@ def _stream_subprocess_to_logs(command: List[str], cwd: str, state: dict, log_pr
             break
         log_line = line.strip()
         if log_line:
-            ts = datetime.datetime.now().strftime("%H:%M:%S")
+            ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             entry = f"[{ts}] {log_prefix}{log_line}"
             state["logs"].append(entry)
             if len(state["logs"]) > max_logs:
@@ -1609,13 +1609,100 @@ async def review_script_contextual(request: ContextualReviewRequest, background_
         "estimated_calls": estimated_calls,
     }
 
+class ScriptEntryUpdate(BaseModel):
+    speaker: Optional[str] = None
+    text: Optional[str] = None
+    instruct: Optional[str] = None
+    chapter: Optional[int] = None
+    chapter_title: Optional[str] = None
+
+
+def _load_script_entries():
+    if not os.path.exists(SCRIPT_PATH):
+        raise HTTPException(status_code=404, detail="还没有解析结果")
+    data = _load_json_file(SCRIPT_PATH, None)
+    if not isinstance(data, list):
+        raise HTTPException(status_code=400, detail="脚本格式错误")
+    return data
+
+
 @app.get("/api/annotated_script")
 async def get_annotated_script():
     """Return the current working annotated_script.json."""
-    if not os.path.exists(SCRIPT_PATH):
-        raise HTTPException(status_code=404, detail="No annotated script found")
-    with open(SCRIPT_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return _load_script_entries()
+
+
+@app.put("/api/annotated_script/{index}")
+async def update_script_entry(index: int, request: ScriptEntryUpdate):
+    data = _load_script_entries()
+    if not (0 <= index < len(data)):
+        raise HTTPException(status_code=404, detail="条目不存在")
+    entry = data[index]
+    if request.speaker is not None:
+        entry["speaker"] = request.speaker.strip()
+    if request.text is not None:
+        entry["text"] = request.text
+    if request.instruct is not None:
+        entry["instruct"] = request.instruct
+    if request.chapter is not None:
+        entry["chapter"] = request.chapter
+    if request.chapter_title is not None:
+        entry["chapter_title"] = request.chapter_title
+    atomic_json_write(data, SCRIPT_PATH)
+    return {"status": "ok", "index": index, "entry": entry, "chunks_stale": True}
+
+
+@app.delete("/api/annotated_script/{index}")
+async def delete_script_entry(index: int):
+    data = _load_script_entries()
+    if not (0 <= index < len(data)):
+        raise HTTPException(status_code=404, detail="条目不存在")
+    removed = data.pop(index)
+    atomic_json_write(data, SCRIPT_PATH)
+    return {"status": "ok", "removed": removed, "total": len(data),
+            "chunks_stale": True}
+
+
+@app.post("/api/annotated_script/append")
+async def append_script_entry(request: ScriptEntryUpdate):
+    data = _load_script_entries()
+    data.append({
+        "speaker": (request.speaker or "NARRATOR").strip() or "NARRATOR",
+        "text": request.text or "",
+        "instruct": request.instruct or "",
+        "chapter": request.chapter,
+        "chapter_title": request.chapter_title or "",
+    })
+    atomic_json_write(data, SCRIPT_PATH)
+    return {"status": "ok", "total": len(data), "chunks_stale": True}
+
+
+@app.post("/api/annotated_script/{index}/insert")
+async def insert_script_entry(index: int, request: ScriptEntryUpdate):
+    data = _load_script_entries()
+    if not (0 <= index < len(data)):
+        raise HTTPException(status_code=404, detail="条目不存在")
+    data.insert(index + 1, {
+        "speaker": (request.speaker or "NARRATOR").strip() or "NARRATOR",
+        "text": request.text or "",
+        "instruct": request.instruct or "",
+        "chapter": request.chapter,
+        "chapter_title": request.chapter_title or "",
+    })
+    atomic_json_write(data, SCRIPT_PATH)
+    return {"status": "ok", "total": len(data), "chunks_stale": True}
+
+
+@app.post("/api/chunks/rebuild")
+async def rebuild_chunks():
+    if process_state["audio"]["running"]:
+        raise HTTPException(status_code=400, detail="音频任务运行中，无法重建分段")
+    _chunks_real = os.path.realpath(CHUNKS_PATH) if os.path.islink(CHUNKS_PATH) else CHUNKS_PATH
+    if os.path.exists(_chunks_real):
+        os.remove(_chunks_real)
+    chunks = project_manager.load_chunks()
+    return {"status": "ok", "total": len(chunks)}
+
 
 @app.get("/api/status/{task_name}")
 async def get_status(task_name: str):
@@ -1861,25 +1948,40 @@ async def generate_chunk_endpoint(index: int, background_tasks: BackgroundTasks)
     background_tasks.add_task(task)
     return {"status": "started"}
 
+class MergeAudioRequest(BaseModel):
+    chapters: Optional[List[int]] = None
+    include_intro: bool = False
+    include_outro: bool = False
+    per_chapter: bool = True
+    chapter_gap_ms: int = 1000
+
+
 @app.post("/api/merge")
-async def merge_audio_endpoint(background_tasks: BackgroundTasks):
-    # Reuse audio process state for merge if possible, or just background it
-    # For simplicity, we just background it and frontend will assume it works
-    # Or we can link it to process_state["audio"]
+async def merge_audio_endpoint(background_tasks: BackgroundTasks,
+                               request: MergeAudioRequest = MergeAudioRequest()):
+    if process_state["audio"]["running"]:
+        raise HTTPException(status_code=400, detail="Audio generation already running")
 
     def task():
         process_state["audio"]["running"] = True
         process_state["audio"]["logs"] = ["Starting merge..."]
         try:
-            success, msg = project_manager.merge_audio()
+            success, result = project_manager.merge_audio(
+                chapters=request.chapters,
+                include_intro=request.include_intro,
+                include_outro=request.include_outro,
+                per_chapter=request.per_chapter,
+                chapter_gap_ms=request.chapter_gap_ms,
+            )
             if success:
-                process_state["audio"]["logs"].append(f"Merge complete: {msg}")
+                count = len(result.get("chapters", [])) if isinstance(result, dict) else 0
+                process_state["audio"]["logs"].append(
+                    f"Merge complete: {count} chapter file(s) + combined audiobook")
             else:
-                process_state["audio"]["logs"].append(f"Merge failed: {msg}")
+                process_state["audio"]["logs"].append(f"Merge failed: {result}")
         except Exception as e:
             process_state["audio"]["logs"].append(f"Merge error: {e}")
         finally:
-            # Full conversion is done — free TTS models from VRAM
             engine = project_manager.engine
             if engine is not None:
                 try:
@@ -1890,6 +1992,88 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks):
 
     background_tasks.add_task(task)
     return {"status": "started"}
+
+@app.get("/api/merge/assets")
+async def merge_assets_info():
+    result = {}
+    for kind in ("intro", "outro"):
+        found = None
+        for ext in (".mp3", ".wav", ".m4a", ".flac", ".ogg"):
+            path = os.path.join(project_manager.merge_assets_dir, kind + ext)
+            if os.path.exists(path):
+                found = {"kind": kind, "filename": os.path.basename(path),
+                         "size": os.path.getsize(path)}
+                break
+        result[kind] = found
+    return result
+
+
+@app.post("/api/merge/assets/{kind}")
+async def upload_merge_asset(kind: str, file: UploadFile = File(...)):
+    if kind not in ("intro", "outro"):
+        raise HTTPException(status_code=400, detail="kind 只能是 intro 或 outro")
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in (".mp3", ".wav", ".m4a", ".flac", ".ogg"):
+        raise HTTPException(status_code=400, detail="只支持 mp3/wav/m4a/flac/ogg")
+    os.makedirs(project_manager.merge_assets_dir, exist_ok=True)
+    for old in os.listdir(project_manager.merge_assets_dir):
+        if old.startswith(kind + "."):
+            try:
+                os.remove(os.path.join(project_manager.merge_assets_dir, old))
+            except OSError:
+                pass
+    dest = os.path.join(project_manager.merge_assets_dir, kind + ext)
+    async with aiofiles.open(dest, "wb") as out:
+        total = 0
+        while chunk := await file.read(1024 * 1024):
+            total += len(chunk)
+            if total > 100 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail="片头/片尾不能超过 100MB")
+            await out.write(chunk)
+    return {"kind": kind, "filename": os.path.basename(dest), "size": total}
+
+
+@app.delete("/api/merge/assets/{kind}")
+async def delete_merge_asset(kind: str):
+    if kind not in ("intro", "outro"):
+        raise HTTPException(status_code=400, detail="kind 只能是 intro 或 outro")
+    for old in os.listdir(project_manager.merge_assets_dir):
+        if old.startswith(kind + "."):
+            try:
+                os.remove(os.path.join(project_manager.merge_assets_dir, old))
+            except OSError:
+                pass
+    return {"status": "deleted"}
+
+
+@app.get("/api/merge/assets/{kind}/audio")
+async def merge_asset_audio(kind: str):
+    if kind not in ("intro", "outro"):
+        raise HTTPException(status_code=400, detail="kind 只能是 intro 或 outro")
+    for ext in (".mp3", ".wav", ".m4a", ".flac", ".ogg"):
+        path = os.path.join(project_manager.merge_assets_dir, kind + ext)
+        if os.path.exists(path):
+            return FileResponse(path, filename=os.path.basename(path))
+    raise HTTPException(status_code=404, detail="未上传")
+
+
+@app.get("/api/chapter_audio/manifest")
+async def chapter_audio_manifest():
+    path = os.path.join(project_manager.chapter_audio_dir, "manifest.json")
+    if not os.path.exists(path):
+        return {"output": None, "chapters": []}
+    return _load_json_file(path, {"output": None, "chapters": []})
+
+
+@app.get("/api/chapter_audio/{index}")
+async def chapter_audio_file(index: int):
+    path = os.path.join(project_manager.chapter_audio_dir,
+                        f"chapter_{index:05d}.mp3")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="章节音频不存在")
+    return FileResponse(path, media_type="audio/mpeg",
+                        filename=f"chapter_{index:05d}.mp3")
+
 
 @app.post("/api/unload")
 async def unload_models_endpoint():
@@ -2344,8 +2528,9 @@ async def load_script(request: ScriptLoadRequest):
         shutil.copy2(companion, VOICE_CONFIG_PATH)
 
     # Delete chunks so they regenerate from the loaded script
-    if os.path.exists(CHUNKS_PATH):
-        os.remove(CHUNKS_PATH)
+    _chunks_real = os.path.realpath(CHUNKS_PATH) if os.path.islink(CHUNKS_PATH) else CHUNKS_PATH
+    if os.path.exists(_chunks_real):
+        os.remove(_chunks_real)
 
     logger.info(f"Script '{safe_name}' loaded")
     return {"status": "loaded", "name": safe_name}

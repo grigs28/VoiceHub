@@ -1660,6 +1660,14 @@
                      </table>
                 </div>
                 <div class="card-body">
+                     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                         <span class="small text-muted">章节范围</span>
+                         <select id="editor-chapter-scope" class="form-select form-select-sm" style="max-width:320px;">
+                             <option value="selected">已选章节</option>
+                             <option value="all">全部章节</option>
+                         </select>
+                         <span id="editor-scope-info" class="small text-muted"></span>
+                     </div>
                      <!-- Full Progress Bar -->
                      <div class="progress mb-3" style="height: 25px;">
                          <div id="full-progress-bar" class="progress-bar progress-bar-striped bg-success" role="progressbar" style="width: 0%">0%</div>
@@ -1671,10 +1679,11 @@
                                  <tr>
                                      <th width="3%"></th>
                                      <th width="9%">Speaker</th>
-                                     <th width="40%">Text</th>
+                                     <th width="8%">Chapter</th>
+                                     <th width="36%">Text</th>
                                      <th width="14%">Emotion / Style</th>
                                      <th width="7%">Status</th>
-                                     <th width="27%">Audio / Actions</th>
+                                     <th width="23%">Audio / Actions</th>
                                  </tr>
                              </thead>
                              <tbody id="chunks-table-body">
@@ -2772,19 +2781,69 @@
             return true;
         }
 
+        let editorScope = 'selected';
+        let editorAllChunks = [];
+
+        function filterEditorChunks(chunks) {
+            if (editorScope === 'all') return chunks;
+            if (editorScope === 'selected') {
+                if (!CHAPTER_META || CHAPTER_META.status !== 'ok' || !CHAPTERS.length) {
+                    return chunks;
+                }
+                const wanted = new Set(CHAPTERS.filter(c => c.selected).map(c => c.index));
+                return chunks.filter(c => c.chapter != null && wanted.has(c.chapter));
+            }
+            const idx = parseInt(editorScope, 10);
+            return chunks.filter(c => c.chapter === idx);
+        }
+
+        function updateEditorScopeInfo(allChunks, visibleChunks) {
+            const el = document.getElementById('editor-scope-info');
+            if (!el) return;
+            const done = visibleChunks.filter(c => c.status === 'done').length;
+            el.textContent = `当前范围：${visibleChunks.length} 个分段，已完成 ${done}`;
+        }
+
+        function populateEditorChapterOptions(allChunks) {
+            const sel = document.getElementById('editor-chapter-scope');
+            if (!sel) return;
+            const current = sel.value || 'selected';
+            const chapters = [...new Set(allChunks
+                .filter(c => c.chapter != null)
+                .map(c => c.chapter))].sort((a, b) => a - b);
+            sel.innerHTML = '<option value="selected">已选章节</option>' +
+                '<option value="all">全部章节</option>' +
+                chapters.map(i => {
+                    const c = CHAPTERS.find(x => x.index === i);
+                    return '<option value="' + i + '">第 ' + i + ' 章' +
+                        (c ? ' ' + escapeHtml(c.title) : '') + '</option>';
+                }).join('');
+            sel.value = current;
+            if (!sel.value) sel.value = 'selected';
+        }
+
         async function loadChunks(forceFullRedraw = false) {
             const tbody = document.getElementById('chunks-table-body');
 
             // Show loading only if empty
             if (tbody.children.length === 0 || (tbody.children.length === 1 && tbody.children[0].children.length === 1)) {
-                tbody.innerHTML = '<tr><td colspan="6" class="text-center">Loading chunks...</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center">Loading chunks...</td></tr>';
                 forceFullRedraw = true;
             }
 
             try {
-                const chunks = await API.get('/api/chunks');
+                const allChunks = await API.get('/api/chunks');
+                editorAllChunks = allChunks;
+                populateEditorChapterOptions(allChunks);
+                const chunks = filterEditorChunks(allChunks);
+                updateEditorScopeInfo(allChunks, chunks);
+                if (allChunks.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center">No chunks found. Please generate script first.</td></tr>';
+                    cachedChunks = [];
+                    return;
+                }
                 if (chunks.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6" class="text-center">No chunks found. Please generate script first.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">当前章节范围没有音频分段</td></tr>';
                     cachedChunks = [];
                     return;
                 }
@@ -2848,6 +2907,7 @@
                                     <button class="chunk-action-btn chunk-toggle-btn" onclick="toggleChunkExpand(this)" title="Expand/collapse"><i class="fas fa-chevron-down"></i></button><button class="chunk-action-btn" onclick="insertChunkAfter(${chunk.id})" title="Insert line below"><i class="fas fa-plus"></i></button><button class="chunk-action-btn" onclick="deleteChunk(${chunk.id})" title="Delete line"><i class="fas fa-trash" style="color:#dc3545;"></i></button>
                                 </td>
                                 <td>${buildSpeakerSelect(chunk)}</td>
+                                <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}</td>
                                 <td><textarea class="form-control form-control-sm chunk-text" rows="2" onchange="updateChunk(${chunk.id}, 'text', this.value)">${escapeHtml(chunk.text)}</textarea></td>
                                 <td>
                                     <textarea class="form-control form-control-sm chunk-instruct" rows="2" onchange="updateChunk(${chunk.id}, 'instruct', this.value)" title="Short TTS direction (3-8 words)">${escapeHtml(chunk.instruct || '')}</textarea>
@@ -3197,7 +3257,7 @@
             document.getElementById('btn-cancel-render').style.display = 'inline-block';
 
             try {
-                const chunks = await API.get('/api/chunks');
+                const chunks = filterEditorChunks(await API.get('/api/chunks'));
                 const toProcess = (regenerateAll ? chunks : chunks.filter(c => c.status !== 'done'))
                     .filter(c => c.text && c.text.trim());
 
@@ -3277,7 +3337,7 @@
             document.getElementById('btn-cancel-render').style.display = 'inline-block';
 
             try {
-                const chunks = await API.get('/api/chunks');
+                const chunks = filterEditorChunks(await API.get('/api/chunks'));
                 const toProcess = (regenerateAll ? chunks : chunks.filter(c => c.status !== 'done'))
                     .filter(c => c.text && c.text.trim());
 
@@ -3343,18 +3403,132 @@
             }
         };
 
-        document.getElementById('btn-merge').addEventListener('click', async () => {
-             if (!await showConfirm("Merge all valid audio chunks into final audiobook?")) return;
+        async function loadMergeAssets() {
+            try {
+                const data = await API.get('/api/merge/assets');
+                ['intro', 'outro'].forEach(kind => {
+                    const st = document.getElementById('merge-' + kind + '-status');
+                    const audio = document.getElementById('merge-' + kind + '-audio');
+                    const info = data[kind];
+                    if (info) {
+                        st.textContent = info.filename;
+                        audio.src = '/api/merge/assets/' + kind + '/audio?t=' + Date.now();
+                        audio.style.display = '';
+                    } else {
+                        st.textContent = '未上传';
+                        audio.removeAttribute('src');
+                        audio.style.display = 'none';
+                    }
+                });
+            } catch (e) { /* ignore */ }
+        }
 
-             try {
-                 await API.post('/api/merge', {});
-                 // Switch to Result tab and poll
-                 document.querySelector('[data-tab="audio"]').click();
-                 pollLogs('audio', 'audio-logs');
-             } catch (e) {
-                 showToast("Merge failed: " + e.message, 'error');
-             }
-        });
+        async function uploadMergeAsset(kind, input) {
+            if (!input.files || !input.files.length) return;
+            const fd = new FormData();
+            fd.append('file', input.files[0]);
+            const res = await fetch('/api/merge/assets/' + kind, {method: 'POST', body: fd});
+            await API._handleError(res);
+            await loadMergeAssets();
+            showToast('片' + (kind === 'intro' ? '头' : '尾') + '已上传', 'success');
+        }
+
+        function mergeScopeChapters() {
+            const scope = document.getElementById('merge-scope').value;
+            if (scope === 'all') return null;
+            if (scope === 'selected' || editorScope === 'selected') {
+                if (!CHAPTERS.length) return null;
+                return CHAPTERS.filter(c => c.selected).map(c => c.index);
+            }
+            if (scope === 'current') {
+                if (editorScope === 'all') return null;
+                if (editorScope === 'selected') {
+                    if (!CHAPTERS.length) return null;
+                    return CHAPTERS.filter(c => c.selected).map(c => c.index);
+                }
+                return [parseInt(editorScope, 10)];
+            }
+            return null;
+        }
+
+        async function startMerge() {
+            const btn = document.getElementById('merge-start');
+            const out = document.getElementById('merge-result');
+            const chapters = mergeScopeChapters();
+            if (Array.isArray(chapters) && chapters.length === 0) {
+                showToast('没有选中章节', 'warning');
+                return;
+            }
+            btn.disabled = true;
+            out.textContent = '合并中...';
+            try {
+                await API.post('/api/merge', {
+                    chapters: chapters,
+                    include_intro: document.getElementById('merge-include-intro').checked,
+                    include_outro: document.getElementById('merge-include-outro').checked,
+                    per_chapter: document.getElementById('merge-per-chapter').checked,
+                    chapter_gap_ms: parseInt(document.getElementById('merge-gap').value, 10) || 0
+                });
+                const poll = setInterval(async () => {
+                    try {
+                        const status = await API.get('/api/status/audio');
+                        if (status.running) return;
+                        clearInterval(poll);
+                        btn.disabled = false;
+                        const logs = status.logs || [];
+                        const failed = logs.find(l => l.includes('Merge failed') || l.includes('Merge error'));
+                        if (failed) {
+                            out.innerHTML = '<span class="text-danger">' + escapeHtml(failed) + '</span>';
+                            return;
+                        }
+                        const manifest = await API.get('/api/chapter_audio/manifest');
+                        let html = '<span class="text-success">合并完成</span>';
+                        html += ' · <a href="/api/audiobook?t=' + Date.now() + '" download="audiobook.mp3">下载全书 MP3</a>';
+                        if (manifest.chapters && manifest.chapters.length) {
+                            html += '<div class="mt-2" style="max-height:180px;overflow:auto;">';
+                            manifest.chapters.forEach(c => {
+                                html += '<div><a href="/api/chapter_audio/' + c.chapter + '" download>' +
+                                    escapeHtml(c.title || ('第 ' + c.chapter + ' 章')) +
+                                    '</a> <span class="text-muted">' + c.duration_sec + 's</span></div>';
+                            });
+                            html += '</div>';
+                        }
+                        out.innerHTML = html;
+                        pollLogs('audio', 'audio-logs');
+                    } catch (e) {
+                        clearInterval(poll);
+                        btn.disabled = false;
+                        out.innerHTML = '<span class="text-danger">' + escapeHtml(e.message) + '</span>';
+                    }
+                }, 1500);
+            } catch (e) {
+                btn.disabled = false;
+                out.innerHTML = '<span class="text-danger">' + escapeHtml(e.message) + '</span>';
+            }
+        }
+
+        function initMergeUI() {
+            const mergeBtn = document.getElementById('btn-merge');
+            if (!mergeBtn) return;
+            mergeBtn.addEventListener('click', async () => {
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('mergeModal')).show();
+                await loadMergeAssets();
+                document.getElementById('merge-result').textContent = '';
+            });
+            document.getElementById('merge-intro-file').addEventListener('change', (e) => {
+                uploadMergeAsset('intro', e.target);
+            });
+            document.getElementById('merge-outro-file').addEventListener('change', (e) => {
+                uploadMergeAsset('outro', e.target);
+            });
+            document.getElementById('merge-start').addEventListener('click', startMerge);
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initMergeUI);
+        } else {
+            initMergeUI();
+        }
 
 
         // --- Audacity Export ---
@@ -4906,7 +5080,7 @@
             const slice = parsedRows.slice(start, start + PARSED_PAGE_SIZE);
             const body = document.getElementById('parsed-body');
             if (!slice.length) {
-                body.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">没有匹配的条目</td></tr>';
+                body.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">没有匹配的条目</td></tr>';
             } else {
                 body.innerHTML = slice.map(({entry, idx}) => {
                     const speaker = entry.speaker || entry.type || '未知';
@@ -4916,6 +5090,10 @@
                         '<td style="white-space:pre-wrap;">' + escapeHtml(entry.text || '') + '</td>' +
                         '<td class="small text-muted" style="white-space:pre-wrap;">' +
                             escapeHtml(entry.instruct || '') + '</td>' +
+                        '<td class="text-nowrap">' +
+                            '<button class="btn btn-sm btn-outline-primary me-1 parsed-edit" data-index="' + idx + '">编辑</button>' +
+                            '<button class="btn btn-sm btn-outline-danger parsed-delete" data-index="' + idx + '">删除</button>' +
+                        '</td>' +
                         '</tr>';
                 }).join('');
             }
@@ -4968,10 +5146,116 @@
             parsedApplyFilter();
         }
 
+        function openScriptEntry(index) {
+            const entry = index === null ? null : parsedAll[index];
+            document.getElementById('script-entry-index').value = index === null ? '' : index;
+            document.getElementById('script-entry-title').textContent =
+                index === null ? '新增脚本条目' : '编辑脚本条目';
+            document.getElementById('script-entry-speaker').value =
+                entry ? (entry.speaker || entry.type || 'NARRATOR') : 'NARRATOR';
+            document.getElementById('script-entry-instruct').value =
+                entry ? (entry.instruct || '') : '';
+            document.getElementById('script-entry-text').value =
+                entry ? (entry.text || '') : '';
+            document.getElementById('script-entry-delete').style.display =
+                index === null ? 'none' : '';
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('scriptEntryModal')).show();
+        }
+
+        async function saveScriptEntry() {
+            const raw = document.getElementById('script-entry-index').value;
+            const payload = {
+                speaker: document.getElementById('script-entry-speaker').value.trim() || 'NARRATOR',
+                instruct: document.getElementById('script-entry-instruct').value,
+                text: document.getElementById('script-entry-text').value
+            };
+            try {
+                if (raw === '') {
+                    await API.post('/api/annotated_script/append', payload);
+                } else {
+                    const index = parseInt(raw, 10);
+                    const res = await fetch('/api/annotated_script/' + index, {
+                        method: 'PUT',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify(payload)
+                    });
+                    await API._handleError(res);
+                }
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('scriptEntryModal')).hide();
+                showToast('脚本已保存；音频分段需要重建', 'success');
+                await reloadParsedData();
+            } catch (e) {
+                showToast('保存失败：' + e.message, 'error');
+            }
+        }
+
+        async function deleteScriptEntry(index) {
+            if (!await showConfirm('删除这条脚本条目？')) return;
+            try {
+                const res = await fetch('/api/annotated_script/' + index, {method: 'DELETE'});
+                await API._handleError(res);
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('scriptEntryModal')).hide();
+                showToast('已删除；音频分段需要重建', 'success');
+                await reloadParsedData();
+            } catch (e) {
+                showToast('删除失败：' + e.message, 'error');
+            }
+        }
+
+        async function reloadParsedData() {
+            try {
+                const data = await API.get('/api/annotated_script');
+                parsedAll = Array.isArray(data) ? data : [];
+                const sel = document.getElementById('parsed-speaker');
+                const current = sel.value;
+                const counts = {};
+                parsedAll.forEach(e => {
+                    const s = e.speaker || e.type || '未知';
+                    counts[s] = (counts[s] || 0) + 1;
+                });
+                sel.innerHTML = '<option value="">全部说话人</option>' +
+                    Object.keys(counts).sort().map(n =>
+                        '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) +
+                        '（' + counts[n] + '）</option>').join('');
+                if (current && counts[current]) sel.value = current;
+                document.getElementById('parsed-summary').textContent =
+                    '共 ' + parsedAll.length + ' 条 · ' + Object.keys(counts).length + ' 个说话人';
+                parsedApplyFilter();
+            } catch (e) {
+                showToast('刷新解析结果失败：' + e.message, 'error');
+            }
+        }
+
+        async function rebuildAudioChunks() {
+            if (!await showConfirm('按当前脚本重建音频分段？已有分段状态会重置。')) return;
+            try {
+                const r = await API.post('/api/chunks/rebuild', {});
+                showToast('已重建 ' + r.total + ' 个分段', 'success');
+            } catch (e) {
+                showToast('重建失败：' + e.message, 'error');
+            }
+        }
+
         function initParsedUI() {
             const btn = document.getElementById('btn-show-parsed');
             if (!btn) return;
             btn.addEventListener('click', showParsedResult);
+            document.getElementById('parsed-add').addEventListener('click', () => openScriptEntry(null));
+            document.getElementById('parsed-rebuild').addEventListener('click', rebuildAudioChunks);
+            document.getElementById('parsed-body').addEventListener('click', (e) => {
+                const edit = e.target.closest('.parsed-edit');
+                if (edit) { openScriptEntry(parseInt(edit.dataset.index, 10)); return; }
+                const del = e.target.closest('.parsed-delete');
+                if (del) { deleteScriptEntry(parseInt(del.dataset.index, 10)); }
+            });
+            document.getElementById('script-entry-save').addEventListener('click', saveScriptEntry);
+            document.getElementById('script-entry-delete').addEventListener('click', () => {
+                const raw = document.getElementById('script-entry-index').value;
+                if (raw !== '') deleteScriptEntry(parseInt(raw, 10));
+            });
             document.getElementById('parsed-speaker').addEventListener(
                 'change', parsedApplyFilter);
             document.getElementById('parsed-search').addEventListener('input', () => {
@@ -5246,6 +5530,13 @@
                 }
             });
             document.getElementById('chapter-edit-save').addEventListener('click', saveChapterEdit);
+            const editorScopeSel = document.getElementById('editor-chapter-scope');
+            if (editorScopeSel) {
+                editorScopeSel.addEventListener('change', (e) => {
+                    editorScope = e.target.value;
+                    loadChunks(true);
+                });
+            }
             loadChapters(true);
         }
         if (document.readyState === 'loading') {
@@ -5630,6 +5921,98 @@
             }, 1000);
         }
     </script>
+    <div class="modal fade" id="mergeModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">合并音频</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">章节范围</label>
+                        <select id="merge-scope" class="form-select">
+                            <option value="selected">已选章节</option>
+                            <option value="current">当前编辑器范围</option>
+                            <option value="all">全部章节</option>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">章节间停顿（毫秒）</label>
+                            <input type="number" id="merge-gap" class="form-control" value="1000" min="0" step="100">
+                        </div>
+                        <div class="col-md-6 d-flex align-items-end">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="merge-per-chapter" checked>
+                                <label class="form-check-label" for="merge-per-chapter">按章输出单独 MP3</label>
+                            </div>
+                        </div>
+                    </div>
+                    <hr>
+                    <div class="row g-2 mb-2">
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="merge-include-intro">
+                                <label class="form-check-label" for="merge-include-intro">加固定片头</label>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 mt-1">
+                                <input type="file" id="merge-intro-file" class="form-control form-control-sm" accept=".mp3,.wav,.m4a,.flac,.ogg" style="max-width:340px;">
+                                <span id="merge-intro-status" class="small text-muted">未上传</span>
+                                <audio id="merge-intro-audio" controls style="height:30px;max-width:200px;display:none;"></audio>
+                            </div>
+                        </div>
+                        <div class="col-12 mt-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="merge-include-outro">
+                                <label class="form-check-label" for="merge-include-outro">加固定片尾</label>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 mt-1">
+                                <input type="file" id="merge-outro-file" class="form-control form-control-sm" accept=".mp3,.wav,.m4a,.flac,.ogg" style="max-width:340px;">
+                                <span id="merge-outro-status" class="small text-muted">未上传</span>
+                                <audio id="merge-outro-audio" controls style="height:30px;max-width:200px;display:none;"></audio>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="merge-result" class="small mt-2"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-warning" id="merge-start">开始合并</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal fade" id="scriptEntryModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="script-entry-title">编辑脚本条目</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="script-entry-index">
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="script-entry-speaker">说话人</label>
+                            <input type="text" class="form-control" id="script-entry-speaker" placeholder="NARRATOR">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="script-entry-instruct">表演指令</label>
+                            <input type="text" class="form-control" id="script-entry-instruct">
+                        </div>
+                    </div>
+                    <label class="form-label" for="script-entry-text">文本</label>
+                    <textarea class="form-control font-monospace" id="script-entry-text" rows="12"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-danger me-auto" id="script-entry-delete">删除</button>
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" id="script-entry-save">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
     <div class="modal fade" id="chapterEditModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content">
@@ -5693,6 +6076,14 @@
         </div>
         <div class="offcanvas-body">
             <div id="parsed-summary" class="small text-muted mb-2"></div>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <button class="btn btn-sm btn-outline-primary" id="parsed-add" type="button">
+                    <i class="fas fa-plus me-1"></i>新增条目
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" id="parsed-rebuild" type="button">
+                    <i class="fas fa-rotate me-1"></i>重建分段
+                </button>
+            </div>
             <div class="row g-2 mb-2">
                 <div class="col-md-3">
                     <select id="parsed-speaker" class="form-select form-select-sm">
@@ -5716,6 +6107,7 @@
                             <th style="width:130px;">说话人</th>
                             <th>文本</th>
                             <th style="width:26%;">表演指令</th>
+                            <th style="width:92px;">操作</th>
                         </tr>
                     </thead>
                     <tbody id="parsed-body"></tbody>

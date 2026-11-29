@@ -95,6 +95,27 @@
     "全文": "Whole book",
     "前言": "Preface",
     "状态": "Status",
+    "合并音频": "Merge audio",
+    "章节范围": "Chapter scope",
+    "当前编辑器范围": "Current editor scope",
+    "章节间停顿（毫秒）": "Pause between chapters (ms)",
+    "按章输出单独 MP3": "Write one MP3 per chapter",
+    "加固定片头": "Add fixed intro",
+    "加固定片尾": "Add fixed outro",
+    "未上传": "Not uploaded",
+    "合并中...": "Merging...",
+    "开始合并": "Start merge",
+    "下载全书 MP3": "Download full MP3",
+    "当前章节范围没有音频分段": "No audio chunks in the current chapter scope",
+    "新增条目": "Add entry",
+    "重建分段": "Rebuild chunks",
+    "编辑脚本条目": "Edit script entry",
+    "新增脚本条目": "New script entry",
+    "删除": "Delete",
+    "删除这条脚本条目？": "Delete this script entry?",
+    "脚本已保存；音频分段需要重建": "Script saved; audio chunks must be rebuilt.",
+    "已删除；音频分段需要重建": "Deleted; audio chunks must be rebuilt.",
+    "按当前脚本重建音频分段？已有分段状态会重置。": "Rebuild audio chunks from the current script? Existing chunk status will be reset.",
     "获取模型": "Fetch models",
     "测试": "Test",
     "正在获取模型列表...": "Fetching model list...",
@@ -182,7 +203,20 @@
     [/^连接成功 · (\d+) ms · 模型 (.+)$/, function (m) {
       return "Connected · " + m[1] + " ms · model " + m[2];
     }],
-    [/^连接失败：([\s\S]*)$/, function (m) { return "Connection failed: " + m[1]; }]
+    [/^连接失败：([\s\S]*)$/, function (m) { return "Connection failed: " + m[1]; }],
+    [/^共 (\d+) 条 · (\d+) 个说话人$/, function (m) {
+      return m[1] + " entries · " + m[2] + " speakers";
+    }],
+    [/^第 (\d+)\/(\d+) 页 · 筛选后 (\d+) 条 · 全部 (\d+) 条$/, function (m) {
+      return "Page " + m[1] + "/" + m[2] + " · " + m[3] + " filtered · " + m[4] + " total";
+    }],
+    [/^已重建 (\d+) 个分段$/, function (m) { return "Rebuilt " + m[1] + " chunks"; }],
+    [/^刷新解析结果失败：([\s\S]*)$/, function (m) { return "Failed to refresh parsed result: " + m[1]; }],
+    [/^重建失败：([\s\S]*)$/, function (m) { return "Rebuild failed: " + m[1]; }],
+    [/^当前范围：(\d+) 个分段，已完成 (\d+)$/, function (m) {
+      return "Current scope: " + m[1] + " chunks, " + m[2] + " done";
+    }],
+    [/^第 (\d+) 章 (.+)$/, function (m) { return "Chapter " + m[1] + " " + m[2]; }]
   ];
 
   if (uiLang === "en") {
@@ -768,7 +802,7 @@
   var SKIP = {"SCRIPT": 1, "STYLE": 1, "CODE": 1, "PRE": 1, "TEXTAREA": 1};
   function translateString(s) {
     if (!s) return s;
-    var ts = s.match(/^(\s*\[\d{2}:\d{2}:\d{2}\]\s*)([\s\S]*)$/);
+    var ts = s.match(/^(\s*\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*)([\s\S]*)$/);
     if (ts && ts[2]) return ts[1] + translateString(ts[2]);
     var m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
     if (!m || !m[2]) return s;
@@ -861,7 +895,7 @@
   }
   function enTranslateString(s) {
     if (!s) return s;
-    var ts = s.match(/^(\s*\[\d{2}:\d{2}:\d{2}\]\s*)([\s\S]*)$/);
+    var ts = s.match(/^(\s*\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*)([\s\S]*)$/);
     if (ts && ts[2]) return ts[1] + enTranslateString(ts[2]);
     var m = s.match(/^(\s*)([\s\S]*?)(\s*)$/);
     if (!m || !m[2]) return s;
