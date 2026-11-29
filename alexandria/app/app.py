@@ -170,10 +170,14 @@ def _novel_phase(novel_id):
 def _novel_public(item):
     nid = item.get("id", "")
     stats = _novel_phase(nid)
+    source = _novel_source_name(nid) or item.get("source_file", "")
+    name = item.get("name") or "未命名小说"
+    if name in ("默认小说", "未命名小说") and source:
+        name = os.path.splitext(source)[0] or name
     return {
         "id": nid,
-        "name": item.get("name") or "未命名小说",
-        "source_file": _novel_source_name(nid) or item.get("source_file", ""),
+        "name": name,
+        "source_file": source,
         "created_at": item.get("created_at", ""),
         "updated_at": item.get("updated_at", ""),
         **stats,
