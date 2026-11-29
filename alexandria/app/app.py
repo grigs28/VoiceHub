@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.34"
+APP_VERSION = "0.0.35"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -50,6 +50,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
 CONFIG_PATH = os.environ.get("ALEXANDRIA_CONFIG_PATH") or os.path.join(BASE_DIR, "config.json")
 DATA_DIR = os.path.dirname(CONFIG_PATH)
+AUTH_OVERRIDE_PATH = os.path.join(DATA_DIR, "auth.json")
 CHAPTERS_PATH = os.path.join(DATA_DIR, "chapters.json")
 CHAPTER_PROGRESS_PATH = os.path.join(DATA_DIR, "chapter_progress.json")
 SCRIPT_PARTS_DIR = os.path.join(DATA_DIR, "script_parts")
@@ -405,13 +406,59 @@ def _login_success(key):
         _login_locks.pop(key, None)
 
 
+_PASSWORD_ITERATIONS = 260000
+
+
+def _hash_password(password, salt_hex, iterations=_PASSWORD_ITERATIONS):
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"),
+        bytes.fromhex(salt_hex), int(iterations)).hex()
+
+
+def _read_auth_override():
+    data = _load_json_file(AUTH_OVERRIDE_PATH, None)
+    if not isinstance(data, dict):
+        return None
+    user = str(data.get("user") or "")
+    salt = str(data.get("salt") or "")
+    password_hash = str(data.get("password_hash") or "")
+    iterations = data.get("iterations")
+    if not user or not salt or not password_hash:
+        return None
+    try:
+        int(iterations)
+    except (TypeError, ValueError):
+        return None
+    return {
+        "user": user,
+        "salt": salt,
+        "password_hash": password_hash,
+        "iterations": int(iterations),
+    }
+
+
+def _auth_config():
+    """返回 (用户名, env 密码, 覆盖密码)。覆盖文件优先于部署环境变量。"""
+    override = _read_auth_override()
+    if override:
+        return override["user"], "", override
+    return (os.environ.get("VOICEHUB_AUTH_USER", ""),
+            os.environ.get("VOICEHUB_AUTH_PASS", ""), None)
+
+
+def _password_matches(password, env_password, override):
+    if override:
+        expected = _hash_password(password, override["salt"], override["iterations"])
+        return hmac.compare_digest(expected, override["password_hash"])
+    return bool(env_password) and secrets.compare_digest(password, env_password)
+
+
 class _SessionAuthMiddleware(BaseHTTPMiddleware):
     """Cookie 会话登录；设置 VOICEHUB_AUTH_USER/PASS 后生效。"""
 
     async def dispatch(self, request, call_next):
-        user = os.environ.get("VOICEHUB_AUTH_USER", "")
-        pwd = os.environ.get("VOICEHUB_AUTH_PASS", "")
-        if not user or not pwd:
+        user, pwd, override = _auth_config()
+        if not user or not (override or pwd):
             request.state.user = "anonymous"
             return await call_next(request)
         path = request.url.path
@@ -660,10 +707,10 @@ async def login_submit(request: Request):
     form = await request.form()
     username = str(form.get("username") or "")[:128]
     password = str(form.get("password") or "")[:1024]
-    user = os.environ.get("VOICEHUB_AUTH_USER", "")
-    pwd = os.environ.get("VOICEHUB_AUTH_PASS", "")
-    if (user and pwd and secrets.compare_digest(username, user)
-            and secrets.compare_digest(password, pwd)):
+    user, env_password, override = _auth_config()
+    if (user and (override or env_password)
+            and secrets.compare_digest(username, user)
+            and _password_matches(password, env_password, override)):
         _login_success(key)
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(
@@ -714,6 +761,42 @@ async def whoami(request: Request):
     return {"user": getattr(request.state, "user", "anonymous")}
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@app.post("/api/settings/password")
+async def change_password(request: Request, payload: PasswordChangeRequest):
+    """修改登录密码；写入 data/auth.json，覆盖部署环境变量中的初始密码。"""
+    user, env_password, override = _auth_config()
+    if not user or not (override or env_password):
+        raise HTTPException(status_code=400, detail="当前未启用登录，无需修改密码")
+    if not _password_matches(payload.current_password, env_password, override):
+        raise HTTPException(status_code=400, detail="当前密码不正确")
+    new_password = str(payload.new_password or "")
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="新密码至少 6 位")
+    if len(new_password) > 1024:
+        raise HTTPException(status_code=400, detail="新密码过长")
+    salt = secrets.token_hex(16)
+    password_hash = _hash_password(new_password, salt)
+    data = {
+        "user": user,
+        "salt": salt,
+        "password_hash": password_hash,
+        "iterations": _PASSWORD_ITERATIONS,
+        "updated_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    atomic_json_write(data, AUTH_OVERRIDE_PATH)
+    try:
+        os.chmod(AUTH_OVERRIDE_PATH, 0o600)
+    except OSError:
+        pass
+    logger.info("Password updated for user %s", user)
+    return {"status": "updated", "user": user}
+
+
 @app.get("/api/storage")
 async def storage_info():
     data_dir = os.path.dirname(CONFIG_PATH)
@@ -725,14 +808,15 @@ async def storage_info():
     host_base = os.environ.get("VOICEHUB_HOST_DATA_DIR", "").rstrip("/")
     active = active_novel_id()
     host_novel = f"{host_base}/novels/{active}" if host_base and active else ""
+    novel_dir = host_novel or (os.path.join(NOVELS_ROOT, active) if active else data_dir)
     return {
         "novel_id": active,
         "data_dir": data_dir,
-        "host_data_dir": host_novel or os.environ.get("VOICEHUB_HOST_DATA_DIR", ""),
-        "uploads": (host_novel + "/uploads") if host_novel else os.path.join(data_dir, "uploads"),
-        "voicelines": (host_novel + "/voicelines") if host_novel else os.path.join(data_dir, "voicelines"),
-        "designed_voices": (host_novel + "/designed_voices") if host_novel else os.path.join(data_dir, "designed_voices"),
-        "clone_voices": (host_novel + "/clone_voices") if host_novel else os.path.join(data_dir, "clone_voices"),
+        "host_data_dir": novel_dir,
+        "uploads": os.path.join(novel_dir, "uploads"),
+        "voicelines": os.path.join(novel_dir, "voicelines"),
+        "designed_voices": os.path.join(novel_dir, "designed_voices"),
+        "clone_voices": os.path.join(novel_dir, "clone_voices"),
         "config": (f"{host_base}/config.json" if host_base else os.path.join(data_dir, "config.json")),
         "disk": disk,
     }

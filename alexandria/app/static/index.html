@@ -1424,6 +1424,63 @@
             border-top: 1px solid var(--border);
         }
 
+        /* 系统设置抽匣 */
+        .vh-settings-drawer {
+            --bs-offcanvas-width: min(520px, 96vw);
+            background: var(--surface);
+            border-left: 4px solid var(--teal);
+            color: var(--ink);
+        }
+        .vh-settings-drawer .offcanvas-header { border-bottom: 1px solid var(--border); }
+        .vh-settings-drawer .offcanvas-title { font-size: var(--fs-section); font-weight: 600; }
+        .vh-settings-section { padding: 14px 0; border-bottom: 1px solid var(--border); }
+        .vh-settings-section:last-child { border-bottom: 0; }
+        .vh-settings-section h6 {
+            margin: 0 0 10px;
+            color: var(--muted);
+            font-size: var(--fs-small);
+            font-weight: 600;
+            letter-spacing: 0.06em;
+        }
+        .vh-settings-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 8px 0;
+            font-size: var(--fs-body);
+        }
+        .vh-settings-row > span:first-child { flex: none; min-width: 72px; color: var(--muted); }
+        .vh-settings-value {
+            flex: 1 1 auto;
+            min-width: 0;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: var(--surface-alt);
+            color: var(--ink);
+            font-size: var(--fs-hint);
+            overflow-wrap: anywhere;
+        }
+        .vh-segmented {
+            display: inline-flex;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+        }
+        .vh-segmented button {
+            padding: 4px 14px;
+            border: 0;
+            background: transparent;
+            color: var(--muted);
+            font-size: var(--fs-small);
+            cursor: pointer;
+        }
+        .vh-segmented button.active { background: var(--teal); color: var(--on-primary); }
+        .vh-password-block { margin-top: 10px; }
+        .vh-password-block summary { color: var(--teal); font-size: var(--fs-small); cursor: pointer; }
+        .vh-password-form { display: grid; gap: 8px; margin-top: 10px; max-width: 360px; }
+        .vh-password-form label { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-small); }
+        .vh-disk-block { margin-top: 12px; }
+
         /* 卡片 / 面板 */
         .card {
             margin-bottom: 20px;
@@ -2012,21 +2069,13 @@
                             <i class="fas fa-gear ms-2"></i>
                         </a>
                         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userMenu">
-                            <li><h6 class="dropdown-header">用户设置</h6></li>
+                            <li><h6 class="dropdown-header">账户</h6></li>
                             <li><span class="dropdown-item-text small">当前用户：<span id="settings-user">—</span></span></li>
+                            <li><button type="button" class="dropdown-item" onclick="vhOpenSettings(event)">
+                                <i class="fas fa-gear me-2"></i>系统设置
+                            </button></li>
                             <li><button type="button" class="dropdown-item small" onclick="showChangelog(event)">版本：<span id="app-version">—</span></button></li>
                             <li><hr class="dropdown-divider"></li>
-                            <li><span class="dropdown-item-text small">界面语言：<span id="settings-lang-current">中文</span></span></li>
-                            <li><button class="dropdown-item" type="button" onclick="setUILang('zh')">中文</button></li>
-                            <li><button class="dropdown-item" type="button" onclick="setUILang('en')">English</button></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><span class="dropdown-item-text small">存储目录：<span id="storage-host">—</span></span></li>
-                            <li><span class="dropdown-item-text small">上传：<span id="storage-uploads">—</span></span></li>
-                            <li><span class="dropdown-item-text small">生成：<span id="storage-audio">—</span></span></li>
-                            <li><span class="dropdown-item-text small">配置：<span id="storage-config">—</span></span></li>
-                            <li><span class="dropdown-item-text small">磁盘：<span id="storage-disk">—</span></span></li>
-                            <li><hr class="dropdown-divider"></li>
-                            <li><button type="button" class="dropdown-item small" onclick="showCertHelp(event)">下载/安装 HTTPS 证书</button></li>
                             <li><a class="dropdown-item text-danger" href="/logout">退出登录</a></li>
                         </ul>
                     </li>
@@ -6413,22 +6462,7 @@
             });
             const langEl = document.getElementById('settings-lang-current');
             if (langEl) langEl.textContent = lang === 'en' ? 'English' : '中文';
-            try {
-                const s = await API.get('/api/storage');
-                const host = s.host_data_dir || '';
-                document.getElementById('storage-host').textContent = host || '—';
-                document.getElementById('storage-uploads').textContent =
-                    host ? `${host}/uploads` : (s.uploads || '—');
-                document.getElementById('storage-audio').textContent =
-                    host ? `${host}/voicelines` : (s.voicelines || '—');
-                document.getElementById('storage-config').textContent =
-                    s.config || (host ? `${host}/config.json` : '—');
-                const d = s.disk || {};
-                document.getElementById('storage-disk').textContent =
-                    d.total ? `${formatBytes(d.free)} 可用 / ${formatBytes(d.total)} 总` : '—';
-            } catch (e) {
-                document.getElementById('storage-disk').textContent = 'N/A';
-            }
+            vhUpdateSettingsUI();
         }
 
         function formatBytes(n) {
@@ -7682,6 +7716,134 @@
             if (dark) root.setAttribute('data-theme', 'dark');
             else root.removeAttribute('data-theme');
             try { localStorage.setItem('voicehub_theme', dark ? 'dark' : 'light'); } catch (e) {}
+            vhUpdateSettingsUI();
+        }
+
+        function vhSetTheme(mode) {
+            const root = document.documentElement;
+            if (mode === 'light') root.removeAttribute('data-theme');
+            else root.setAttribute('data-theme', 'dark');
+            try { localStorage.setItem('voicehub_theme', mode === 'light' ? 'light' : 'dark'); } catch (e) {}
+            vhUpdateSettingsUI();
+        }
+
+        function vhUpdateSettingsUI() {
+            let lang = 'zh';
+            try { lang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
+            document.querySelectorAll('[data-sd-lang]').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.sdLang === lang);
+            });
+            const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            document.querySelectorAll('[data-sd-theme]').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.sdTheme === (dark ? 'dark' : 'light'));
+            });
+            const userEl = document.getElementById('sd-user');
+            if (userEl) userEl.textContent =
+                (document.getElementById('nav-user') || {}).textContent || '—';
+            const versionEl = document.getElementById('sd-version');
+            if (versionEl) versionEl.textContent =
+                (document.getElementById('app-version') || {}).textContent || '—';
+        }
+
+        async function vhLoadSettingsStorage() {
+            const setText = (id, value) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = value || '—';
+            };
+            try {
+                const s = await API.get('/api/storage');
+                setText('sd-storage-data', s.data_dir);
+                setText('sd-storage-host', s.host_data_dir || s.data_dir);
+                setText('sd-storage-uploads', s.uploads);
+                setText('sd-storage-audio', s.voicelines);
+                setText('sd-storage-config', s.config);
+                const d = s.disk || {};
+                const bar = document.getElementById('sd-disk-bar');
+                const text = document.getElementById('sd-disk-text');
+                if (d.total) {
+                    const pct = Math.round((d.used / d.total) * 100);
+                    if (bar) bar.style.width = pct + '%';
+                    if (text) text.textContent =
+                        `${formatBytes(d.free)} 可用 / ${formatBytes(d.total)} 总 · 已用 ${pct}%`;
+                } else {
+                    if (bar) bar.style.width = '0%';
+                    if (text) text.textContent = '磁盘信息不可用';
+                }
+            } catch (e) {
+                ['sd-storage-data','sd-storage-host','sd-storage-uploads','sd-storage-audio','sd-storage-config']
+                    .forEach(id => setText(id, 'N/A'));
+            }
+        }
+
+        function vhOpenSettings(e) {
+            if (e) e.preventDefault();
+            vhUpdateSettingsUI();
+            vhLoadSettingsStorage();
+            ['sd-current-password','sd-new-password','sd-confirm-password'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            const statusEl = document.getElementById('sd-password-status');
+            if (statusEl) statusEl.textContent = '';
+            const drop = document.getElementById('userMenu');
+            if (drop && window.bootstrap) {
+                const inst = bootstrap.Dropdown.getInstance(drop);
+                if (inst) inst.hide();
+            }
+            bootstrap.Offcanvas.getOrCreateInstance(
+                document.getElementById('settingsDrawer')).show();
+        }
+
+        async function vhCopySetting(id) {
+            const el = document.getElementById(id);
+            const text = el ? el.textContent : '';
+            if (!text || text === '—') return;
+            try {
+                await navigator.clipboard.writeText(text);
+                showToast('路径已复制', 'success');
+            } catch (e) {
+                showToast('复制失败，请手动选择路径', 'warning');
+            }
+        }
+
+        async function vhChangePassword() {
+            const current = document.getElementById('sd-current-password');
+            const next = document.getElementById('sd-new-password');
+            const confirm = document.getElementById('sd-confirm-password');
+            const statusEl = document.getElementById('sd-password-status');
+            const btn = document.getElementById('sd-password-btn');
+            const currentValue = current ? current.value : '';
+            const newValue = next ? next.value : '';
+            const confirmValue = confirm ? confirm.value : '';
+            if (!currentValue || !newValue) {
+                if (statusEl) statusEl.textContent = '请填写当前密码和新密码';
+                return;
+            }
+            if (newValue.length < 6) {
+                if (statusEl) statusEl.textContent = '新密码至少 6 位';
+                return;
+            }
+            if (newValue !== confirmValue) {
+                if (statusEl) statusEl.textContent = '两次输入的新密码不一致';
+                return;
+            }
+            if (btn) btn.disabled = true;
+            if (statusEl) statusEl.textContent = '保存中…';
+            try {
+                await API.post('/api/settings/password', {
+                    current_password: currentValue,
+                    new_password: newValue
+                });
+                if (current) current.value = '';
+                if (next) next.value = '';
+                if (confirm) confirm.value = '';
+                if (statusEl) statusEl.textContent = '密码已更新';
+                showToast('密码已更新', 'success');
+            } catch (e) {
+                if (statusEl) statusEl.textContent = e.message || '修改失败';
+            } finally {
+                if (btn) btn.disabled = false;
+            }
         }
 
         function vhSetLogCollapsed(collapsed) {
@@ -8262,6 +8424,80 @@
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="offcanvas">取消</button>
                 <button type="button" class="btn btn-primary" onclick="vhCdApply()">应用</button>
             </div>
+        </div>
+    </div>
+
+    <div class="offcanvas offcanvas-end vh-settings-drawer" tabindex="-1" id="settingsDrawer"
+         aria-labelledby="settingsDrawerTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="settingsDrawerTitle">系统设置</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body">
+            <section class="vh-settings-section">
+                <h6>账户</h6>
+                <div class="vh-settings-row"><span>当前用户</span><strong id="sd-user">—</strong></div>
+                <div class="vh-settings-row"><span>版本</span><span id="sd-version">—</span></div>
+                <details class="vh-password-block">
+                    <summary>修改密码</summary>
+                    <div class="vh-password-form">
+                        <label>当前密码
+                            <input class="form-control form-control-sm" type="password" id="sd-current-password" autocomplete="current-password">
+                        </label>
+                        <label>新密码
+                            <input class="form-control form-control-sm" type="password" id="sd-new-password" autocomplete="new-password">
+                        </label>
+                        <label>确认新密码
+                            <input class="form-control form-control-sm" type="password" id="sd-confirm-password" autocomplete="new-password">
+                        </label>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-primary btn-sm" id="sd-password-btn" onclick="vhChangePassword()">保存新密码</button>
+                            <span id="sd-password-status" class="form-text mb-0"></span>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <section class="vh-settings-section">
+                <h6>界面</h6>
+                <div class="vh-settings-row">
+                    <span>语言</span>
+                    <div class="vh-segmented" role="group" aria-label="界面语言">
+                        <button type="button" data-sd-lang="zh" onclick="setUILang('zh')">中文</button>
+                        <button type="button" data-sd-lang="en" onclick="setUILang('en')">English</button>
+                    </div>
+                </div>
+                <div class="vh-settings-row">
+                    <span>主题</span>
+                    <div class="vh-segmented" role="group" aria-label="界面主题">
+                        <button type="button" data-sd-theme="dark" onclick="vhSetTheme('dark')">深色</button>
+                        <button type="button" data-sd-theme="light" onclick="vhSetTheme('light')">浅色</button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="vh-settings-section">
+                <h6>存储目录</h6>
+                <div class="vh-settings-row"><span>数据目录</span><code class="vh-settings-value" id="sd-storage-data">—</code></div>
+                <div class="vh-settings-row"><span>小说目录</span><code class="vh-settings-value" id="sd-storage-host">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-host')">复制</button></div>
+                <div class="vh-settings-row"><span>上传目录</span><code class="vh-settings-value" id="sd-storage-uploads">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-uploads')">复制</button></div>
+                <div class="vh-settings-row"><span>生成目录</span><code class="vh-settings-value" id="sd-storage-audio">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-audio')">复制</button></div>
+                <div class="vh-settings-row"><span>配置</span><code class="vh-settings-value" id="sd-storage-config">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-config')">复制</button></div>
+                <div class="vh-disk-block">
+                    <div class="progress" style="height:8px;"><div class="progress-bar" id="sd-disk-bar" style="width:0%"></div></div>
+                    <div class="vh-range-info mt-1" id="sd-disk-text">—</div>
+                </div>
+                <p class="form-text mb-0">目录由容器挂载决定（生产为 <code>/mnt/HDD/voicehub</code>），运行时只读展示；如需迁移，请调整部署 volume。</p>
+            </section>
+
+            <section class="vh-settings-section">
+                <h6>其他</h6>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="showCertHelp(event)">下载/安装 HTTPS 证书</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="showChangelog(event)">更新日志</button>
+                    <a class="btn btn-sm btn-outline-danger" href="/logout">退出登录</a>
+                </div>
+            </section>
         </div>
     </div>
 
