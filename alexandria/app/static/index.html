@@ -1055,9 +1055,14 @@
                             </div>
                             <div class="d-flex justify-content-between align-items-center mt-2">
                                 <span id="chapter-page-info" class="small text-muted"></span>
-                                <div>
+                                <div class="d-flex align-items-center gap-1">
                                     <button id="chapter-prev" class="btn btn-sm btn-outline-secondary" type="button">上一页</button>
-                                    <button id="chapter-next" class="btn btn-sm btn-outline-secondary" type="button">下一页</button>
+                                    <span class="small text-muted ms-2">跳至</span>
+                                    <input type="number" id="chapter-page-jump" class="form-control form-control-sm"
+                                           style="width:72px;" min="1" aria-label="跳至页码">
+                                    <span class="small text-muted">页</span>
+                                    <button id="chapter-go" class="btn btn-sm btn-outline-secondary" type="button">跳转</button>
+                                    <button id="chapter-next" class="btn btn-sm btn-outline-secondary ms-2" type="button">下一页</button>
                                 </div>
                             </div>
                         </div>
@@ -5028,6 +5033,24 @@
                 filtered.length + ' 章';
             document.getElementById('chapter-prev').disabled = chapterPage <= 0;
             document.getElementById('chapter-next').disabled = chapterPage >= pages - 1;
+            const jump = document.getElementById('chapter-page-jump');
+            if (jump) {
+                jump.max = pages;
+                if (document.activeElement !== jump) jump.value = chapterPage + 1;
+            }
+        }
+
+        function jumpChapterPage() {
+            const input = document.getElementById('chapter-page-jump');
+            const q = chapterSearch.trim().toLowerCase();
+            const total = CHAPTERS.filter(c =>
+                !q || (c.title || '').toLowerCase().includes(q)).length;
+            const pages = Math.max(1, Math.ceil(total / CHAPTER_PAGE_SIZE));
+            let page = parseInt(input.value, 10);
+            if (!Number.isFinite(page)) return;
+            page = Math.min(Math.max(1, page), pages);
+            chapterPage = page - 1;
+            renderChapterList();
         }
 
         function applyChapterData(data) {
@@ -5173,6 +5196,13 @@
             });
             document.getElementById('chapter-next').addEventListener('click', () => {
                 chapterPage++; renderChapterList();
+            });
+            document.getElementById('chapter-go').addEventListener('click', jumpChapterPage);
+            document.getElementById('chapter-page-jump').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    jumpChapterPage();
+                }
             });
             document.getElementById('include-chapter-title').addEventListener('change', async (e) => {
                 try {
