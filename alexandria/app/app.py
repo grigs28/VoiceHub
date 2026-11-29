@@ -39,7 +39,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "1.0.8"
+APP_VERSION = "0.0.2"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -113,19 +113,54 @@ if _startup_chunks:
         print(f"Startup: reset {_reset_count} stuck 'generating' chunk(s) to 'pending'")
     del _startup_chunks, _reset_count
 
+_SESSION_TTL = 24 * 3600
+
+_SESSION_SECRET = os.environ.get("VOICEHUB_SESSION_SECRET")
+if not _SESSION_SECRET:
+    _SESSION_SECRET = secrets.token_hex(32)
+    logger.warning(
+        "VOICEHUB_SESSION_SECRET 未设置，使用进程内随机密钥；重启后会话失效")
+
+
 def _session_secret():
-    return (os.environ.get("VOICEHUB_SESSION_SECRET")
-            or f"{os.environ.get('VOICEHUB_AUTH_USER', '')}:"
-               f"{os.environ.get('VOICEHUB_AUTH_PASS', '')}")
+    return _SESSION_SECRET
 
 
 def _cookie_secure():
-    return bool(os.environ.get("ALEXANDRIA_TLS_CERT"))
+    # 默认 Secure；仅本地 HTTP 调试时显式设置 VOICEHUB_INSECURE_COOKIE=1
+    return os.environ.get("VOICEHUB_INSECURE_COOKIE", "").lower() not in (
+        "1", "true", "yes", "on")
+
+
+def _epoch_path():
+    return os.path.join(os.path.dirname(CONFIG_PATH), "session_epoch")
+
+
+def _current_epoch():
+    try:
+        with open(_epoch_path(), "r", encoding="utf-8") as f:
+            return int(f.read().strip() or "0")
+    except Exception:
+        return 0
+
+
+def _bump_epoch():
+    epoch = _current_epoch() + 1
+    try:
+        path = _epoch_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(str(epoch))
+        os.chmod(path, 0o600)
+    except OSError:
+        logger.warning("session epoch 写入失败，退出登录只在当前进程内生效")
+    return epoch
 
 
 def _sign_session(user):
-    exp = int(time.time()) + 7 * 24 * 3600
-    payload = f"{user}|{exp}"
+    exp = int(time.time()) + _SESSION_TTL
+    epoch = _current_epoch()
+    payload = f"{user}|{exp}|{epoch}"
     sig = hmac.new(_session_secret().encode(), payload.encode(),
                    hashlib.sha256).hexdigest()
     return base64.urlsafe_b64encode(f"{payload}|{sig}".encode()).decode()
@@ -134,11 +169,11 @@ def _sign_session(user):
 def _verify_session(token):
     try:
         raw = base64.urlsafe_b64decode((token or "").encode()).decode()
-        user, exp, sig = raw.rsplit("|", 2)
-        if int(exp) < time.time():
+        user, exp, epoch, sig = raw.rsplit("|", 3)
+        if int(exp) < time.time() or int(epoch) != _current_epoch():
             return None
         expected = hmac.new(_session_secret().encode(),
-                            f"{user}|{exp}".encode(),
+                            f"{user}|{exp}|{epoch}".encode(),
                             hashlib.sha256).hexdigest()
         return user if hmac.compare_digest(sig, expected) else None
     except Exception:
@@ -155,7 +190,8 @@ class _SessionAuthMiddleware(BaseHTTPMiddleware):
             request.state.user = "anonymous"
             return await call_next(request)
         path = request.url.path
-        if path == "/login" or path.startswith("/static/") or path == "/favicon.ico":
+        if (path == "/login" or path.startswith("/static/")
+                or path == "/favicon.ico" or path == "/api/tls/cert"):
             return await call_next(request)
         session_user = _verify_session(request.cookies.get("voicehub_session"))
         if session_user and hmac.compare_digest(session_user, user):
@@ -195,6 +231,9 @@ _LOGIN_HTML = """<!DOCTYPE html>
         </div>
         <button class="btn btn-primary w-100" type="submit">登录</button>
       </form>
+      <a class="btn btn-outline-secondary w-100 mt-2" href="/api/tls/cert"
+         download="voicehub.crt">下载 HTTPS 证书</a>
+      <div class="text-muted small mt-2">首次访问请先下载并安装证书到“受信任的根证书颁发机构”。</div>
     </div>
   </div>
 </div>
@@ -228,7 +267,7 @@ async def login_submit(request: Request):
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(
             "voicehub_session", _sign_session(username),
-            max_age=7 * 24 * 3600, httponly=True, samesite="lax",
+            max_age=_SESSION_TTL, httponly=True, samesite="lax",
             secure=_cookie_secure())
         return resp
     return _login_page("用户名或密码错误", 401)
@@ -236,6 +275,7 @@ async def login_submit(request: Request):
 
 @app.get("/logout")
 async def logout():
+    _bump_epoch()
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie("voicehub_session")
     return resp
@@ -244,6 +284,26 @@ async def logout():
 @app.get("/api/version")
 async def api_version():
     return {"name": "VoiceHub 书声", "version": APP_VERSION}
+
+
+@app.get("/api/tls/cert")
+async def api_tls_cert():
+    """下载 HTTPS 公钥证书；私钥永远不对外。"""
+    path = os.environ.get("ALEXANDRIA_TLS_CERT") or "/tls/voicehub.crt"
+    if not os.path.isfile(path):
+        raise HTTPException(404, "证书不存在")
+    return FileResponse(path, media_type="application/x-x509-ca-cert",
+                        filename="voicehub.crt")
+
+
+@app.get("/api/changelog")
+async def api_changelog():
+    path = os.path.join(ROOT_DIR, "CHANGELOG.md")
+    if not os.path.isfile(path):
+        raise HTTPException(404, "CHANGELOG.md 不存在")
+    with open(path, "r", encoding="utf-8") as f:
+        md = f.read()
+    return Response(md, media_type="text/markdown; charset=utf-8")
 
 
 @app.get("/api/whoami")

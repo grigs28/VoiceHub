@@ -23,6 +23,7 @@ RUN pip install --no-cache-dir -i "$PIP_INDEX_URL" \
 COPY app/ /app/app/
 COPY builtin_lora/ /app/builtin_lora/
 COPY default_prompts.txt review_prompts.txt persona_prompts.txt /app/
+COPY CHANGELOG.md /app/CHANGELOG.md
 
 # 运行时数据统一放 /app/data，挂载宿主目录持久化
 RUN mkdir -p /app/data/scripts /app/data/designed_voices \

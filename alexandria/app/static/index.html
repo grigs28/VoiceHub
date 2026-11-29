@@ -61,8 +61,9 @@
 <body>
     <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
         <div class="container">
-            <a class="navbar-brand" href="#"><i class="fas fa-book-open me-2"></i>VoiceHub 书声
-                <span class="badge bg-secondary ms-2" id="app-version-badge">—</span></a>
+            <a class="navbar-brand" href="#"><i class="fas fa-book-open me-2"></i>VoiceHub 书声</a>
+            <button type="button" class="btn btn-sm btn-outline-light ms-2"
+                    id="app-version-badge" onclick="showChangelog(event)">—</button>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
                 <span class="navbar-toggler-icon"></span>
             </button>
@@ -88,7 +89,7 @@
                         <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userMenu">
                             <li><h6 class="dropdown-header">用户设置</h6></li>
                             <li><span class="dropdown-item-text small">当前用户：<span id="settings-user">—</span></span></li>
-                            <li><span class="dropdown-item-text small">版本：<span id="app-version">—</span></span></li>
+                            <li><button type="button" class="dropdown-item small" onclick="showChangelog(event)">版本：<span id="app-version">—</span></button></li>
                             <li><hr class="dropdown-divider"></li>
                             <li><span class="dropdown-item-text small">界面语言：<span id="settings-lang-current">中文</span></span></li>
                             <li><button class="dropdown-item" type="button" onclick="setUILang('zh')">中文</button></li>
@@ -100,6 +101,7 @@
                             <li><span class="dropdown-item-text small">配置：<span id="storage-config">—</span></span></li>
                             <li><span class="dropdown-item-text small">磁盘：<span id="storage-disk">—</span></span></li>
                             <li><hr class="dropdown-divider"></li>
+                            <li><button type="button" class="dropdown-item small" onclick="showCertHelp(event)">下载/安装 HTTPS 证书</button></li>
                             <li><a class="dropdown-item text-danger" href="/logout">退出登录</a></li>
                         </ul>
                     </li>
@@ -1062,6 +1064,9 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"
+            integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi"
+            crossorigin="anonymous"></script>
     <script>
         // --- Toast & Confirm utilities ---
         function showToast(message, type = 'info', duration = 4000) {
@@ -4025,6 +4030,33 @@
             location.reload();
         }
 
+        function showCertHelp(e) {
+            if (e) e.preventDefault();
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('certModal')).show();
+        }
+
+        async function showChangelog(e) {
+            if (e) e.preventDefault();
+            const body = document.getElementById('changelog-body');
+            body.textContent = '加载中...';
+            const modalEl = document.getElementById('changelogModal');
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            try {
+                const r = await fetch('/api/changelog', { credentials: 'same-origin' });
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                const md = await r.text();
+                if (window.marked && typeof window.marked.parse === 'function') {
+                    body.innerHTML = marked.parse(md);
+                } else {
+                    body.innerHTML = '<pre class="mb-0">' + escapeHtml(md) + '</pre>';
+                }
+            } catch (err) {
+                body.innerHTML = '<div class="text-danger">加载失败：' +
+                    escapeHtml(err.message || String(err)) + '</div>';
+            }
+        }
+
         // Init
         loadConfig();
         loadUserSettings();
@@ -4181,6 +4213,41 @@
             }, 1000);
         }
     </script>
+    <div class="modal fade" id="changelogModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">更新日志 · VoiceHub 书声</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body" id="changelog-body">加载中...</div>
+            </div>
+        </div>
+    </div>
+    <div class="modal fade" id="certModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">安装 HTTPS 证书</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">VoiceHub 使用自签证书，SAN 为 <code>192.168.0.50</code>、<code>127.0.0.1</code>。首次访问请先下载并安装到“受信任的根证书颁发机构”。</p>
+                    <p class="small text-muted">当前 ImageHub（70）的证书 SAN 只包含 <code>192.168.0.70</code>，不能直接用于 50；如需一张证书同时覆盖 70/50，需要重新签发包含两个 IP 的证书并更新 70。</p>
+                    <a class="btn btn-primary btn-sm" href="/api/tls/cert" download="voicehub.crt">下载 voicehub.crt</a>
+                    <hr>
+                    <h6>Windows</h6>
+                    <p class="small mb-1">双击证书 → 安装证书 → 本地计算机 → 受信任的根证书颁发机构；或管理员 CMD：</p>
+                    <pre class="small">certutil -addstore -f Root voicehub.crt</pre>
+                    <h6>Linux</h6>
+                    <pre class="small">sudo cp voicehub.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates</pre>
+                    <h6>macOS</h6>
+                    <p class="small mb-0">钥匙串访问 → 系统 → 证书 → 导入 voicehub.crt → 始终信任。</p>
+                </div>
+            </div>
+        </div>
+    </div>
     <script src="/static/i18n-zh.js"></script>
 </body>
 </html>

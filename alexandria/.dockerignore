@@ -28,6 +28,7 @@ ENVIRONMENT
 .git
 .github
 *.md
+!CHANGELOG.md
 !default_prompts.txt
 !review_prompts.txt
 alexandria_colab.ipynb
