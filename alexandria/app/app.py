@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.17"
+APP_VERSION = "0.0.18"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1630,6 +1630,29 @@ def _load_script_entries():
 async def get_annotated_script():
     """Return the current working annotated_script.json."""
     return _load_script_entries()
+
+
+@app.post("/api/script/assemble")
+async def assemble_script_from_parts():
+    """把已完成章节的 script_parts 按章节顺序拼装成 annotated_script.json。"""
+    doc = _load_json_file(CHAPTERS_PATH, None)
+    if not isinstance(doc, dict) or not doc.get("chapters"):
+        raise HTTPException(status_code=400, detail="还没有章节列表")
+    entries = []
+    for ch in doc["chapters"]:
+        try:
+            idx = int(ch.get("index"))
+        except (TypeError, ValueError):
+            continue
+        part = os.path.join(SCRIPT_PARTS_DIR, f"chapter_{idx:05d}.json")
+        if os.path.exists(part):
+            data = _load_json_file(part, [])
+            if isinstance(data, list):
+                entries.extend(data)
+    if not entries:
+        raise HTTPException(status_code=400, detail="还没有已完成的章节")
+    atomic_json_write(entries, SCRIPT_PATH)
+    return {"status": "ok", "entries": len(entries)}
 
 
 @app.put("/api/annotated_script/{index}")

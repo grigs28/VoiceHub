@@ -5229,6 +5229,16 @@
             }
         }
 
+        async function assembleScriptParts() {
+            try {
+                const r = await API.post('/api/script/assemble', {});
+                showToast('已拼装 ' + r.entries + ' 条脚本', 'success');
+                await reloadParsedData();
+            } catch (e) {
+                showToast('拼装失败：' + e.message, 'error');
+            }
+        }
+
         async function rebuildAudioChunks() {
             if (!await showConfirm('按当前脚本重建音频分段？已有分段状态会重置。')) return;
             try {
@@ -5245,6 +5255,7 @@
             btn.addEventListener('click', showParsedResult);
             document.getElementById('parsed-add').addEventListener('click', () => openScriptEntry(null));
             document.getElementById('parsed-rebuild').addEventListener('click', rebuildAudioChunks);
+            document.getElementById('parsed-assemble').addEventListener('click', assembleScriptParts);
             document.getElementById('parsed-body').addEventListener('click', (e) => {
                 const edit = e.target.closest('.parsed-edit');
                 if (edit) { openScriptEntry(parseInt(edit.dataset.index, 10)); return; }
@@ -6082,6 +6093,9 @@
                 </button>
                 <button class="btn btn-sm btn-outline-secondary" id="parsed-rebuild" type="button">
                     <i class="fas fa-rotate me-1"></i>重建分段
+                </button>
+                <button class="btn btn-sm btn-outline-secondary" id="parsed-assemble" type="button">
+                    <i class="fas fa-layer-group me-1"></i>拼装已完成章节
                 </button>
             </div>
             <div class="row g-2 mb-2">

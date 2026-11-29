@@ -109,6 +109,7 @@
     "当前章节范围没有音频分段": "No audio chunks in the current chapter scope",
     "新增条目": "Add entry",
     "重建分段": "Rebuild chunks",
+    "拼装已完成章节": "Assemble finished chapters",
     "编辑脚本条目": "Edit script entry",
     "新增脚本条目": "New script entry",
     "删除": "Delete",
@@ -213,6 +214,8 @@
     [/^已重建 (\d+) 个分段$/, function (m) { return "Rebuilt " + m[1] + " chunks"; }],
     [/^刷新解析结果失败：([\s\S]*)$/, function (m) { return "Failed to refresh parsed result: " + m[1]; }],
     [/^重建失败：([\s\S]*)$/, function (m) { return "Rebuild failed: " + m[1]; }],
+    [/^已拼装 (\d+) 条脚本$/, function (m) { return "Assembled " + m[1] + " script entries"; }],
+    [/^拼装失败：([\s\S]*)$/, function (m) { return "Assemble failed: " + m[1]; }],
     [/^当前范围：(\d+) 个分段，已完成 (\d+)$/, function (m) {
       return "Current scope: " + m[1] + " chunks, " + m[2] + " done";
     }],
