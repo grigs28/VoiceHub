@@ -141,6 +141,25 @@ app.add_middleware(_BasicAuthMiddleware)
 async def whoami(request: Request):
     return {"user": getattr(request.state, "user", "anonymous")}
 
+
+@app.get("/api/storage")
+async def storage_info():
+    data_dir = os.path.dirname(CONFIG_PATH)
+    try:
+        usage = shutil.disk_usage(data_dir)
+        disk = {"total": usage.total, "used": usage.used, "free": usage.free}
+    except Exception:
+        disk = {}
+    return {
+        "data_dir": data_dir,
+        "host_data_dir": os.environ.get("VOICEHUB_HOST_DATA_DIR", ""),
+        "uploads": os.path.join(data_dir, "uploads"),
+        "voicelines": os.path.join(data_dir, "voicelines"),
+        "designed_voices": os.path.join(data_dir, "designed_voices"),
+        "clone_voices": os.path.join(data_dir, "clone_voices"),
+        "disk": disk,
+    }
+
 # --- System Helpers ---
 
 def get_gpu_stats():

@@ -349,6 +349,18 @@
                         </div>
                         <div class="form-text">当前：<span id="settings-lang-current">中文</span>；切换后页面会刷新。</div>
                     </div>
+                    <div class="mb-3">
+                        <label class="form-label">存储</label>
+                        <div class="small">
+                            <div>容器内数据目录：<code id="storage-data">—</code></div>
+                            <div>宿主存储目录：<code id="storage-host">—</code></div>
+                            <div>上传（宿主）：<code id="storage-uploads">—</code></div>
+                            <div>生成音频（宿主）：<code id="storage-audio">—</code></div>
+                            <div>配置（宿主）：<code id="storage-config">—</code></div>
+                            <div>磁盘：<span id="storage-disk">—</span></div>
+                        </div>
+                        <div class="form-text">存储路径由部署时的 HDD 挂载决定；配置保存在数据目录的 config.json。</div>
+                    </div>
                     <div class="form-text">账号密码由管理员在服务端环境变量中配置（VOICEHUB_AUTH_USER / VOICEHUB_AUTH_PASS）。</div>
                 </div>
             </div>
@@ -3982,6 +3994,31 @@
             try { lang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
             document.getElementById('settings-lang-current').textContent =
                 lang === 'en' ? 'English' : '中文';
+            try {
+                const s = await API.get('/api/storage');
+                const host = s.host_data_dir || '';
+                document.getElementById('storage-data').textContent = s.data_dir || '—';
+                document.getElementById('storage-host').textContent = host || '—';
+                document.getElementById('storage-uploads').textContent =
+                    host ? `${host}/uploads` : (s.uploads || '—');
+                document.getElementById('storage-audio').textContent =
+                    host ? `${host}/voicelines` : (s.voicelines || '—');
+                document.getElementById('storage-config').textContent =
+                    host ? `${host}/config.json` : '—';
+                const d = s.disk || {};
+                document.getElementById('storage-disk').textContent =
+                    d.total ? `${formatBytes(d.free)} 可用 / ${formatBytes(d.total)} 总` : '—';
+            } catch (e) {
+                document.getElementById('storage-disk').textContent = 'N/A';
+            }
+        }
+
+        function formatBytes(n) {
+            if (!n) return '0 B';
+            const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+            let i = 0;
+            while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+            return n.toFixed(1) + ' ' + units[i];
         }
 
         function setUILang(lang) {
