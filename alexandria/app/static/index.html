@@ -2310,7 +2310,7 @@
                             <span class="badge bg-secondary" id="chapter-count-badge">0 章</span>
                         </div>
                         <div class="card-body">
-                            <div class="row g-2 align-items-end mb-3">
+                            <div class="row g-2 align-items-end mb-3 vh-chapter-parse-row">
                                 <div class="col-md-5">
                                     <label class="form-label">章节识别关键字</label>
                                     <input type="text" class="form-control form-control-sm" id="chapter-keyword" value="第*章" placeholder="第*章">
@@ -7218,7 +7218,10 @@
             const firstCard = scriptTab.querySelector('.card');
             if (firstCard) {
                 const uploadBlock = firstCard.querySelector('.mb-4');
-                if (uploadBlock) panel.appendChild(uploadBlock);
+                if (uploadBlock) {
+                    uploadBlock.classList.add('vh-upload-block');
+                    panel.appendChild(uploadBlock);
+                }
                 firstCard.classList.add('script-gen-only');
             }
             const chapterCard = document.getElementById('chapter-card');
@@ -7259,7 +7262,14 @@
             document.querySelectorAll('.script-gen-only').forEach(el => {
                 el.style.display = (VH_STEP === 3 ? '' : 'none');
             });
-            if (panel) panel.style.display = (VH_STEP === 2 ? '' : 'none');
+            if (panel) {
+                // STEP 02 上传拆章；STEP 03 生成脚本前在这里选章节（全选/全不选）。
+                panel.style.display = (VH_STEP === 2 || VH_STEP === 3) ? '' : 'none';
+                const uploadBlock = panel.querySelector('.vh-upload-block');
+                if (uploadBlock) uploadBlock.style.display = (VH_STEP === 2 ? '' : 'none');
+                const parseRow = panel.querySelector('.vh-chapter-parse-row');
+                if (parseRow) parseRow.style.display = (VH_STEP === 3 ? 'none' : '');
+            }
             vhUpdateWorkspaceHeader();
             vhUpdateStepHead();
             vhUpdateStepActions();
