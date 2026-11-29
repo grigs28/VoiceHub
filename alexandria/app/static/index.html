@@ -1852,22 +1852,72 @@
         .modal-body { font-size: var(--fs-body); }
         .modal-footer { padding: 12px 20px; border-top: 1px solid var(--border); }
         .modal-backdrop.show { opacity: 0.55; background: #0b1220; }
-        #changelog-body { font-size: var(--fs-body); line-height: 1.65; }
-        #changelog-body h1,
-        #changelog-body h2,
-        #changelog-body h3 {
-            margin: 16px 0 8px;
+        #changelog-body { font-size: var(--fs-body); line-height: 1.7; }
+        #changelog-body > h1 { display: none; }
+        #changelog-body h2 {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin: 18px 0 10px;
+            padding: 10px 14px;
+            background: var(--surface-alt);
+            border-left: 3px solid var(--teal);
+            border-radius: 8px;
             font-family: var(--font-body);
             font-size: var(--fs-subsection);
             font-weight: 600;
             line-height: 1.4;
+            color: var(--ink);
         }
-        #changelog-body h1 { font-size: 20px; }
+        #changelog-body .cl-version {
+            color: var(--teal);
+            font-family: var(--font-mono);
+            font-size: 14px;
+            font-weight: 600;
+        }
+        #changelog-body .cl-date {
+            flex: none;
+            color: var(--muted);
+            font-family: var(--font-mono);
+            font-size: var(--fs-tag);
+            font-weight: 400;
+        }
+        #changelog-body h3 {
+            margin: 14px 0 6px;
+            font-family: var(--font-body);
+            font-size: var(--fs-body);
+            font-weight: 600;
+        }
         #changelog-body p,
         #changelog-body li { font-size: var(--fs-body); }
-        #changelog-body ul { padding-left: 20px; }
+        #changelog-body p { margin: 8px 0; }
+        #changelog-body ul {
+            display: grid;
+            gap: 6px;
+            margin: 6px 0 4px;
+            padding-left: 4px;
+            list-style: none;
+        }
+        #changelog-body li { position: relative; padding-left: 16px; }
+        #changelog-body li::before {
+            content: "";
+            position: absolute;
+            left: 2px;
+            top: 0.72em;
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: var(--teal);
+            opacity: 0.75;
+        }
+        #changelog-body li li::before { background: var(--amber); }
+        #changelog-body li > ul { margin-top: 6px; }
+        #changelog-body strong { color: var(--ink); font-weight: 600; }
+        #changelog-body a { color: var(--teal); }
+        #changelog-body hr { margin: 16px 0; border-color: var(--border); }
         #changelog-body code {
-            padding: 1px 4px;
+            padding: 1px 5px;
             border-radius: 4px;
             background: var(--surface-alt);
             font-family: var(--font-mono);
@@ -6623,6 +6673,19 @@
                 const md = await r.text();
                 if (window.marked && typeof window.marked.parse === 'function') {
                     body.innerHTML = marked.parse(md);
+                    body.querySelectorAll('h2').forEach(h => {
+                        const match = (h.textContent || '').trim()
+                            .match(/^\[([^\]]+)\]\s*-\s*(.+)$/);
+                        if (!match) return;
+                        h.textContent = '';
+                        const version = document.createElement('span');
+                        version.className = 'cl-version';
+                        version.textContent = 'v' + match[1];
+                        const date = document.createElement('span');
+                        date.className = 'cl-date';
+                        date.textContent = match[2].trim();
+                        h.append(version, date);
+                    });
                 } else {
                     body.innerHTML = '<pre class="mb-0">' + escapeHtml(md) + '</pre>';
                 }
