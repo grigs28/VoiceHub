@@ -41,7 +41,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.12"
+APP_VERSION = "0.0.13"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2211,11 +2211,21 @@ def _split_chapters(text, keyword):
         title = lines[start].strip()
         body = "\n".join(lines[start + 1:end]).strip()
         chapters.append({"title": title, "text": body})
-    for i, ch in enumerate(chapters, 1):
+
+    # 丢弃“标题重复但正文为空”的伪章节（常见于排版重复标题行）
+    cleaned = []
+    for i, ch in enumerate(chapters):
+        if not ch["text"].strip() and i + 1 < len(chapters):
+            nxt = chapters[i + 1]["title"].strip()
+            cur = ch["title"].strip()
+            if nxt.startswith(cur) or cur.startswith(nxt):
+                continue
+        cleaned.append(ch)
+    for i, ch in enumerate(cleaned, 1):
         ch["index"] = i
         ch["chars"] = len(ch["text"])
         ch["selected"] = True
-    return chapters
+    return cleaned
 
 
 def _load_chapter_progress():

@@ -818,17 +818,18 @@
                             </div>
                             <div class="col-md-2">
                                 <label class="form-label">Parallel Workers</label>
-                                <input type="number" class="form-control" id="parallel-workers" value="2" min="1">
-                                <div class="form-text">Concurrent TTS requests</div>
+                                <input type="number" class="form-control" id="parallel-workers" value="2" min="1" max="16">
+                                <div class="form-text" id="parallel-workers-help">Concurrent TTS requests</div>
                             </div>
                             <div class="col-md-2">
                                 <label class="form-label">Batch Seed</label>
                                 <input type="number" class="form-control" id="batch-seed" placeholder="-1 (random)">
-                                <div class="form-text">Seed for reproducibility</div>
+                                <div class="form-text" id="batch-seed-help">Same seed = reproducible; empty / -1 = random</div>
                             </div>
                         </div>
                         <div class="form-text" id="tts-imagehub-note" style="display:none;">
                             由服务端环境变量 VOICEHUB_IMAGEHUB_URL / KEY 配置；50 调用 70 的 ImageHub 批量接口。
+                            并行数上限 2（70 的 GPU0/1 两路），批量任务由 ImageHub 自动分配 lane；批量种子当前仅在本地/外部模式生效。
                         </div>
                         <div class="row mb-3" id="tts-local-options" style="display:none;">
                             <div class="col-md-2">
@@ -1903,6 +1904,20 @@
             document.getElementById('tts-local-options').style.display = mode === 'local' ? '' : 'none';
             const note = document.getElementById('tts-imagehub-note');
             if (note) note.style.display = mode === 'imagehub' ? '' : 'none';
+
+            const workers = document.getElementById('parallel-workers');
+            const workerHelp = document.getElementById('parallel-workers-help');
+            const seedHelp = document.getElementById('batch-seed-help');
+            if (mode === 'imagehub') {
+                workers.max = 2;
+                if (parseInt(workers.value, 10) > 2) workers.value = 2;
+                workerHelp.textContent = '并发 TTS 请求数（50 → 70 上限 2 路，对应 GPU0/1）';
+                seedHelp.textContent = '相同种子可复现；留空或 -1 = 随机。ImageHub 远程模式暂不传递种子。';
+            } else {
+                workers.max = 16;
+                workerHelp.textContent = '并发 TTS 请求数';
+                seedHelp.textContent = '相同种子可复现同一音频；留空或 -1 = 每次随机。';
+            }
         }
 
         async function loadConfig() {
@@ -2135,6 +2150,8 @@
             // Validate parallel workers
             let parallelWorkers = parseInt(document.getElementById('parallel-workers').value) || 2;
             parallelWorkers = Math.max(1, parallelWorkers);
+            const ttsMode = document.getElementById('tts-mode').value;
+            parallelWorkers = Math.min(ttsMode === 'imagehub' ? 2 : 16, parallelWorkers);
             document.getElementById('parallel-workers').value = parallelWorkers;
 
             const config = {
