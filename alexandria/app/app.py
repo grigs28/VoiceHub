@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.40"
+APP_VERSION = "0.0.41"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -302,6 +302,24 @@ if _startup_chunks:
         project_manager.save_chunks(_startup_chunks)
         print(f"Startup: reset {_reset_count} stuck 'generating' chunk(s) to 'pending'")
     del _startup_chunks, _reset_count
+
+# 容器重启时，上次中断的章节生成会停留在 running，重置为待生成以便继续。
+try:
+    if os.path.exists(CHAPTER_PROGRESS_PATH):
+        with open(CHAPTER_PROGRESS_PATH, "r", encoding="utf-8") as f:
+            _startup_progress = json.load(f)
+        _progress_changed = 0
+        for _item in (_startup_progress.get("chapters", {}) or {}).values():
+            if isinstance(_item, dict) and _item.get("status") == "running":
+                _item["status"] = "pending"
+                _item["error"] = "上次任务中断，等待继续"
+                _progress_changed += 1
+        if _progress_changed:
+            atomic_json_write(_startup_progress, CHAPTER_PROGRESS_PATH)
+            print(f"Startup: reset {_progress_changed} interrupted chapter(s) to pending")
+        del _startup_progress, _progress_changed
+except (OSError, ValueError, TypeError):
+    pass
 
 _SESSION_TTL = 24 * 3600
 
