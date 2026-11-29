@@ -1059,7 +1059,7 @@
             max-width: none !important;
             width: auto;
             margin-top: 0;
-            padding: 28px 32px 48px;
+            padding: 28px 32px 104px;
             transition: margin 0.2s ease, padding 0.2s ease;
         }
         .navbar-console { margin-right: calc(var(--vh-log) + 32px); }
@@ -1339,6 +1339,24 @@
             color: var(--muted);
             font-size: var(--fs-small);
         }
+
+        /* 底部漂浮步骤导航（BiaoShu workspace-step-actions） */
+        .vh-step-actions {
+            position: fixed;
+            left: calc(var(--vh-sidebar) + 32px);
+            right: calc(var(--vh-log) + 32px);
+            bottom: 16px;
+            z-index: 1025;
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            padding: 10px 12px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            box-shadow: var(--shadow);
+        }
+        .vh-step-actions .btn { min-width: 84px; }
 
         /* 卡片 / 面板 */
         .card {
@@ -1855,7 +1873,8 @@
                 transform: translateX(-100%);
             }
             .vh-sidebar.is-open { transform: none; }
-            .vh-content { margin-left: 0; padding: 16px 16px 32px; }
+            .vh-content { margin-left: 0; padding: 16px 16px 100px; }
+            .vh-step-actions { left: 16px; right: 16px; bottom: 12px; }
             .navbar-console { margin-left: 0; }
             .vh-library-title { font-size: 22px; }
             .vh-stat-value { font-size: 26px; }
@@ -2014,6 +2033,11 @@
                     <p id="vh-step-desc" class="text-muted mb-0">LLM / TTS / 提示词配置。</p>
                 </div>
             </section>
+            <div class="vh-step-actions" id="vh-step-actions" aria-label="步骤导航">
+                <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)">首页</button>
+                <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()">上一步</button>
+                <button type="button" class="btn btn-primary" id="vh-step-next" onclick="vhStepNext()">下一步</button>
+            </div>
         </section>
 
         <!-- Setup Tab -->
@@ -7207,6 +7231,21 @@
             });
         }
 
+        function vhStepPrev() {
+            if (VH_STEP > 1) vhShowStep(VH_STEP - 1);
+        }
+
+        function vhStepNext() {
+            if (VH_STEP < 6) vhShowStep(VH_STEP + 1);
+        }
+
+        function vhUpdateStepActions() {
+            const prev = document.getElementById('vh-step-prev');
+            const next = document.getElementById('vh-step-next');
+            if (prev) prev.disabled = VH_STEP <= 1;
+            if (next) next.disabled = VH_STEP >= 6;
+        }
+
         function vhShowStep(step, syncUrl = true) {
             VH_STEP = Math.min(6, Math.max(1, step || 1));
             VH_VIEW = 'workspace';
@@ -7223,6 +7262,7 @@
             if (panel) panel.style.display = (VH_STEP === 2 ? '' : 'none');
             vhUpdateWorkspaceHeader();
             vhUpdateStepHead();
+            vhUpdateStepActions();
             if (syncUrl) {
                 try {
                     const u = new URL(location.href);
