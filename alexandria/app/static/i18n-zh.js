@@ -331,6 +331,23 @@
     return !el || SKIP[el.tagName] || el.isContentEditable ||
       (el.closest && el.closest("[data-i18n-ignore]"));
   }
+  function skipAttr(el) {
+    return !el || el.isContentEditable ||
+      (el.closest && el.closest("[data-i18n-ignore]"));
+  }
+  function translateValue(el) {
+    var tag = el.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA") return;
+    if (el === document.activeElement) return;
+    if (tag === "INPUT") {
+      var t = (el.type || "text").toLowerCase();
+      if (["text", "search", "url", "email", "tel"].indexOf(t) < 0) return;
+    }
+    var v = el.value;
+    if (typeof v !== "string" || !v.trim()) return;
+    var nv = translateString(v);
+    if (nv !== v) el.value = nv;
+  }
   function translateTextNode(node) {
     var p = node.parentElement;
     if (skip(p)) return;
@@ -338,7 +355,7 @@
     if (next !== node.nodeValue) node.nodeValue = next;
   }
   function translateElement(el) {
-    if (!(el instanceof Element) || skip(el)) return;
+    if (!(el instanceof Element) || skipAttr(el)) return;
     var attrs = ["placeholder", "title", "aria-label"];
     for (var i = 0; i < attrs.length; i++) {
       var a = attrs[i], v = el.getAttribute(a);
@@ -352,6 +369,8 @@
       var nv2 = translateString(el.value);
       if (nv2 !== el.value) el.value = nv2;
     }
+    translateValue(el);
+    if (SKIP[el.tagName]) return;
     var children = el.childNodes;
     for (var j = 0; j < children.length; j++) {
       var ch = children[j];

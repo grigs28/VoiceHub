@@ -40,7 +40,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.6"
+APP_VERSION = "0.0.7"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -265,29 +265,112 @@ _LOGIN_HTML = """<!DOCTYPE html>
 <title>登录 · VoiceHub 书声</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+<style>
+  :root {
+    --ink: #0F1A18;
+    --paper: #F3EEE3;
+    --card: #FFFCF4;
+    --cinnabar: #A6402F;
+    --brass: #B58A4A;
+    --brass-soft: #D8B97C;
+    --line: #DCD2BF;
+    --muted: #6F6A5E;
+  }
+  body {
+    min-height: 100vh;
+    margin: 0;
+    background:
+      radial-gradient(60rem 30rem at 85% -10%, rgba(181, 138, 74, 0.16), transparent 60%),
+      radial-gradient(50rem 26rem at 0% 100%, rgba(62, 107, 90, 0.10), transparent 55%),
+      linear-gradient(180deg, #14221F 0%, #0C1614 100%);
+    font-family: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  .login-shell {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 420px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--cinnabar);
+    border-radius: 12px;
+    box-shadow: 0 40px 90px -50px rgba(0, 0, 0, 0.85);
+    padding: 32px 30px 26px;
+  }
+  .brand-row { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .brand-wave { display: inline-flex; align-items: flex-end; gap: 4px; height: 30px; }
+  .brand-wave i {
+    display: block; width: 4px; border-radius: 2px;
+    background: linear-gradient(180deg, var(--brass-soft), var(--brass));
+  }
+  .brand-wave i:nth-child(1) { height: 9px; }
+  .brand-wave i:nth-child(2) { height: 17px; }
+  .brand-wave i:nth-child(3) { height: 27px; }
+  .brand-wave i:nth-child(4) { height: 15px; }
+  .brand-wave i:nth-child(5) { height: 7px; }
+  .brand-title {
+    font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+    font-size: 1.5rem; color: var(--ink); letter-spacing: 0.06em; line-height: 1.1;
+  }
+  .brand-sub { font-size: 0.72rem; letter-spacing: 0.24em; color: var(--brass); }
+  .version-line { font-family: ui-monospace, monospace; font-size: 0.7rem; color: var(--muted); letter-spacing: 0.08em; margin-bottom: 22px; }
+  .form-label { font-weight: 600; color: #3A352B; font-size: 0.9rem; }
+  .form-control {
+    background: #FFFDF8; border-color: var(--line); border-radius: 6px; padding: 0.6rem 0.75rem;
+  }
+  .form-control:focus {
+    background: #FFFDF8; border-color: var(--cinnabar);
+    box-shadow: 0 0 0 0.2rem rgba(166, 64, 47, 0.12);
+  }
+  .btn-primary {
+    background: var(--cinnabar); border-color: var(--cinnabar); border-radius: 6px;
+    font-weight: 600; letter-spacing: 0.02em; padding: 0.62rem 1rem;
+  }
+  .btn-primary:hover, .btn-primary:focus { background: #8A3123; border-color: #8A3123; }
+  .btn-outline-secondary {
+    border-color: #C7BAA4; color: #5F584B; border-radius: 6px; font-weight: 600;
+  }
+  .btn-outline-secondary:hover { background: #6E6556; border-color: #6E6556; }
+  .alert-danger {
+    border: 1px solid #E3C3BC; border-left: 3px solid #98372C;
+    background: #FBF0ED; color: #6E2A22; border-radius: 6px; font-size: 0.9rem;
+  }
+  .hint { font-size: 0.76rem; color: var(--muted); line-height: 1.6; }
+  .divider { height: 1px; background: var(--line); margin: 18px 0 16px; }
+</style>
 </head>
-<body class="bg-light">
-<div class="container" style="max-width:420px;margin-top:10vh;">
-  <div class="card shadow-sm">
-    <div class="card-body p-4">
-      <h4 class="mb-1"><i class="fas fa-book-open me-2"></i>VoiceHub 书声</h4>
-      <div class="text-muted small mb-4">有声剧生产平台 · v__VERSION__</div>
-      <!--ERROR-->
-      <form method="post" action="/login">
-        <div class="mb-3">
-          <label class="form-label">用户名</label>
-          <input class="form-control" name="username" autocomplete="username" required autofocus>
-        </div>
-        <div class="mb-3">
-          <label class="form-label">密码</label>
-          <input class="form-control" type="password" name="password" autocomplete="current-password" required>
-        </div>
-        <button class="btn btn-primary w-100" type="submit">登录</button>
-      </form>
-      <a class="btn btn-outline-secondary w-100 mt-2" href="/api/tls/cert"
-         download="voicehub.crt">下载 HTTPS 证书</a>
-      <div class="text-muted small mt-2">首次访问请先下载并安装证书到“受信任的根证书颁发机构”。</div>
+<body>
+<div class="login-shell">
+  <div class="login-card">
+    <div class="brand-row">
+      <span class="brand-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      <div>
+        <div class="brand-title">VoiceHub 书声</div>
+        <div class="brand-sub">有声剧制作台</div>
+      </div>
     </div>
+    <div class="version-line">VOICEHUB STUDIO · v__VERSION__</div>
+    <!--ERROR-->
+    <form method="post" action="/login">
+      <div class="mb-3">
+        <label class="form-label">用户名</label>
+        <input class="form-control" name="username" autocomplete="username" required autofocus>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">密码</label>
+        <input class="form-control" type="password" name="password" autocomplete="current-password" required>
+      </div>
+      <button class="btn btn-primary w-100" type="submit">登录</button>
+    </form>
+    <div class="divider"></div>
+    <a class="btn btn-outline-secondary w-100" href="/api/tls/cert"
+       download="voicehub.crt"><i class="fas fa-download me-1"></i>下载 HTTPS 证书</a>
+    <div class="hint mt-2">首次访问请先下载并安装证书到“受信任的根证书颁发机构”。</div>
   </div>
 </div>
 </body>
