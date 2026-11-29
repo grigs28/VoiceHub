@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VoiceHub 书声</title>
-    <script>try{if(localStorage.getItem('voicehub_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}</script>
+    <script>try{var _t=localStorage.getItem('voicehub_theme');if(_t==='light')document.documentElement.removeAttribute('data-theme');else document.documentElement.setAttribute('data-theme','dark');}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -771,8 +771,8 @@
         .vh-nav-item.active { background: linear-gradient(135deg, var(--cinnabar), var(--cinnabar-dark)); color: #fff; box-shadow: 0 8px 18px rgba(13, 115, 119, 0.22); }
         .vh-nav-item.active i { color: #fff; }
         .vh-sidebar-footer { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
-        .vh-content { margin-left: var(--vh-sidebar); margin-right: var(--vh-log); max-width: none !important; width: auto; padding-left: 24px; padding-right: 24px; }
-        .navbar-console { margin-left: var(--vh-sidebar); margin-right: var(--vh-log); }
+        .vh-content { margin-left: var(--vh-sidebar); margin-right: calc(var(--vh-log) + 32px); max-width: none !important; width: auto; padding-left: 24px; padding-right: 24px; }
+        .navbar-console { margin-left: var(--vh-sidebar); margin-right: calc(var(--vh-log) + 32px); }
         .navbar-console .navbar-brand, .navbar-console .navbar-toggler, .navbar-console .navbar-nav.me-auto { display: none !important; }
         .vh-library { padding-top: 6px; }
         .vh-library-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
@@ -809,10 +809,11 @@
         .vh-phase-step.current { opacity: 1; border-color: var(--cinnabar); background: rgba(13,115,119,.06); box-shadow: inset 0 0 0 1px var(--cinnabar); }
         :root[data-theme="dark"] .vh-phase-step.current { background: rgba(45,212,191,.08); }
         .vh-log-rail {
-            position: fixed; top: 0; right: 0; bottom: 0; z-index: 1030;
+            position: fixed; top: 76px; right: 16px; bottom: 16px; z-index: 1030;
             display: flex; width: var(--vh-log); flex-direction: column;
-            background: var(--paper-card); border-left: 1px solid var(--line);
-            box-shadow: -18px 0 40px rgba(15,26,24,.07);
+            background: var(--paper-card); border: 1px solid var(--line);
+            border-radius: 12px; overflow: hidden;
+            box-shadow: 0 12px 32px rgba(15,26,24,.10);
         }
         :root[data-theme="dark"] .vh-log-rail { box-shadow: -18px 0 40px rgba(0,0,0,.35); }
         .vh-log-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
