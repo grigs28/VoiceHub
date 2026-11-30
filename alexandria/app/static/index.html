@@ -2759,10 +2759,12 @@
                             <option value="100">100 / 页</option>
                         </select>
                         <span class="vh-range-info" id="voice-page-info"></span>
-                        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="voice-prev"
-                                onclick="vhVoicePagePrev()">上一页</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="voice-next"
-                                onclick="vhVoicePageNext()">下一页</button>
+                        <div class="d-flex gap-1 ms-auto">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="voice-prev"
+                                    onclick="vhVoicePagePrev()">上一页</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="voice-next"
+                                    onclick="vhVoicePageNext()">下一页</button>
+                        </div>
                     </div>
                     <div id="voices-list"></div>
                 </div>
