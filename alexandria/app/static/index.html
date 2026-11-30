@@ -4227,17 +4227,21 @@
         let VH_VOICES = [];
         let vhVoicePage = 0;
 
+        let vhVoiceDirty = false;
+
         async function loadVoices() {
-            // Refresh voice caches so dropdowns are populated
-            try {
-                window._designedVoicesCache = await API.get('/api/voice_design/list');
-            } catch (e) { /* ignore if designer not available */ }
-            try {
-                window._cloneVoicesCache = await API.get('/api/clone_voices/list');
-            } catch (e) { /* ignore if no uploads */ }
-            try {
-                window._loraModelsCache = await API.get('/api/lora/models');
-            } catch (e) { /* ignore if no adapters */ }
+            // 旁路缓存不阻塞角色列表：先拿 voices 渲染，缓存完成后按需补刷新。
+            const cachesReady = (async () => {
+                try {
+                    window._designedVoicesCache = await API.get('/api/voice_design/list');
+                } catch (e) { /* ignore if designer not available */ }
+                try {
+                    window._cloneVoicesCache = await API.get('/api/clone_voices/list');
+                } catch (e) { /* ignore if no uploads */ }
+                try {
+                    window._loraModelsCache = await API.get('/api/lora/models');
+                } catch (e) { /* ignore if no adapters */ }
+            })();
 
             const voices = await API.get('/api/voices');
             VH_VOICES = voices;
@@ -4257,6 +4261,9 @@
             if (voices.some(v => !v.config || Object.keys(v.config).length === 0)) {
                 debouncedSaveVoices();
             }
+            cachesReady.then(() => {
+                if (!vhVoiceDirty && VH_VOICES.length) vhRenderVoicesPage();
+            });
         }
 
         function vhVoicePageSize() {
@@ -4375,6 +4382,7 @@
                 try {
                     const config = collectVoiceConfig();
                     await API.post('/api/save_voice_config', config);
+                    vhVoiceDirty = false;
                     statusEl.innerHTML = '<i class="fas fa-check text-success me-1"></i>saved';
                     setTimeout(() => { statusEl.innerHTML = ''; }, 2000);
                 } catch (e) {
@@ -4385,9 +4393,11 @@
 
         // Auto-save on any change inside the voices list
         document.getElementById('voices-list').addEventListener('change', () => {
+            vhVoiceDirty = true;
             debouncedSaveVoices();
         });
         document.getElementById('voices-list').addEventListener('input', () => {
+            vhVoiceDirty = true;
             debouncedSaveVoices();
         });
 
