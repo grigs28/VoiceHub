@@ -2572,7 +2572,8 @@
         <div id="script-tab" class="tab-content">
             <div class="vh-range-bar" id="vh-range-step3" style="display:none;">
                 <span class="vh-range-label">章节范围</span>
-                <span class="vh-range-mode">已选章节</span>
+                <select class="form-select form-select-sm vh-chapter-picker" id="vh-chapter-picker-3"
+                        style="max-width:260px;" onchange="vhChapterPickerChange(this, 3)"></select>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(3)">选择章节…</button>
                 <span class="vh-range-info" id="vh-range-info-3"></span>
             </div>
@@ -2731,7 +2732,8 @@
                     <p>Voices are detected from the generated script. Changes are saved automatically.</p>
                     <div class="vh-range-bar">
                         <span class="vh-range-label">章节范围</span>
-                        <span class="vh-range-mode">已选章节</span>
+                        <select class="form-select form-select-sm vh-chapter-picker" id="vh-chapter-picker-4"
+                                style="max-width:260px;" onchange="vhChapterPickerChange(this, 4)"></select>
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
                         <span class="vh-range-info" id="vh-range-info-4"></span>
                     </div>
@@ -3249,7 +3251,7 @@
                 <div class="card-body">
                      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                          <span class="small text-muted">章节范围</span>
-                         <select id="editor-chapter-scope" class="form-select form-select-sm" style="max-width:320px;">
+                         <select id="editor-chapter-scope" class="form-select form-select-sm vh-chapter-picker" style="max-width:320px;">
                              <option value="selected">已选章节</option>
                              <option value="all">全部章节</option>
                          </select>
@@ -3292,9 +3294,9 @@
                 <div class="card-body">
                     <div class="vh-range-bar">
                         <span class="vh-range-label">章节范围</span>
-                        <select id="vh-merge-scope" class="form-select form-select-sm" style="max-width:220px;">
+                        <select id="vh-merge-scope" class="form-select form-select-sm vh-chapter-picker"
+                                style="max-width:260px;" onchange="vhChapterPickerChange(this, 6)">
                             <option value="selected">已选章节</option>
-                            <option value="current">当前编辑器范围</option>
                             <option value="all">全部章节</option>
                         </select>
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
@@ -4515,18 +4517,8 @@
         function populateEditorChapterOptions(allChunks) {
             const sel = document.getElementById('editor-chapter-scope');
             if (!sel) return;
-            const current = sel.value || 'selected';
-            const chapters = [...new Set(allChunks
-                .filter(c => c.chapter != null)
-                .map(c => c.chapter))].sort((a, b) => a - b);
-            sel.innerHTML = '<option value="selected">已选章节</option>' +
-                '<option value="all">全部章节</option>' +
-                chapters.map(i => {
-                    const c = CHAPTERS.find(x => x.index === i);
-                    return '<option value="' + i + '">第 ' + i + ' 章' +
-                        (c ? ' ' + escapeHtml(c.title) : '') + '</option>';
-                }).join('');
-            sel.value = current;
+            sel.innerHTML = vhChapterPickerHtml();
+            sel.value = editorScope === 'all' ? 'all' : 'selected';
             if (!sel.value) sel.value = 'selected';
         }
 
@@ -7120,6 +7112,7 @@
                     !!data.include_chapter_title;
             }
             renderChapterList();
+            if (typeof vhPopulateChapterPickers === 'function') vhPopulateChapterPickers();
             if (typeof vhUpdateRangeSummaries === 'function') vhUpdateRangeSummaries();
         }
 
@@ -7194,6 +7187,59 @@
             return CHAPTERS.filter(c => c.selected);
         }
 
+        function vhChapterPickerHtml() {
+            const selected = vhSelectedChapters();
+            let firstLabel = '已选章节';
+            if (selected.length === 1) {
+                firstLabel = `已选章节（第 ${selected[0].index} 章 ${selected[0].title || ''}）`;
+            } else if (selected.length) {
+                firstLabel = `已选章节（${selected.length} 章）`;
+            }
+            return '<option value="selected">' + escapeHtml(firstLabel) + '</option>' +
+                '<option value="all">全部章节</option>' +
+                CHAPTERS.map(c => '<option value="' + c.index + '">第 ' + c.index + ' 章 ' +
+                    escapeHtml(c.title || '') + '</option>').join('');
+        }
+
+        function vhPopulateChapterPickers() {
+            ['vh-chapter-picker-3', 'vh-chapter-picker-4', 'vh-merge-scope'].forEach(id => {
+                const sel = document.getElementById(id);
+                if (!sel) return;
+                const current = sel.value;
+                sel.innerHTML = vhChapterPickerHtml();
+                sel.value = current === 'all' ? 'all' : 'selected';
+                if (!sel.value) sel.value = 'selected';
+            });
+        }
+
+        async function vhChapterPickerChange(select) {
+            const value = select.value;
+            try {
+                if (value === 'all') {
+                    await setChapterSelection('all', [], false);
+                } else if (value === 'selected') {
+                    vhPopulateChapterPickers();
+                    vhUpdateRangeSummaries();
+                    return;
+                } else {
+                    const data = await API.post('/api/chapters/selection', {
+                        mode: 'set', selected_indices: [parseInt(value, 10)]
+                    });
+                    applyChapterData(data);
+                }
+                vhPopulateChapterPickers();
+                if (typeof populateEditorChapterOptions === 'function' && editorAllChunks.length) {
+                    populateEditorChapterOptions(editorAllChunks);
+                }
+                vhUpdateRangeSummaries();
+                if (typeof loadChunks === 'function' && VH_STEP === 5) loadChunks(true);
+                const modalScope = document.getElementById('merge-scope');
+                if (modalScope) modalScope.value = select.value === 'all' ? 'all' : 'selected';
+            } catch (e) {
+                showToast('切换章节范围失败：' + e.message, 'error');
+            }
+        }
+
         function vhChaptersForMergeScope(scope) {
             if (scope === 'all') return CHAPTERS;
             if (scope === 'current') {
@@ -7258,8 +7304,9 @@
                     '<td class="small">' + (c.chars || 0) + '</td>' +
                     '<td>' + chapterStatusBadge(c.status) + '</td>' +
                     '<td class="small text-muted">' + chunkText + '</td>' +
+                    '<td><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdOnly(' + c.index + ')">仅此章</button></td>' +
                     '</tr>';
-            }).join('') : '<tr><td colspan="6" class="text-center text-muted py-3">没有章节</td></tr>';
+            }).join('') : '<tr><td colspan="7" class="text-center text-muted py-3">没有章节</td></tr>';
 
             const selected = CHAPTERS.filter(c => vhCdSelected.has(c.index));
             const chars = selected.reduce((sum, c) => sum + (c.chars || 0), 0);
@@ -7338,6 +7385,13 @@
             const applyBtn = document.getElementById('vh-cd-apply');
             if (applyBtn) applyBtn.textContent = VH_CD_CONTEXT === 'pipeline' ? '开始转录' : '应用';
             bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('chapterDrawer')).show();
+        }
+
+        async function vhCdOnly(index) {
+            vhCdSelected = new Set([index]);
+            vhCdRender();
+            if (VH_CD_CONTEXT === 'pipeline') return;
+            await vhCdApply();
         }
 
         async function vhCdApply() {
@@ -7484,8 +7538,14 @@
             const editorScopeSel = document.getElementById('editor-chapter-scope');
             if (editorScopeSel) {
                 editorScopeSel.addEventListener('change', (e) => {
-                    editorScope = e.target.value;
-                    loadChunks(true);
+                    const value = e.target.value;
+                    if (value === 'all' || value === 'selected') {
+                        editorScope = value;
+                        loadChunks(true);
+                        return;
+                    }
+                    editorScope = 'selected';
+                    vhChapterPickerChange(e.target);
                 });
             }
             loadChapters(true);
@@ -8866,7 +8926,6 @@
                         <label class="form-label">章节范围</label>
                         <select id="merge-scope" class="form-select">
                             <option value="selected">已选章节</option>
-                            <option value="current">当前编辑器范围</option>
                             <option value="all">全部章节</option>
                         </select>
                     </div>
@@ -9039,6 +9098,7 @@
                             <th style="width:80px;">字数</th>
                             <th style="width:90px;">状态</th>
                             <th style="width:80px;">分段</th>
+                            <th style="width:80px;">操作</th>
                         </tr>
                     </thead>
                     <tbody id="vh-cd-body"></tbody>
