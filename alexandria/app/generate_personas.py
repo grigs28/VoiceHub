@@ -6,11 +6,16 @@ import re
 import argparse
 import shutil
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from openai import OpenAI
 
 from tts import TTSEngine, sanitize_filename
 from utils import atomic_json_write as _atomic_json_write
 from persona_prompts import PERSONA_SYSTEM_PROMPT, PERSONA_USER_PROMPT, PERSONA_ADVANCED_PROMPT
+
+# 多线程生成时保护 voice_config 与 manifest 的读改写
+_PREVIEW_LOCK = threading.Lock()
 
 
 def extract_json_object(text):
@@ -472,69 +477,71 @@ def _save_generated_preview(root, engine, voice_config, speaker, description, re
         except Exception as e:
             print(f"Warning: Could not copy preview for {speaker}: {e}")
 
-        voice_entry = voice_config.get(speaker, {})
-        voice_entry.update({
-            "type": "clone",
-            "ref_audio": os.path.relpath(dest_path, root).replace('\\\\', '/'),
-            "ref_text": ref_text,
-            "description": description,
-            "character_style": description,
-            "seed": -1,
-            "persona_fallback": bool(fallback)
-        })
-        voice_config[speaker] = voice_entry
-
-        meta_path = os.path.join(dest_dir, f"{voice_id}_meta.json")
-        _atomic_json_write({"description": description, "ref_text": ref_text, "preview": os.path.relpath(dest_path, root)}, meta_path)
-
-        try:
-            manifest_path = os.path.join(dest_dir, 'manifest.json')
-            manifest = []
-            if os.path.exists(manifest_path):
-                try:
-                    with open(manifest_path, 'r', encoding='utf-8') as mf:
-                        manifest = json.load(mf)
-                except Exception:
-                    manifest = []
-
-            stale_entries = [entry for entry in manifest if entry.get("name") == speaker]
-            manifest = [entry for entry in manifest if entry.get("name") != speaker]
-            for stale in stale_entries:
-                stale_filename = stale.get("filename") or ""
-                if stale_filename:
-                    stale_path = os.path.join(dest_dir, stale_filename)
-                    if os.path.exists(stale_path) and os.path.abspath(stale_path) != os.path.abspath(dest_path):
-                        try:
-                            os.remove(stale_path)
-                        except OSError:
-                            pass
-                stale_meta = stale.get("id")
-                if stale_meta:
-                    stale_meta_path = os.path.join(dest_dir, f"{stale_meta}_meta.json")
-                    if os.path.exists(stale_meta_path):
-                        try:
-                            os.remove(stale_meta_path)
-                        except OSError:
-                            pass
-
-            manifest.append({
-                "id": voice_id,
-                "name": speaker,
+        with _PREVIEW_LOCK:
+            voice_entry = voice_config.get(speaker, {})
+            voice_entry.update({
+                "type": "clone",
+                "ref_audio": os.path.relpath(dest_path, root).replace('\\\\', '/'),
+                "ref_text": ref_text,
                 "description": description,
-                "sample_text": ref_text,
-                "filename": os.path.basename(dest_path)
+                "character_style": description,
+                "seed": -1,
+                "persona_fallback": bool(fallback)
             })
-            _atomic_json_write(manifest, manifest_path)
-        except Exception as e:
-            print(f"Warning: could not update manifest for {speaker}: {e}")
+            voice_config[speaker] = voice_entry
+
+            meta_path = os.path.join(dest_dir, f"{voice_id}_meta.json")
+            _atomic_json_write({"description": description, "ref_text": ref_text, "preview": os.path.relpath(dest_path, root)}, meta_path)
+
+            try:
+                manifest_path = os.path.join(dest_dir, 'manifest.json')
+                manifest = []
+                if os.path.exists(manifest_path):
+                    try:
+                        with open(manifest_path, 'r', encoding='utf-8') as mf:
+                            manifest = json.load(mf)
+                    except Exception:
+                        manifest = []
+
+                stale_entries = [entry for entry in manifest if entry.get("name") == speaker]
+                manifest = [entry for entry in manifest if entry.get("name") != speaker]
+                for stale in stale_entries:
+                    stale_filename = stale.get("filename") or ""
+                    if stale_filename:
+                        stale_path = os.path.join(dest_dir, stale_filename)
+                        if os.path.exists(stale_path) and os.path.abspath(stale_path) != os.path.abspath(dest_path):
+                            try:
+                                os.remove(stale_path)
+                            except OSError:
+                                pass
+                    stale_meta = stale.get("id")
+                    if stale_meta:
+                        stale_meta_path = os.path.join(dest_dir, f"{stale_meta}_meta.json")
+                        if os.path.exists(stale_meta_path):
+                            try:
+                                os.remove(stale_meta_path)
+                            except OSError:
+                                pass
+
+                manifest.append({
+                    "id": voice_id,
+                    "name": speaker,
+                    "description": description,
+                    "sample_text": ref_text,
+                    "filename": os.path.basename(dest_path)
+                })
+                _atomic_json_write(manifest, manifest_path)
+            except Exception as e:
+                print(f"Warning: could not update manifest for {speaker}: {e}")
 
         print(f"Persona generated and preview saved for {speaker}: {dest_path}")
         return True
     except Exception as e:
         print(f"Error generating voice preview for {speaker}: {e}")
-        voice_entry = voice_config.get(speaker, {})
-        voice_entry.update({"type": "design", "description": description, "ref_text": ref_text})
-        voice_config[speaker] = voice_entry
+        with _PREVIEW_LOCK:
+            voice_entry = voice_config.get(speaker, {})
+            voice_entry.update({"type": "design", "description": description, "ref_text": ref_text})
+            voice_config[speaker] = voice_entry
         return False
 
 
@@ -651,6 +658,7 @@ def main():
     parser.add_argument("--speakers", default="", help="Optional comma-separated speaker allowlist")
     parser.add_argument("--chapters", default="", help="Optional comma-separated chapter index allowlist")
     parser.add_argument("--narration-window", type=int, default=4, help="How many preceding narrator lines to include as intro context")
+    parser.add_argument("--workers", type=int, default=0, help="Concurrent persona workers; 0 = auto (ImageHub: 2, local: 1)")
     args = parser.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -873,81 +881,110 @@ def main():
     unique_speakers = [s for s in remaining_speakers if s not in resolved_aliases]
     print(f"Generating personas for {len(unique_speakers)} unique speakers...")
 
-    for speaker in unique_speakers:
+    if args.workers and args.workers > 0:
+        workers = max(1, min(int(args.workers), 4))
+    else:
+        # ImageHub 的 Design 请求会在两个 worker 间轮询，可并行吃 GPU0/1
+        workers = 2 if tts_cfg.get("mode") == "imagehub" else 1
+    workers = min(workers, max(1, len(unique_speakers)))
+    print(f"Persona workers: {workers}")
+
+    def _generate_one(speaker):
         lines = samples.get(speaker, [])
-        try:
-            print(f"Generating persona for: {speaker} ({len(lines)} lines samples)")
+        print(f"Generating persona for: {speaker} ({len(lines)} lines samples)")
 
-            sample_text = "\n".join(lines[:8])
-            intro_ctx = narrator_context.get(speaker, [])
-            intro_blob = "\n".join(intro_ctx) if intro_ctx else "(No nearby narrator intro lines found.)"
+        sample_text = "\n".join(lines[:8])
+        intro_ctx = narrator_context.get(speaker, [])
+        intro_blob = "\n".join(intro_ctx) if intro_ctx else "(No nearby narrator intro lines found.)"
 
-            user_prompt = persona_user.format(
-                speaker=speaker,
-                narrator_context=intro_blob,
-                sample_lines=sample_text
+        user_prompt = persona_user.format(
+            speaker=speaker,
+            narrator_context=intro_blob,
+            sample_lines=sample_text
+        )
+        user_prompt += "\n请使用中文。description 不超过 80 字，ref_text 不超过 40 字，只输出一个 JSON 对象。"
+
+        def _call_persona(prompt, max_tokens):
+            response = client.chat.completions.create(
+                model=model_name,
+                messages=[
+                    {"role": "system", "content": persona_system},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.3,
+                max_tokens=max_tokens,
             )
-            user_prompt += "\n请使用中文。description 不超过 80 字，ref_text 不超过 40 字，只输出一个 JSON 对象。"
+            choice = response.choices[0]
+            return (choice.message.content or "").strip(), getattr(choice, "finish_reason", "")
 
-            def _call_persona(prompt, max_tokens):
-                response = client.chat.completions.create(
-                    model=model_name,
-                    messages=[
-                        {"role": "system", "content": persona_system},
-                        {"role": "user", "content": prompt}
-                    ],
-                    temperature=0.3,
-                    max_tokens=max_tokens,
-                )
-                choice = response.choices[0]
-                return (choice.message.content or "").strip(), getattr(choice, "finish_reason", "")
+        text, finish_reason = _call_persona(user_prompt, 1200)
+        parsed = extract_json_object(text)
+        if parsed is None or finish_reason == "length":
+            print(f"Warning: LLM JSON incomplete for {speaker} (finish_reason={finish_reason}). Retrying once...")
+            retry_prompt = user_prompt + "\n上一次输出被截断或格式不完整。请进一步缩短内容，必须输出完整 JSON。"
+            text2, finish2 = _call_persona(retry_prompt, 1600)
+            parsed2 = extract_json_object(text2)
+            if parsed2 is not None:
+                parsed = parsed2
+                text = text2
+                finish_reason = finish2
 
-            text, finish_reason = _call_persona(user_prompt, 1200)
-            parsed = extract_json_object(text)
-            if parsed is None or finish_reason == "length":
-                print(f"Warning: LLM JSON incomplete for {speaker} (finish_reason={finish_reason}). Retrying once...")
-                retry_prompt = user_prompt + "\n上一次输出被截断或格式不完整。请进一步缩短内容，必须输出完整 JSON。"
-                text2, finish2 = _call_persona(retry_prompt, 1600)
-                parsed2 = extract_json_object(text2)
-                if parsed2 is not None:
-                    parsed = parsed2
-                    text = text2
-                    finish_reason = finish2
+        description = ""
+        ref_text = ""
+        if parsed:
+            description = str(parsed.get("description", "") or "").strip()
+            ref_text = str(parsed.get("ref_text", "") or "").strip()
+        if not description:
+            description = salvage_json_string_field(text, "description")
+        if not ref_text:
+            ref_text = salvage_json_string_field(text, "ref_text")
 
-            description = ""
-            ref_text = ""
-            if parsed:
-                description = str(parsed.get("description", "") or "").strip()
-                ref_text = str(parsed.get("ref_text", "") or "").strip()
-            if not description:
-                description = salvage_json_string_field(text, "description")
-            if not ref_text:
-                ref_text = salvage_json_string_field(text, "ref_text")
+        fallback_used = False
+        if not description:
+            print(f"Warning: LLM did not return parseable JSON for {speaker}. Response preview:\n{text[:300]}")
+            description, ref_text = _fallback_compiled_persona({
+                "name": speaker,
+                "sample_lines": lines
+            })
+            fallback_used = True
 
-            fallback_used = False
-            if not description:
-                print(f"Warning: LLM did not return parseable JSON for {speaker}. Response preview:\n{text[:300]}")
-                description, ref_text = _fallback_compiled_persona({
-                    "name": speaker,
-                    "sample_lines": lines
-                })
-                fallback_used = True
+        if not ref_text:
+            ref_text = pick_ref_text(lines)
 
-            if not ref_text:
-                ref_text = pick_ref_text(lines)
+        # Generate and save voice preview
+        _save_generated_preview(root, engine, voice_config, speaker, description, ref_text,
+                                fallback=fallback_used)
 
-            # Generate and save voice preview
-            _save_generated_preview(root, engine, voice_config, speaker, description, ref_text,
-                                    fallback=fallback_used)
+        time.sleep(0.5)
 
-            time.sleep(0.5)
+    def _persist():
+        with _PREVIEW_LOCK:
+            _atomic_json_write(voice_config, voice_config_path)
 
-        except Exception as e:
-            print(f"Unhandled error for {speaker}: {e}")
+    if workers <= 1:
+        for speaker in unique_speakers:
+            try:
+                _generate_one(speaker)
+            except Exception as e:
+                print(f"Unhandled error for {speaker}: {e}")
+            _persist()
+    else:
+        done = 0
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(_generate_one, s): s for s in unique_speakers}
+            for fut in as_completed(futures):
+                speaker = futures[fut]
+                try:
+                    fut.result()
+                except Exception as e:
+                    print(f"Unhandled error for {speaker}: {e}")
+                _persist()
+                done += 1
+                print(f"Persona progress: {done}/{len(unique_speakers)} saved")
 
     # Persist voice_config
     try:
-        _atomic_json_write(voice_config, voice_config_path)
+        _persist()
         print(f"Updated voice_config saved to {voice_config_path}")
     except Exception as e:
         print(f"Failed to save voice_config.json: {e}")

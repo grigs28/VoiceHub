@@ -833,23 +833,15 @@ class TTSEngine:
     def _imagehub_generate_design(self, description, sample_text,
                                   language=None, seed=-1):
         lang = language or self._language
-        r = self._imagehub_post("/api/tts/voices/design", {
-            "description": description, "sample_text": sample_text,
-            "name": "design", "language": lang})
+        # 走 /api/tts/speak：ImageHub 未指定 lane 时会在两个 worker 间轮询，
+        # 这样并行的角色音色生成可以同时用到 GPU0/1。
+        r = self._imagehub_post("/api/tts/speak", {
+            "variant": "design", "text": sample_text, "language": lang,
+            "speaker": None, "instruct": description})
         if r.status_code != 200:
             raise RuntimeError(
                 f"ImageHub 设计音色失败: {r.status_code} "
                 f"{self._imagehub_detail(r)}")
-        data = r.json() or {}
-        voice_id = data.get("id")
-        if not voice_id:
-            raise RuntimeError("ImageHub 设计音色失败: 未返回 voice_id")
-        audio = self._imagehub_get(
-            f"/api/tts/clone_voices/{voice_id}/audio", timeout=180)
-        if audio.status_code != 200:
-            raise RuntimeError(
-                f"下载设计音色失败: {audio.status_code} "
-                f"{self._imagehub_detail(audio)}")
         previews_dir = os.path.join(
             os.path.dirname(os.path.dirname(__file__)),
             "designed_voices", "previews")
@@ -857,10 +849,12 @@ class TTSEngine:
         filename = f"preview_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}.wav"
         path = os.path.join(previews_dir, filename)
         with open(path, "wb") as f:
-            f.write(audio.content)
-        self._imagehub_voice_ids[hashlib.sha256(audio.content).hexdigest()] = \
-            voice_id
-        return path, 24000
+            f.write(r.content)
+        try:
+            sr = int(sf.info(path).samplerate)
+        except Exception:
+            sr = 24000
+        return path, sr
 
     def _imagehub_batch(self, chunks, voice_config, output_dir, batch_seed=-1):
         results = {"completed": [], "failed": []}

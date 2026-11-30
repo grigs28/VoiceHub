@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.59"
+APP_VERSION = "0.0.60"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -949,6 +949,7 @@ class TTSConfig(BaseModel):
     device: str = "auto"  # local mode: "auto", "cuda:0", "cpu", etc.
     language: str = "English"  # TTS language
     parallel_workers: int = 2  # concurrent TTS workers
+    imagehub_batch_items: int = 6  # ImageHub: items per batch request (2 workers × up to 3)
     batch_seed: Optional[int] = None  # Single seed for batch mode, None/-1 = random
     compile_codec: bool = False  # torch.compile the codec for ~3-4x batch throughput (slow first run)
     sub_batch_enabled: bool = True  # split batch by text length to reduce padding waste
@@ -1490,7 +1491,10 @@ def _pipeline_audio_stage(chapters_with_script):
         else:
             seed = tts_cfg.get("batch_seed")
             seed = -1 if seed is None or seed == "" else int(seed)
-            batch_size = max(1, int(tts_cfg.get("parallel_workers", 4) or 4))
+            if mode == "imagehub":
+                batch_size = max(1, min(int(tts_cfg.get("imagehub_batch_items", 6) or 6), 12))
+            else:
+                batch_size = max(1, int(tts_cfg.get("parallel_workers", 4) or 4))
             results = project_manager.generate_chunks_batch(
                 indices, seed, batch_size, progress_callback,
                 batch_group_by_type=bool(tts_cfg.get("batch_group_by_type", False)),
@@ -3321,7 +3325,10 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
                 seed_val = tts_cfg.get("batch_seed")
                 if seed_val is not None and seed_val != "":
                     batch_seed = int(seed_val)
-                batch_size = max(1, tts_cfg.get("parallel_workers", 4))
+                if tts_cfg.get("mode") == "imagehub":
+                    batch_size = max(1, min(int(tts_cfg.get("imagehub_batch_items", 6) or 6), 12))
+                else:
+                    batch_size = max(1, tts_cfg.get("parallel_workers", 4))
                 batch_group_by_type = tts_cfg.get("batch_group_by_type", False)
         except (json.JSONDecodeError, ValueError):
             pass
