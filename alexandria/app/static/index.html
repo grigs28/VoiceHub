@@ -1391,6 +1391,13 @@
         .vh-range-label { color: var(--muted); font-size: var(--fs-small); }
         .vh-range-mode { color: var(--ink); font-size: var(--fs-small); font-weight: 600; }
         .vh-range-info { color: var(--muted); font-size: var(--fs-small); }
+        .vh-voice-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
         .vh-chapter-drawer {
             --bs-offcanvas-width: min(760px, 96vw);
             background: var(--surface);
@@ -2740,6 +2747,22 @@
                         </div>
                         <button class="btn btn-outline-danger" id="btn-cancel-personas" onclick="cancelPersonas()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button>
                         <span id="persona-status" class="text-muted small"></span>
+                    </div>
+                    <div class="vh-voice-toolbar" id="voice-toolbar" style="display:none;">
+                        <input type="search" class="form-control form-control-sm" id="voice-search"
+                               placeholder="搜索角色名" style="max-width:240px;"
+                               oninput="vhVoicePage = 0; vhRenderVoicesPage()">
+                        <select class="form-select form-select-sm" id="voice-page-size"
+                                style="max-width:110px;" onchange="vhVoicePage = 0; vhRenderVoicesPage()">
+                            <option value="20" selected>20 / 页</option>
+                            <option value="50">50 / 页</option>
+                            <option value="100">100 / 页</option>
+                        </select>
+                        <span class="vh-range-info" id="voice-page-info"></span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="voice-prev"
+                                onclick="vhVoicePagePrev()">上一页</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="voice-next"
+                                onclick="vhVoicePageNext()">下一页</button>
                     </div>
                     <div id="voices-list"></div>
                 </div>
@@ -4199,6 +4222,9 @@
             debouncedSaveVoices();
         };
 
+        let VH_VOICES = [];
+        let vhVoicePage = 0;
+
         async function loadVoices() {
             // Refresh voice caches so dropdowns are populated
             try {
@@ -4212,18 +4238,69 @@
             } catch (e) { /* ignore if no adapters */ }
 
             const voices = await API.get('/api/voices');
+            VH_VOICES = voices;
             // Cache simple names for alias dropdowns
             window._voicesNames = voices.map(v => v.name);
-            const container = document.getElementById('voices-list');
+            const toolbar = document.getElementById('voice-toolbar');
+            if (toolbar) toolbar.style.display = voices.length ? '' : 'none';
             if (voices.length === 0) {
-                container.innerHTML = '<div class="alert alert-info">No voices found. Generate a script first.</div>';
+                document.getElementById('voices-list').innerHTML =
+                    '<div class="alert alert-info">No voices found. Generate a script first.</div>';
                 return;
             }
-            container.innerHTML = voices.map((v, i) => createVoiceCard(v, i)).join('');
+            vhVoicePage = 0;
+            vhRenderVoicesPage();
 
             // If any voice has no saved config, save defaults immediately
             if (voices.some(v => !v.config || Object.keys(v.config).length === 0)) {
                 debouncedSaveVoices();
+            }
+        }
+
+        function vhVoicePageSize() {
+            const el = document.getElementById('voice-page-size');
+            return Math.max(1, parseInt(el ? el.value : '20', 10) || 20);
+        }
+
+        function vhVoiceFiltered() {
+            const q = (document.getElementById('voice-search')?.value || '').trim().toLowerCase();
+            return VH_VOICES.filter(v => !q || (v.name || '').toLowerCase().includes(q));
+        }
+
+        function vhRenderVoicesPage() {
+            const container = document.getElementById('voices-list');
+            if (!container) return;
+            const filtered = vhVoiceFiltered();
+            const size = vhVoicePageSize();
+            const pages = Math.max(1, Math.ceil(filtered.length / size));
+            if (vhVoicePage >= pages) vhVoicePage = pages - 1;
+            if (vhVoicePage < 0) vhVoicePage = 0;
+            const start = vhVoicePage * size;
+            const slice = filtered.slice(start, start + size);
+            container.innerHTML = slice.length
+                ? slice.map((v, i) => createVoiceCard(v, start + i)).join('')
+                : '<div class="alert alert-info">没有匹配的角色。</div>';
+            const info = document.getElementById('voice-page-info');
+            if (info) info.textContent = `共 ${filtered.length} 个角色 · 第 ${vhVoicePage + 1}/${pages} 页`;
+            const prev = document.getElementById('voice-prev');
+            const next = document.getElementById('voice-next');
+            if (prev) prev.disabled = vhVoicePage <= 0;
+            if (next) next.disabled = vhVoicePage >= pages - 1;
+        }
+
+        function vhVoicePagePrev() {
+            if (vhVoicePage > 0) {
+                vhVoicePage -= 1;
+                vhRenderVoicesPage();
+            }
+        }
+
+        function vhVoicePageNext() {
+            const size = vhVoicePageSize();
+            const pages = Math.max(1, Math.ceil(vhVoiceFiltered().length / size));
+            if (vhVoicePage < pages - 1) {
+                vhVoicePage += 1;
+                vhRenderVoicesPage();
             }
         }
 
