@@ -14,7 +14,7 @@ from fastapi import (FastAPI, UploadFile, File, Form, HTTPException,
                      BackgroundTasks, Request)
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response, RedirectResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from starlette.middleware.base import BaseHTTPMiddleware
 from typing import List, Optional, Dict
 import re
@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.58"
+APP_VERSION = "0.0.59"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -998,6 +998,14 @@ class VoiceConfigItem(BaseModel):
     description: Optional[str] = ""  # voice description (for design type)
     alias_of: Optional[str] = None
     persona_fallback: Optional[bool] = None
+
+    @field_validator("seed", mode="before")
+    @classmethod
+    def _seed_to_str(cls, value):
+        """旧配置里的 seed 可能是整数 -1，统一转成字符串再落库。"""
+        if value is None or value == "":
+            return "-1"
+        return str(value)
 
 class ChunkUpdate(BaseModel):
     text: Optional[str] = None

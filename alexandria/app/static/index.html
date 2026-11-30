@@ -3542,7 +3542,19 @@
                 if (res.ok) return;
                 try {
                     const body = await res.json();
-                    throw new Error(body.detail || res.statusText);
+                    const detail = body.detail;
+                    if (Array.isArray(detail)) {
+                        const msg = detail.map(d => {
+                            const loc = Array.isArray(d.loc)
+                                ? d.loc.filter(x => x !== 'body').join('.') : '';
+                            return (loc ? loc + '：' : '') + (d.msg || JSON.stringify(d));
+                        }).join('；');
+                        throw new Error(msg || res.statusText);
+                    }
+                    throw new Error(
+                        typeof detail === 'string' && detail
+                            ? detail
+                            : (detail ? JSON.stringify(detail) : res.statusText));
                 } catch (e) {
                     if (e.message) throw e;
                     throw new Error(res.statusText);
@@ -4439,7 +4451,7 @@
             const cfg = Object.assign({}, VH_EDIT_VOICE_CFG, {
                 type,
                 character_style: document.getElementById('ve-style').value.trim(),
-                seed: VH_EDIT_VOICE_CFG.seed ?? '-1'
+                seed: String(VH_EDIT_VOICE_CFG.seed ?? '-1')
             });
             if (type === 'custom') cfg.voice = document.getElementById('ve-voice').value;
             if (type === 'clone') {
