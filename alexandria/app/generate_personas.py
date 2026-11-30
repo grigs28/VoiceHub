@@ -50,6 +50,21 @@ def extract_json_object(text):
         return None
 
 
+def salvage_json_string_field(text, field):
+    """从被截断的 JSON 中尽量恢复一个字符串字段。"""
+    if not text:
+        return ""
+    pattern = r'"' + re.escape(field) + r'"\s*:\s*"((?:\\.|[^"\\])*)'
+    match = re.search(pattern, text, re.S)
+    if not match:
+        return ""
+    raw = match.group(1)
+    try:
+        return json.loads('"' + raw + '"').strip()
+    except Exception:
+        return raw.replace('\\n', '\n').replace('\\"', '"').strip()
+
+
 def normalize_speaker_name(name):
     if not isinstance(name, str):
         return ""
@@ -431,18 +446,19 @@ def _compile_character_prompt(character_ref, prompt_template=None):
 
 
 def _fallback_compiled_persona(character_ref):
-    name = character_ref.get("name", "Character")
+    name = character_ref.get("name", "角色")
     parts = []
     for key in ("voice_clues", "personality", "features"):
         parts.extend(character_ref.get(key, [])[:5])
-    description = f"{name} has a clear, natural audiobook voice."
     if parts:
-        description = f"{name} should sound like: " + "; ".join(parts[:10]) + "."
+        description = f"{name}：声音" + "；".join(str(p) for p in parts[:10]) + "。"
+    else:
+        description = f"{name}：声音自然清晰，适合有声书叙述，语气平稳，语速中等。"
     ref_text = pick_ref_text(character_ref.get("sample_lines", []))
     return description, ref_text
 
 
-def _save_generated_preview(root, engine, voice_config, speaker, description, ref_text):
+def _save_generated_preview(root, engine, voice_config, speaker, description, ref_text, fallback=False):
     try:
         wav_path, sr = engine.generate_voice_design(description=description, sample_text=ref_text)
         dest_dir = os.path.join(root, "designed_voices")
@@ -463,7 +479,8 @@ def _save_generated_preview(root, engine, voice_config, speaker, description, re
             "ref_text": ref_text,
             "description": description,
             "character_style": description,
-            "seed": -1
+            "seed": -1,
+            "persona_fallback": bool(fallback)
         })
         voice_config[speaker] = voice_entry
 
@@ -726,6 +743,11 @@ def main():
         def _voice_complete(cfg):
             if not isinstance(cfg, dict) or not cfg:
                 return False
+            if cfg.get("persona_fallback"):
+                return False
+            text = str(cfg.get("character_style") or cfg.get("description") or "")
+            if "has a clear, natural audiobook voice" in text:
+                return False
             if (cfg.get("alias_of") or "").strip():
                 return True
             vtype = cfg.get("type", "custom")
@@ -865,38 +887,58 @@ def main():
                 narrator_context=intro_blob,
                 sample_lines=sample_text
             )
+            user_prompt += "\n请使用中文。description 不超过 80 字，ref_text 不超过 40 字，只输出一个 JSON 对象。"
 
-            response = client.chat.completions.create(
-                model=model_name,
-                messages=[
-                    {"role": "system", "content": persona_system},
-                    {"role": "user", "content": user_prompt}
-                ],
-                temperature=0.3,
-                max_tokens=400,
-            )
+            def _call_persona(prompt, max_tokens):
+                response = client.chat.completions.create(
+                    model=model_name,
+                    messages=[
+                        {"role": "system", "content": persona_system},
+                        {"role": "user", "content": prompt}
+                    ],
+                    temperature=0.3,
+                    max_tokens=max_tokens,
+                )
+                choice = response.choices[0]
+                return (choice.message.content or "").strip(), getattr(choice, "finish_reason", "")
 
-            text = response.choices[0].message.content.strip()
+            text, finish_reason = _call_persona(user_prompt, 1200)
             parsed = extract_json_object(text)
+            if parsed is None or finish_reason == "length":
+                print(f"Warning: LLM JSON incomplete for {speaker} (finish_reason={finish_reason}). Retrying once...")
+                retry_prompt = user_prompt + "\n上一次输出被截断或格式不完整。请进一步缩短内容，必须输出完整 JSON。"
+                text2, finish2 = _call_persona(retry_prompt, 1600)
+                parsed2 = extract_json_object(text2)
+                if parsed2 is not None:
+                    parsed = parsed2
+                    text = text2
+                    finish_reason = finish2
+
             description = ""
             ref_text = ""
             if parsed:
                 description = str(parsed.get("description", "") or "").strip()
                 ref_text = str(parsed.get("ref_text", "") or "").strip()
+            if not description:
+                description = salvage_json_string_field(text, "description")
+            if not ref_text:
+                ref_text = salvage_json_string_field(text, "ref_text")
 
+            fallback_used = False
             if not description:
                 print(f"Warning: LLM did not return parseable JSON for {speaker}. Response preview:\n{text[:300]}")
-                # Fallback to compiled fallback persona
                 description, ref_text = _fallback_compiled_persona({
                     "name": speaker,
                     "sample_lines": lines
                 })
+                fallback_used = True
 
             if not ref_text:
                 ref_text = pick_ref_text(lines)
 
             # Generate and save voice preview
-            _save_generated_preview(root, engine, voice_config, speaker, description, ref_text)
+            _save_generated_preview(root, engine, voice_config, speaker, description, ref_text,
+                                    fallback=fallback_used)
 
             time.sleep(0.5)
 

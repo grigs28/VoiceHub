@@ -4426,6 +4426,7 @@
                 aliasSel.insertAdjacentHTML('beforeend',
                     '<option value="' + escapeHtml(cfg.alias_of) + '" selected>' + escapeHtml(cfg.alias_of) + '</option>');
             }
+            aliasSel.insertAdjacentHTML('beforeend', '<option value="__new__">＋ 新建别名目标…</option>');
             vhVoiceEditTypeChange();
             bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
         }
@@ -4445,11 +4446,27 @@
             }
             if (type === 'design') cfg.description = document.getElementById('ve-description').value.trim();
             if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
-            const alias = document.getElementById('ve-alias').value;
+            let alias = document.getElementById('ve-alias').value;
+            const payload = {};
+            if (alias === '__new__') {
+                const newName = (window.prompt('输入新的别名目标名称') || '').trim();
+                if (!newName) return;
+                if (newName === name) {
+                    showToast('别名目标不能是角色自己', 'warning');
+                    return;
+                }
+                if (!(window._voicesNames || []).includes(newName)) {
+                    const targetCfg = Object.assign({}, cfg);
+                    delete targetCfg.alias_of;
+                    payload[newName] = targetCfg;
+                }
+                alias = newName;
+            }
             if (alias) cfg.alias_of = alias;
             else delete cfg.alias_of;
+            payload[name] = cfg;
             try {
-                await API.post('/api/save_voice_config', {[name]: cfg});
+                await API.post('/api/save_voice_config', payload);
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
                 await loadVoices();
                 showToast('已保存角色音色：' + name, 'success');
