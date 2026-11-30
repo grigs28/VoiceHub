@@ -4252,6 +4252,9 @@
                 } catch (e) { /* ignore if no adapters */ }
             })();
 
+            if (!CHAPTERS.length && typeof loadChapters === 'function') {
+                await loadChapters(true);
+            }
             const selected = CHAPTERS.filter(c => c.selected).map(c => c.index);
             const allSelected = !CHAPTERS.length || selected.length === CHAPTERS.length;
             const namesPromise = API.get('/api/voices?names_only=1').catch(() => []);
