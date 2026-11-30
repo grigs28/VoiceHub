@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.41"
+APP_VERSION = "0.0.42"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1328,6 +1328,31 @@ def _pipeline_ensure_chapters():
     return doc
 
 
+def _pipeline_assemble_script_from_parts(selected=None):
+    """把已完成章节的 script_parts 拼成 annotated_script.json（中断后也能查看结果）。"""
+    doc = _load_json_file(CHAPTERS_PATH, {}) or {}
+    wanted = set(selected or [])
+    entries = []
+    for ch in doc.get("chapters", []):
+        try:
+            idx = int(ch.get("index"))
+        except (TypeError, ValueError):
+            continue
+        if wanted and idx not in wanted:
+            continue
+        part = os.path.join(SCRIPT_PARTS_DIR, f"chapter_{idx:05d}.json")
+        if not os.path.exists(part):
+            continue
+        data = _load_json_file(part, [])
+        if isinstance(data, list):
+            entries.extend(data)
+    if not entries:
+        return 0
+    atomic_json_write(entries, SCRIPT_PATH)
+    _pipeline_log(f"已从章节分片组装标注脚本：{len(entries)} 条")
+    return len(entries)
+
+
 def _pipeline_script_stage(doc, selected):
     progress = _load_chapter_progress()
 
@@ -1335,6 +1360,10 @@ def _pipeline_script_stage(doc, selected):
         return (progress.get(str(index)) or {}).get("status", "pending")
 
     script_ok = os.path.exists(SCRIPT_PATH) and os.path.getsize(SCRIPT_PATH) > 2
+    if not script_ok:
+        # 上次中断时已完成的章节分片先组装出来，保证“查看解析结果”有内容。
+        _pipeline_assemble_script_from_parts(selected)
+        script_ok = os.path.exists(SCRIPT_PATH) and os.path.getsize(SCRIPT_PATH) > 2
     pending = [i for i in selected if status(i) != "done"]
     if not pending and script_ok:
         _pipeline_log("脚本已完成，跳过生成")
@@ -1349,8 +1378,14 @@ def _pipeline_script_stage(doc, selected):
     if doc.get("include_chapter_title"):
         cmd.append("--include-chapter-title")
     run_process(cmd, "script")
-    if _pipeline_cancelled():
-        return
+    child_stopped = bool(process_state["script"].get("cancel"))
+    if child_stopped:
+        process_state["pipeline"]["cancel"] = True
+    _pipeline_assemble_script_from_parts(selected)
+    if child_stopped or _pipeline_cancelled():
+        raise RuntimeError("已取消")
+    if not os.path.exists(SCRIPT_PATH) or os.path.getsize(SCRIPT_PATH) <= 2:
+        raise RuntimeError("脚本为空，已停止后续步骤")
     progress = _load_chapter_progress()
     failed = [i for i in targets
               if (progress.get(str(i)) or {}).get("status") == "failed"]
@@ -1381,8 +1416,11 @@ def _pipeline_voice_stage(chapters_with_script):
     if chapters_with_script:
         cmd.extend(["--chapters", ",".join(str(i) for i in chapters_with_script)])
     run_process(cmd, "persona")
-    if _pipeline_cancelled():
-        return
+    child_stopped = bool(process_state["persona"].get("cancel"))
+    if child_stopped:
+        process_state["pipeline"]["cancel"] = True
+    if child_stopped or _pipeline_cancelled():
+        raise RuntimeError("已取消")
     _pipeline_log("角色音色生成结束")
 
 
@@ -1411,11 +1449,19 @@ def _pipeline_audio_stage(chapters_with_script):
     audio_state["logs"] = TaskLog("audio")
     audio_state["logs"].append(f"一键转录：开始渲染 {len(indices)} 个分段")
 
+    last_progress = {"completed": -1, "failed": -1}
+
     def progress_callback(completed, failed, total):
+        if (completed == last_progress["completed"]
+                and failed == last_progress["failed"]):
+            return
+        last_progress["completed"] = completed
+        last_progress["failed"] = failed
         done = completed + failed
-        if done == total or done % 10 == 0:
+        if done == total or done % 10 == 0 or failed != last_progress.get("last_failed", 0):
             audio_state["logs"].append(
                 f"Progress: {done}/{total} ({completed} done, {failed} failed)")
+            last_progress["last_failed"] = failed
 
     def cancel_check():
         return _pipeline_cancelled() or bool(audio_state.get("cancel"))
@@ -1423,6 +1469,7 @@ def _pipeline_audio_stage(chapters_with_script):
     cfg = _load_json_file(CONFIG_PATH, {}) or {}
     tts_cfg = cfg.get("tts", {}) if isinstance(cfg, dict) else {}
     mode = tts_cfg.get("mode", "local")
+    cancelled = False
     try:
         if mode == "external":
             workers = max(1, min(int(tts_cfg.get("parallel_workers", 2) or 2), 8))
@@ -1436,6 +1483,7 @@ def _pipeline_audio_stage(chapters_with_script):
                 indices, seed, batch_size, progress_callback,
                 batch_group_by_type=bool(tts_cfg.get("batch_group_by_type", False)),
                 cancel_check=cancel_check)
+        cancelled = _pipeline_cancelled() or bool(audio_state.get("cancel"))
         completed = len(results.get("completed", []))
         failed = results.get("failed", [])
         audio_state["logs"].append(
@@ -1444,6 +1492,16 @@ def _pipeline_audio_stage(chapters_with_script):
     finally:
         audio_state["running"] = False
         audio_state["cancel"] = False
+    if cancelled:
+        process_state["pipeline"]["cancel"] = True
+        raise RuntimeError("已取消")
+    processed = len(results.get("completed", [])) + len(results.get("failed", []))
+    if processed < len(indices):
+        raise RuntimeError(
+            f"音频渲染未完成：只处理 {processed}/{len(indices)} 个分段，已停止后续步骤")
+    if results.get("failed"):
+        raise RuntimeError(
+            f"音频渲染失败 {len(results['failed'])} 个分段，已停止后续步骤")
 
 
 def _pipeline_merge_stage(chapters_with_script):
@@ -1467,11 +1525,13 @@ def _pipeline_merge_stage(chapters_with_script):
     success, result = project_manager.merge_audio(
         chapters=eligible, include_intro=False, include_outro=False,
         per_chapter=True, chapter_gap_ms=1000)
+    if _pipeline_cancelled():
+        raise RuntimeError("已取消")
     if success:
         count = len(result.get("chapters", [])) if isinstance(result, dict) else 0
         _pipeline_log(f"按章合并完成：{count} 个章节文件")
     else:
-        _pipeline_log(f"合并失败：{result}")
+        raise RuntimeError(f"合并失败：{result}")
 
 
 def _pipeline_run(novel_id):
@@ -2626,6 +2686,12 @@ async def stop_task(task_name: str):
         return {"status": "not_running"}
     st["cancel"] = True
     st.setdefault("logs", []).append("收到停止请求，正在终止任务...")
+    if task_name in ("script", "persona", "audio"):
+        pipeline = process_state.get("pipeline")
+        if pipeline and pipeline.get("running"):
+            pipeline["cancel"] = True
+            pipeline.setdefault("logs", []).append(
+                f"子任务 {task_name} 被停止，一键转录中止")
     if task_name == "pipeline":
         for child_name in ("script", "persona", "audio"):
             child = process_state.get(child_name)

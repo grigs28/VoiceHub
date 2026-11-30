@@ -6942,6 +6942,8 @@
         let vhCdSelected = new Set();
         let vhCdPageIndex = 0;
         let vhCdSearchText = '';
+        let VH_CD_CONTEXT = 'default';
+        let VH_CD_NOVEL = '';
         const VH_CD_PAGE_SIZE = 50;
 
         const CHAPTER_STATUS = {
@@ -7177,7 +7179,8 @@
             if (summaryEl) {
                 summaryEl.textContent =
                     `共 ${CHAPTERS.length} 章 · 已选 ${selected.length} 章 · 约 ${chars.toLocaleString()} 字 · ` +
-                    `${stats.chunks} 段 · 已完成 ${stats.done}`;
+                    `${stats.chunks} 段 · 已完成 ${stats.done}` +
+                    (VH_CD_CONTEXT === 'pipeline' ? ' · 只处理未完成步骤' : '');
             }
             const info = document.getElementById('vh-cd-page-info');
             if (info) {
@@ -7220,13 +7223,17 @@
             vhCdRender();
         }
 
-        function vhOpenChapterDrawer(context) {
+        function vhOpenChapterDrawer(context, novelId) {
             if (!CHAPTERS.length) {
                 showToast('还没有章节列表，请先在 STEP 02 解析章节', 'warning');
                 return;
             }
+            VH_CD_CONTEXT = context === 'pipeline' ? 'pipeline' : 'default';
+            VH_CD_NOVEL = novelId || '';
             const running = Object.keys(LOG_STATE || {}).some(task => LOG_STATE[task] && LOG_STATE[task].running);
-            if (running) showToast('任务运行中：修改章节选择不会影响已启动的任务', 'info');
+            if (running && VH_CD_CONTEXT !== 'pipeline') {
+                showToast('任务运行中：修改章节选择不会影响已启动的任务', 'info');
+            }
             vhCdSelected = new Set(CHAPTERS.filter(c => c.selected).map(c => c.index));
             vhCdPageIndex = 0;
             vhCdSearchText = '';
@@ -7234,11 +7241,21 @@
             if (search) search.value = '';
             vhCdRender();
             const title = document.getElementById('chapterDrawerTitle');
-            if (title) title.textContent = '选择章节 · STEP ' + String(context || VH_STEP).padStart(2, '0');
+            if (title) {
+                title.textContent = VH_CD_CONTEXT === 'pipeline'
+                    ? '一键转录 · 选择章节'
+                    : '选择章节 · STEP ' + String(context || VH_STEP).padStart(2, '0');
+            }
+            const applyBtn = document.getElementById('vh-cd-apply');
+            if (applyBtn) applyBtn.textContent = VH_CD_CONTEXT === 'pipeline' ? '开始转录' : '应用';
             bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('chapterDrawer')).show();
         }
 
         async function vhCdApply() {
+            if (VH_CD_CONTEXT === 'pipeline' && vhCdSelected.size === 0) {
+                showToast('请至少选择一个章节', 'warning');
+                return;
+            }
             try {
                 const data = await API.post('/api/chapters/selection', {
                     mode: 'set',
@@ -7248,6 +7265,10 @@
                 const drawer = bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('chapterDrawer'));
                 drawer.hide();
                 vhUpdateRangeSummaries();
+                if (VH_CD_CONTEXT === 'pipeline') {
+                    await vhStartPipeline(VH_CD_NOVEL || VH_ACTIVE);
+                    return;
+                }
                 if (VH_STEP === 5 && editorScope === 'selected' && typeof loadChunks === 'function') {
                     loadChunks(true);
                 }
@@ -7926,9 +7947,25 @@
                 }
                 return;
             }
+            await vhOpenPipelineDrawer(id);
+        }
+
+        async function vhOpenPipelineDrawer(id) {
             try {
-                await API.post('/api/novels/' + encodeURIComponent(id) + '/open', {});
-                VH_ACTIVE = id;
+                if (VH_ACTIVE !== id) {
+                    await API.post('/api/novels/' + encodeURIComponent(id) + '/open', {});
+                    VH_ACTIVE = id;
+                }
+                await loadChapters(true);
+            } catch (e) {
+                showToast('打开小说失败：' + e.message, 'error', 8000);
+                return;
+            }
+            vhOpenChapterDrawer('pipeline', id);
+        }
+
+        async function vhStartPipeline(id) {
+            try {
                 await API.post('/api/pipeline/start', {novel_id: id});
                 VH_PIPELINE = {running: true, novel_id: id, stage: '准备', error: ''};
                 VH_LOG_TASK = 'pipeline';
@@ -8922,7 +8959,7 @@
             </div>
             <div class="vh-drawer-foot">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="offcanvas">取消</button>
-                <button type="button" class="btn btn-primary" onclick="vhCdApply()">应用</button>
+                <button type="button" class="btn btn-primary" id="vh-cd-apply" onclick="vhCdApply()">应用</button>
             </div>
         </div>
     </div>

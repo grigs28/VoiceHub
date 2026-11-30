@@ -1103,9 +1103,20 @@ class ProjectManager:
 
             # Call batch TTS with single seed
             batch_results = engine.generate_batch(batch_chunks, voice_config, self.root_dir, batch_seed)
+            if (not batch_results.get("completed")
+                    and not batch_results.get("failed")):
+                results.setdefault("errors", []).append(
+                    f"批次 {batch_num + 1} 没有返回任何结果，已中止")
+                print(f"Batch {batch_num + 1}: empty result, aborting")
+                break
 
             # Process completed chunks - convert to MP3 and update status
             chunks = self.load_chunks()  # Reload for each batch
+            if not chunks:
+                results.setdefault("errors", []).append(
+                    "分段列表在渲染过程中变为空，已中止")
+                print("Chunks became empty during batch generation, aborting")
+                break
 
             for idx in batch_results["completed"]:
                 if not (0 <= idx < len(chunks)):
