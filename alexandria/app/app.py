@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.47"
+APP_VERSION = "0.0.48"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4039,7 +4039,8 @@ async def lora_start_training(request: LoraTrainingRequest, background_tasks: Ba
 @app.get("/api/lora/models")
 async def lora_list_models():
     """List all LoRA adapters (built-in + user-trained)."""
-    models = _load_builtin_lora_manifest() + _load_manifest(LORA_MODELS_MANIFEST)
+    builtin_models = await asyncio.to_thread(_load_builtin_lora_manifest)
+    models = builtin_models + _load_manifest(LORA_MODELS_MANIFEST)
     for m in models:
         is_builtin = m.get("builtin", False)
         is_downloaded = m.get("downloaded", True)  # user-trained are always downloaded
