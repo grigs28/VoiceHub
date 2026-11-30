@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.56"
+APP_VERSION = "0.0.57"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1084,6 +1084,7 @@ class GeneratePersonasRequest(BaseModel):
     advanced: bool = False
     batch_size: int = 40
     chapters: Optional[List[int]] = None
+    speakers: Optional[List[str]] = None
     only_missing: bool = True
 
 class PreparerConfig(BaseModel):
@@ -2874,6 +2875,10 @@ async def generate_personas(background_tasks: BackgroundTasks, request: Generate
     command = [sys.executable, "-u", "generate_personas.py"]
     if request.only_missing:
         command.append("--new-only")
+    if request.speakers:
+        speakers = [str(s).strip() for s in request.speakers if str(s).strip()]
+        if speakers:
+            command.extend(["--speakers", ",".join(speakers)])
     if request.chapters is not None:
         wanted = sorted({int(c) for c in request.chapters})
         if not wanted:

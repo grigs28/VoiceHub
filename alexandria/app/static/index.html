@@ -4427,6 +4427,8 @@
                     '<option value="' + escapeHtml(cfg.alias_of) + '" selected>' + escapeHtml(cfg.alias_of) + '</option>');
             }
             aliasSel.insertAdjacentHTML('beforeend', '<option value="__new__">＋ 新建别名目标…</option>');
+            const regenBtn = document.getElementById('ve-regenerate');
+            if (regenBtn) regenBtn.style.display = entry.synthetic ? 'none' : '';
             vhVoiceEditTypeChange();
             bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
         }
@@ -4472,6 +4474,24 @@
                 showToast('已保存角色音色：' + name, 'success');
             } catch (e) {
                 showToast('保存失败：' + e.message, 'error');
+            }
+        }
+
+        async function vhRegenerateVoice() {
+            const name = document.getElementById('ve-name').value;
+            if (!name) return;
+            if (!await showConfirm('重新生成「' + name + '」会覆盖现有角色风格和参考音频，继续？')) return;
+            try {
+                await API.post('/api/generate_personas', {
+                    speakers: [name],
+                    only_missing: false,
+                    advanced: false
+                });
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
+                showToast('已开始重新生成：' + name + '，请查看运行日志', 'info', 6000);
+                pollPersonaStatus();
+            } catch (e) {
+                showToast('重新生成失败：' + e.message, 'error');
             }
         }
 
@@ -9538,6 +9558,7 @@ sudo update-ca-certificates</pre>
                     <div class="form-text mt-2" id="ve-note"></div>
                 </div>
                 <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-primary me-auto" id="ve-regenerate" onclick="vhRegenerateVoice()">重新生成音色</button>
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
                     <button type="button" class="btn btn-primary" onclick="vhSaveVoiceEdit()">保存</button>
                 </div>
