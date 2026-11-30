@@ -200,10 +200,17 @@
     "密码": "Password",
     "登录": "Sign in",
     "下载 HTTPS 证书": "Download HTTPS certificate",
+    "新别名": "New alias",
+    "输入新的别名目标名称": "Enter a name for the new alias target",
+    "添加": "Add",
+    "请输入别名名称": "Enter an alias name",
+    "别名目标不能是角色自己": "An alias target cannot be the role itself",
+    "保存时会把当前角色配置复制给新名称，并把当前角色指向它。": "On save, this role's config is copied to the new name and the role is pointed at it.",
     "首次访问请先下载并安装证书到“受信任的根证书颁发机构”。": "On first visit, download and install the certificate into \"Trusted Root Certification Authorities\"."
   };
   var EN_SKIP = {"SCRIPT": 1, "STYLE": 1, "CODE": 1, "PRE": 1, "TEXTAREA": 1};
   var EN_PATTERNS = [
+    [/^已选择新别名：(.+)，保存后创建目标角色$/, function (m) { return "New alias selected: " + m[1] + " (target created on save)"; }],
     [/^全部 \((\d+)\)$/, function (m) { return "All (" + m[1] + ")"; }],
     [/^第 (\d+)\/(\d+) 页 · 筛选后 (\d+) 条 · 全部 (\d+) 条$/, function (m) {
       return "Page " + m[1] + "/" + m[2] + " · " + m[3] + " filtered · " + m[4] + " total";

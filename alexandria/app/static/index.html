@@ -4426,7 +4426,7 @@
                 aliasSel.insertAdjacentHTML('beforeend',
                     '<option value="' + escapeHtml(cfg.alias_of) + '" selected>' + escapeHtml(cfg.alias_of) + '</option>');
             }
-            aliasSel.insertAdjacentHTML('beforeend', '<option value="__new__">＋ 新建别名目标…</option>');
+            vhCancelAddAlias();
             const regenBtn = document.getElementById('ve-regenerate');
             if (regenBtn) regenBtn.style.display = entry.synthetic ? 'none' : '';
             vhVoiceEditTypeChange();
@@ -4450,6 +4450,8 @@
             if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
             let alias = document.getElementById('ve-alias').value;
             const payload = {};
+            const aliasTargetCfg = Object.assign({}, cfg);
+            delete aliasTargetCfg.alias_of;
             if (alias === '__new__') {
                 const newName = (window.prompt('输入新的别名目标名称') || '').trim();
                 if (!newName) return;
@@ -4458,15 +4460,18 @@
                     return;
                 }
                 if (!(window._voicesNames || []).includes(newName)) {
-                    const targetCfg = Object.assign({}, cfg);
-                    delete targetCfg.alias_of;
-                    payload[newName] = targetCfg;
+                    payload[newName] = aliasTargetCfg;
                 }
                 alias = newName;
             }
             if (alias) cfg.alias_of = alias;
             else delete cfg.alias_of;
             payload[name] = cfg;
+            // 「＋」新建的名字尚未落库：保存时同时创建目标角色配置，避免悬空别名
+            if (alias && alias !== '__new__' &&
+                !(window._voicesNames || []).includes(alias) && !payload[alias]) {
+                payload[alias] = Object.assign({}, aliasTargetCfg);
+            }
             try {
                 await API.post('/api/save_voice_config', payload);
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
@@ -4475,6 +4480,50 @@
             } catch (e) {
                 showToast('保存失败：' + e.message, 'error');
             }
+        }
+
+        function vhAddAliasOption() {
+            const row = document.getElementById('ve-alias-new-row');
+            const input = document.getElementById('ve-alias-new-name');
+            if (!row || !input) return;
+            row.classList.remove('d-none');
+            input.value = '';
+            input.focus();
+        }
+
+        function vhCancelAddAlias() {
+            const row = document.getElementById('ve-alias-new-row');
+            const input = document.getElementById('ve-alias-new-name');
+            if (row) row.classList.add('d-none');
+            if (input) input.value = '';
+        }
+
+        function vhConfirmAddAlias() {
+            const input = document.getElementById('ve-alias-new-name');
+            if (!input) return;
+            const newName = input.value.trim();
+            const self = document.getElementById('ve-name').value;
+            if (!newName) {
+                showToast('请输入别名名称', 'warning');
+                input.focus();
+                return;
+            }
+            if (newName === self) {
+                showToast('别名目标不能是角色自己', 'warning');
+                input.focus();
+                return;
+            }
+            const aliasSel = document.getElementById('ve-alias');
+            let opt = Array.from(aliasSel.options).find(o => o.value === newName);
+            if (!opt) {
+                opt = document.createElement('option');
+                opt.value = newName;
+                opt.textContent = newName;
+                aliasSel.appendChild(opt);
+            }
+            aliasSel.value = newName;
+            vhCancelAddAlias();
+            showToast('已选择新别名：' + newName + '，保存后创建目标角色', 'info', 4000);
         }
 
         async function vhRegenerateVoice() {
@@ -9525,12 +9574,28 @@ sudo update-ca-certificates</pre>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">别名指向</label>
-                            <select class="form-select form-select-sm" id="ve-alias"></select>
+                            <div class="input-group input-group-sm">
+                                <select class="form-select form-select-sm" id="ve-alias"></select>
+                                <button class="btn btn-outline-secondary" type="button" id="ve-alias-add"
+                                        title="新建别名目标" aria-label="新建别名目标"
+                                        onclick="vhAddAliasOption()">＋</button>
+                            </div>
                         </div>
                         <div class="col-md-4" id="ve-voice-group">
                             <label class="form-label">音色</label>
                             <select class="form-select form-select-sm" id="ve-voice"></select>
                         </div>
+                    </div>
+                    <div class="mt-2 d-none" id="ve-alias-new-row">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text">新别名</span>
+                            <input type="text" class="form-control form-control-sm" id="ve-alias-new-name"
+                                   placeholder="输入新的别名目标名称"
+                                   onkeydown="if(event.key==='Enter'){event.preventDefault();vhConfirmAddAlias();} else if(event.key==='Escape'){event.preventDefault();vhCancelAddAlias();}">
+                            <button class="btn btn-primary" type="button" onclick="vhConfirmAddAlias()">添加</button>
+                            <button class="btn btn-outline-secondary" type="button" onclick="vhCancelAddAlias()">取消</button>
+                        </div>
+                        <div class="form-text">保存时会把当前角色配置复制给新名称，并把当前角色指向它。</div>
                     </div>
                     <div class="mt-3">
                         <label class="form-label">角色风格</label>
