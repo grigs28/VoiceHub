@@ -3257,6 +3257,13 @@
                          </select>
                          <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(5)">选择章节…</button>
                          <span id="editor-scope-info" class="small text-muted"></span>
+                         <span id="editor-page-info" class="vh-range-info ms-auto"></span>
+                         <div class="d-flex gap-1">
+                             <button type="button" class="btn btn-sm btn-outline-secondary" id="editor-prev"
+                                     onclick="vhEditorPage(-1)">上一章</button>
+                             <button type="button" class="btn btn-sm btn-outline-secondary" id="editor-next"
+                                     onclick="vhEditorPage(1)">下一章</button>
+                         </div>
                      </div>
                      <!-- Full Progress Bar -->
                      <div class="progress mb-3" style="height: 25px;">
@@ -4522,119 +4529,166 @@
             if (!sel.value) sel.value = 'selected';
         }
 
+        let editorPage = 0;
+        let editorFilteredChunks = [];
+        let editorPageGroups = [];
+
+        function vhBuildEditorGroups(chunks) {
+            const order = [];
+            const map = new Map();
+            chunks.forEach(chunk => {
+                const key = chunk.chapter == null ? 'none' : String(chunk.chapter);
+                if (!map.has(key)) {
+                    map.set(key, []);
+                    order.push(key);
+                }
+                map.get(key).push(chunk);
+            });
+            return order.map(key => ({
+                key,
+                chapter: key === 'none' ? null : parseInt(key, 10),
+                chunks: map.get(key)
+            }));
+        }
+
+        function vhUpdateEditorPageInfo(total) {
+            const info = document.getElementById('editor-page-info');
+            const prev = document.getElementById('editor-prev');
+            const next = document.getElementById('editor-next');
+            const pages = editorPageGroups.length;
+            const pageChunks = pages ? editorPageGroups[editorPage].chunks : [];
+            if (info) {
+                info.textContent = pages
+                    ? `第 ${editorPage + 1}/${pages} 章 · 本章 ${pageChunks.length} 段 · 总 ${total} 段`
+                    : '';
+            }
+            if (prev) prev.disabled = editorPage <= 0;
+            if (next) next.disabled = editorPage >= pages - 1;
+        }
+
+        function vhEditorPage(delta) {
+            if (!editorPageGroups.length) return;
+            const pages = editorPageGroups.length;
+            editorPage = Math.min(Math.max(0, editorPage + delta), pages - 1);
+            renderEditorChunks(editorAllChunks, editorFilteredChunks, true);
+        }
+
+        function renderEditorChunks(allChunks, chunks, forceFullRedraw = false) {
+            const tbody = document.getElementById('chunks-table-body');
+            if (!tbody) return;
+            if (allChunks.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center">No chunks found. Please generate script first.</td></tr>';
+                cachedChunks = [];
+                editorPageGroups = [];
+                vhUpdateEditorPageInfo(0);
+                return;
+            }
+            if (chunks.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">当前章节范围没有音频分段</td></tr>';
+                cachedChunks = [];
+                editorPageGroups = [];
+                vhUpdateEditorPageInfo(0);
+                return;
+            }
+
+            editorFilteredChunks = chunks;
+            editorPageGroups = vhBuildEditorGroups(chunks);
+            if (editorPage >= editorPageGroups.length) editorPage = editorPageGroups.length - 1;
+            if (editorPage < 0) editorPage = 0;
+            const pageChunks = editorPageGroups[editorPage].chunks;
+
+            const completed = chunks.filter(c => c.status === 'done').length;
+            const total = chunks.length;
+            const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
+            const progressBar = document.getElementById('full-progress-bar');
+            if (progressBar) {
+                progressBar.style.width = `${percentage}%`;
+                progressBar.innerText = `${percentage}% (${completed}/${total})`;
+            }
+            vhUpdateEditorPageInfo(total);
+
+            if (!forceFullRedraw && (isPlayingSequence || isAudioPlaying())) {
+                pageChunks.forEach(chunk => updateChunkRow(chunk));
+                cachedChunks = pageChunks;
+                if (chunks.some(c => c.status === 'generating')) {
+                    setTimeout(() => loadChunks(false), 2000);
+                }
+                return;
+            }
+
+            const canIncrement = !forceFullRedraw &&
+                                cachedChunks.length === pageChunks.length &&
+                                tbody.children.length === pageChunks.length;
+
+            if (canIncrement) {
+                pageChunks.forEach((chunk, i) => {
+                    const cached = cachedChunks[i];
+                    if (!cached || cached.status !== chunk.status || cached.audio_path !== chunk.audio_path) {
+                        updateChunkRow(chunk);
+                    }
+                });
+            } else {
+                tbody.innerHTML = pageChunks.map(chunk => {
+                    const statusColor = chunk.status === 'done' ? 'success' :
+                                      chunk.status === 'generating' ? 'warning' :
+                                      chunk.status === 'error' ? 'danger' : 'secondary';
+
+                    const audioPlayer = chunk.audio_path ?
+                        `<audio class="chunk-audio" data-id="${chunk.id}" controls src="/${chunk.audio_path}?t=${Date.now()}" style="width: 200px; height: 30px;" onplay="stopOthers(${chunk.id})"></audio>` :
+                        '<span class="text-muted small">No audio</span>';
+
+                    const actionArea = chunk.status === 'generating' ?
+                        `<div class="progress" style="width: 100px; height: 20px;">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
+                         </div>` :
+                        `<button class="btn btn-sm btn-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> Gen</button>`;
+
+                    return `
+                        <tr data-id="${chunk.id}" class="chunk-row">
+                            <td class="text-center align-middle" style="white-space:nowrap;">
+                                <button class="chunk-action-btn chunk-toggle-btn" onclick="toggleChunkExpand(this)" title="Expand/collapse"><i class="fas fa-chevron-down"></i></button><button class="chunk-action-btn" onclick="insertChunkAfter(${chunk.id})" title="Insert line below"><i class="fas fa-plus"></i></button><button class="chunk-action-btn" onclick="deleteChunk(${chunk.id})" title="Delete line"><i class="fas fa-trash" style="color:#dc3545;"></i></button>
+                            </td>
+                            <td>${buildSpeakerSelect(chunk)}</td>
+                            <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}</td>
+                            <td><textarea class="form-control form-control-sm chunk-text" rows="2" onchange="updateChunk(${chunk.id}, 'text', this.value)">${escapeHtml(chunk.text)}</textarea></td>
+                            <td>
+                                <textarea class="form-control form-control-sm chunk-instruct" rows="2" onchange="updateChunk(${chunk.id}, 'instruct', this.value)" title="Short TTS direction (3-8 words)">${escapeHtml(chunk.instruct || '')}</textarea>
+                                <div class="chunk-pause-row d-none mt-1 align-items-center gap-1">
+                                    <small class="text-muted text-nowrap">Pause after (ms):</small>
+                                    <input type="number" class="form-control form-control-sm chunk-pause-after" style="width:80px;" value="${chunk.pause_after ?? ''}" placeholder="default" min="0" step="50" onchange="updateChunk(${chunk.id}, 'pause_after', this.value === '' ? null : parseInt(this.value))">
+                                </div>
+                            </td>
+                            <td><span class="badge bg-${statusColor}">${escapeHtml(chunk.status)}</span></td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    ${actionArea}
+                                    ${audioPlayer}
+                                </div>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            cachedChunks = pageChunks;
+            if (chunks.some(c => c.status === 'generating')) {
+                setTimeout(() => loadChunks(false), 2000);
+            }
+        }
+
         async function loadChunks(forceFullRedraw = false) {
             const tbody = document.getElementById('chunks-table-body');
-
-            // Show loading only if empty
             if (tbody.children.length === 0 || (tbody.children.length === 1 && tbody.children[0].children.length === 1)) {
                 tbody.innerHTML = '<tr><td colspan="7" class="text-center">Loading chunks...</td></tr>';
                 forceFullRedraw = true;
             }
-
             try {
                 const allChunks = await API.get('/api/chunks');
                 editorAllChunks = allChunks;
                 populateEditorChapterOptions(allChunks);
                 const chunks = filterEditorChunks(allChunks);
                 updateEditorScopeInfo(allChunks, chunks);
-                if (allChunks.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="7" class="text-center">No chunks found. Please generate script first.</td></tr>';
-                    cachedChunks = [];
-                    return;
-                }
-                if (chunks.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">当前章节范围没有音频分段</td></tr>';
-                    cachedChunks = [];
-                    return;
-                }
-
-                // Update Full Progress Bar
-                const completed = chunks.filter(c => c.status === 'done').length;
-                const total = chunks.length;
-                const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
-                const progressBar = document.getElementById('full-progress-bar');
-                if (progressBar) {
-                    progressBar.style.width = `${percentage}%`;
-                    progressBar.innerText = `${percentage}% (${completed}/${total})`;
-                }
-
-                // Skip redraw if playing audio (unless forced)
-                if (!forceFullRedraw && (isPlayingSequence || isAudioPlaying())) {
-                    // Only update status badges and progress indicators
-                    chunks.forEach(chunk => updateChunkRow(chunk));
-                    cachedChunks = chunks;
-
-                    // Continue polling if generating
-                    if (chunks.some(c => c.status === 'generating')) {
-                        setTimeout(() => loadChunks(false), 2000);
-                    }
-                    return;
-                }
-
-                // Check if we can do incremental update
-                const canIncrement = !forceFullRedraw &&
-                                    cachedChunks.length === chunks.length &&
-                                    tbody.children.length === chunks.length;
-
-                if (canIncrement) {
-                    // Incremental update - only update changed rows
-                    chunks.forEach((chunk, i) => {
-                        const cached = cachedChunks[i];
-                        if (!cached || cached.status !== chunk.status || cached.audio_path !== chunk.audio_path) {
-                            updateChunkRow(chunk);
-                        }
-                    });
-                } else {
-                    // Full redraw needed
-                    tbody.innerHTML = chunks.map(chunk => {
-                        const statusColor = chunk.status === 'done' ? 'success' :
-                                          chunk.status === 'generating' ? 'warning' :
-                                          chunk.status === 'error' ? 'danger' : 'secondary';
-
-                        const audioPlayer = chunk.audio_path ?
-                            `<audio class="chunk-audio" data-id="${chunk.id}" controls src="/${chunk.audio_path}?t=${Date.now()}" style="width: 200px; height: 30px;" onplay="stopOthers(${chunk.id})"></audio>` :
-                            '<span class="text-muted small">No audio</span>';
-
-                        const actionArea = chunk.status === 'generating' ?
-                            `<div class="progress" style="width: 100px; height: 20px;">
-                                <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
-                             </div>` :
-                            `<button class="btn btn-sm btn-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> Gen</button>`;
-
-                        return `
-                            <tr data-id="${chunk.id}" class="chunk-row">
-                                <td class="text-center align-middle" style="white-space:nowrap;">
-                                    <button class="chunk-action-btn chunk-toggle-btn" onclick="toggleChunkExpand(this)" title="Expand/collapse"><i class="fas fa-chevron-down"></i></button><button class="chunk-action-btn" onclick="insertChunkAfter(${chunk.id})" title="Insert line below"><i class="fas fa-plus"></i></button><button class="chunk-action-btn" onclick="deleteChunk(${chunk.id})" title="Delete line"><i class="fas fa-trash" style="color:#dc3545;"></i></button>
-                                </td>
-                                <td>${buildSpeakerSelect(chunk)}</td>
-                                <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}</td>
-                                <td><textarea class="form-control form-control-sm chunk-text" rows="2" onchange="updateChunk(${chunk.id}, 'text', this.value)">${escapeHtml(chunk.text)}</textarea></td>
-                                <td>
-                                    <textarea class="form-control form-control-sm chunk-instruct" rows="2" onchange="updateChunk(${chunk.id}, 'instruct', this.value)" title="Short TTS direction (3-8 words)">${escapeHtml(chunk.instruct || '')}</textarea>
-                                    <div class="chunk-pause-row d-none mt-1 align-items-center gap-1">
-                                        <small class="text-muted text-nowrap">Pause after (ms):</small>
-                                        <input type="number" class="form-control form-control-sm chunk-pause-after" style="width:80px;" value="${chunk.pause_after ?? ''}" placeholder="default" min="0" step="50" onchange="updateChunk(${chunk.id}, 'pause_after', this.value === '' ? null : parseInt(this.value))">
-                                    </div>
-                                </td>
-                                <td><span class="badge bg-${statusColor}">${escapeHtml(chunk.status)}</span></td>
-                                <td>
-                                    <div class="d-flex align-items-center gap-2">
-                                        ${actionArea}
-                                        ${audioPlayer}
-                                    </div>
-                                </td>
-                            </tr>
-                        `;
-                    }).join('');
-                }
-
-                cachedChunks = chunks;
-
-                // If any chunk is generating, poll (without full redraw)
-                if (chunks.some(c => c.status === 'generating')) {
-                    setTimeout(() => loadChunks(false), 2000);
-                }
-
+                renderEditorChunks(allChunks, chunks, forceFullRedraw);
             } catch (e) {
                 console.error("Error loading chunks:", e);
             }
@@ -7232,7 +7286,10 @@
                     populateEditorChapterOptions(editorAllChunks);
                 }
                 vhUpdateRangeSummaries();
-                if (typeof loadChunks === 'function' && VH_STEP === 5) loadChunks(true);
+                if (typeof loadChunks === 'function' && VH_STEP === 5) {
+                    editorPage = 0;
+                    loadChunks(true);
+                }
                 const modalScope = document.getElementById('merge-scope');
                 if (modalScope) modalScope.value = select.value === 'all' ? 'all' : 'selected';
             } catch (e) {
@@ -7413,6 +7470,7 @@
                     return;
                 }
                 if (VH_STEP === 5 && editorScope === 'selected' && typeof loadChunks === 'function') {
+                    editorPage = 0;
                     loadChunks(true);
                 }
                 showToast('已更新章节选择：' + data.selected + '/' + data.total, 'success');
@@ -7541,10 +7599,12 @@
                     const value = e.target.value;
                     if (value === 'all' || value === 'selected') {
                         editorScope = value;
+                        editorPage = 0;
                         loadChunks(true);
                         return;
                     }
                     editorScope = 'selected';
+                    editorPage = 0;
                     vhChapterPickerChange(e.target);
                 });
             }
