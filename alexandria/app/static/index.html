@@ -7961,6 +7961,11 @@
                 showToast('打开小说失败：' + e.message, 'error', 8000);
                 return;
             }
+            if (!CHAPTERS.length) {
+                if (!await showConfirm('还没有章节列表。一键转录会先自动解析章节，继续？')) return;
+                await vhStartPipeline(id);
+                return;
+            }
             vhOpenChapterDrawer('pipeline', id);
         }
 
