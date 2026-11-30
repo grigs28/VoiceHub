@@ -4252,15 +4252,24 @@
                 } catch (e) { /* ignore if no adapters */ }
             })();
 
-            const voices = await API.get('/api/voices');
+            const selected = CHAPTERS.filter(c => c.selected).map(c => c.index);
+            const allSelected = !CHAPTERS.length || selected.length === CHAPTERS.length;
+            const namesPromise = API.get('/api/voices?names_only=1').catch(() => []);
+            const voicesUrl = (!allSelected && selected.length)
+                ? '/api/voices?chapters=' + selected.join(',')
+                : '/api/voices';
+            const voices = await API.get(voicesUrl);
             VH_VOICES = voices;
-            // Cache simple names for alias dropdowns
-            window._voicesNames = voices.map(v => v.name);
+            // 别名下拉需要全书角色名，不受章节筛选影响
+            window._voicesNames = await namesPromise;
+            if (!window._voicesNames || !window._voicesNames.length) {
+                window._voicesNames = voices.map(v => v.name);
+            }
             const toolbar = document.getElementById('voice-toolbar');
             if (toolbar) toolbar.style.display = voices.length ? '' : 'none';
             if (voices.length === 0) {
                 document.getElementById('voices-list').innerHTML =
-                    '<div class="alert alert-info">No voices found. Generate a script first.</div>';
+                    '<div class="alert alert-info">当前章节范围没有识别到角色。</div>';
                 return;
             }
             vhVoicePage = 0;
@@ -7290,6 +7299,9 @@
                     editorPage = 0;
                     loadChunks(true);
                 }
+                if (typeof loadVoices === 'function' && VH_STEP === 4) {
+                    loadVoices();
+                }
                 const modalScope = document.getElementById('merge-scope');
                 if (modalScope) modalScope.value = select.value === 'all' ? 'all' : 'selected';
             } catch (e) {
@@ -7472,6 +7484,9 @@
                 if (VH_STEP === 5 && editorScope === 'selected' && typeof loadChunks === 'function') {
                     editorPage = 0;
                     loadChunks(true);
+                }
+                if (VH_STEP === 4 && typeof loadVoices === 'function') {
+                    loadVoices();
                 }
                 showToast('已更新章节选择：' + data.selected + '/' + data.total, 'success');
             } catch (e) {

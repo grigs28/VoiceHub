@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.50"
+APP_VERSION = "0.0.51"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2744,22 +2744,41 @@ async def clear_task_logs(task_name: str):
     return {"status": "cleared"}
 
 @app.get("/api/voices")
-async def get_voices():
+async def get_voices(chapters: Optional[str] = None, names_only: bool = False):
     # Parse voices directly from the current script (no stale cache)
     voices_list = []
+    all_names = []
     if os.path.exists(SCRIPT_PATH):
         try:
             with open(SCRIPT_PATH, "r", encoding="utf-8") as f:
                 script_data = json.load(f)
+            wanted = None
+            if chapters:
+                try:
+                    wanted = {int(x) for x in chapters.split(",") if x.strip()}
+                except ValueError:
+                    wanted = None
             voices_set = set()
             for entry in script_data:
                 speaker = (entry.get("speaker") or entry.get("type") or "").strip()
-                if speaker:
-                    voices_set.add(speaker)
+                if not speaker:
+                    continue
+                all_names.append(speaker)
+                if wanted is not None:
+                    try:
+                        chapter_index = int(entry.get("chapter"))
+                    except (TypeError, ValueError):
+                        continue
+                    if chapter_index not in wanted:
+                        continue
+                voices_set.add(speaker)
             voices_list = sorted(voices_set)
+            all_names = sorted(set(all_names))
         except (json.JSONDecodeError, ValueError):
             pass
 
+    if names_only:
+        return all_names
     if not voices_list:
         return []
 
