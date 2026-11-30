@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.43"
+APP_VERSION = "0.0.44"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1362,7 +1362,7 @@ def _pipeline_script_stage(doc, selected):
     script_ok = os.path.exists(SCRIPT_PATH) and os.path.getsize(SCRIPT_PATH) > 2
     if not script_ok:
         # 上次中断时已完成的章节分片先组装出来，保证“查看解析结果”有内容。
-        _pipeline_assemble_script_from_parts(selected)
+        _pipeline_assemble_script_from_parts(None)
         script_ok = os.path.exists(SCRIPT_PATH) and os.path.getsize(SCRIPT_PATH) > 2
     pending = [i for i in selected if status(i) != "done"]
     if not pending and script_ok:
@@ -1381,7 +1381,7 @@ def _pipeline_script_stage(doc, selected):
     child_stopped = bool(process_state["script"].get("cancel"))
     if child_stopped:
         process_state["pipeline"]["cancel"] = True
-    _pipeline_assemble_script_from_parts(selected)
+    _pipeline_assemble_script_from_parts(None)
     if child_stopped or _pipeline_cancelled():
         raise RuntimeError("已取消")
     if not os.path.exists(SCRIPT_PATH) or os.path.getsize(SCRIPT_PATH) <= 2:
