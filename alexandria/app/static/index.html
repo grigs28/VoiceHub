@@ -4083,14 +4083,19 @@
                     <div class="card-body">
                         <div class="row">
                             <div class="col-md-3">
-                                <h5 class="card-title">${escapeHtml(voice.name)} ${config.alias_of ? `<span class="badge bg-info ms-2" title="Alias of ${escapeHtml(config.alias_of)}">${escapeHtml(config.alias_of)}</span>` : ''}</h5>
+                                <h5 class="card-title d-flex align-items-center gap-2 flex-wrap">
+                                    <span>${escapeHtml(voice.name)}</span>
+                                    ${config.alias_of ? `<span class="badge bg-info" title="Alias of ${escapeHtml(config.alias_of)}">${escapeHtml(config.alias_of)}</span>` : ''}
+                                    ${(config.description || config.character_style || config.ref_audio || config.adapter_id || (config.type && config.type !== 'custom') || voice.synthetic) ? `<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="vhOpenVoiceEdit('${escapeHtml(voice.name)}')">编辑</button>` : ''}
+                                </h5>
                                 <div class="form-text small text-muted mt-1">Alias of:</div>
-                                <select class="form-select form-select-sm alias-select mt-1">
+                                <select class="form-select form-select-sm alias-select mt-1" data-prev-alias="${escapeHtml(config.alias_of || '')}" onchange="onAliasSelectChange(this)">
                                     <option value="">-- None --</option>
                                     ${(() => {
                                         const names = (window._voicesNames || []).filter(n => n !== voice.name);
                                         return names.map(n => `<option value="${escapeHtml(n)}" ${config.alias_of === n ? 'selected' : ''}>${escapeHtml(n)}</option>`).join('');
                                     })()}
+                                    <option value="__new__" ${config.alias_of && !(window._voicesNames || []).includes(config.alias_of) ? 'selected' : ''}>＋ 新建别名目标…</option>
                                 </select>
                             </div>
                             <div class="col-md-9">
@@ -4341,55 +4346,153 @@
             cards.forEach(card => {
                 const name = card.dataset.voice;
                 const alias = card.querySelector('.alias-select') ? card.querySelector('.alias-select').value : '';
-                const type = card.querySelector('.voice-type:checked').value;
+                if (alias === '__new__') return;
+                const typeInput = card.querySelector('.voice-type:checked');
+                const type = typeInput ? typeInput.value : 'custom';
+                const existing = ((VH_VOICES.find(v => v.name === name) || {}).config) || {};
+                const cfg = Object.assign({}, existing, {type, seed: "-1"});
 
                 if (type === 'custom') {
-                    config[name] = {
-                        type: 'custom',
-                        voice: card.querySelector('.voice-select').value,
-                        character_style: card.querySelector('.character-style').value,
-                        seed: "-1"
-                    };
+                    cfg.voice = card.querySelector('.voice-select').value;
+                    cfg.character_style = card.querySelector('.character-style').value;
                 } else if (type === 'clone') {
-                    config[name] = {
-                        type: 'clone',
-                        ref_text: card.querySelector('.ref-text').value,
-                        ref_audio: card.querySelector('.ref-audio').value,
-                        seed: "-1"
-                    };
+                    cfg.ref_text = card.querySelector('.ref-text').value;
+                    cfg.ref_audio = card.querySelector('.ref-audio').value;
                 } else if (type === 'builtin_lora') {
                     const adapterId = card.querySelector('.builtin-lora-select').value;
                     const adapterEntry = (window._loraModelsCache || []).find(m => m.id === adapterId);
-                    config[name] = {
-                        type: 'builtin_lora',
-                        adapter_id: adapterId,
-                        adapter_path: adapterEntry?.adapter_path || '',
-                        character_style: card.querySelector('.builtin-lora-style').value,
-                        seed: "-1"
-                    };
+                    cfg.adapter_id = adapterId;
+                    cfg.adapter_path = adapterEntry?.adapter_path || '';
+                    cfg.character_style = card.querySelector('.builtin-lora-style').value;
                 } else if (type === 'lora') {
                     const adapterId = card.querySelector('.lora-adapter-select').value;
                     const adapterEntry = (window._loraModelsCache || []).find(m => m.id === adapterId);
-                    config[name] = {
-                        type: 'lora',
-                        adapter_id: adapterId,
-                        adapter_path: adapterEntry?.adapter_path || (adapterId ? `lora_models/${adapterId}` : ''),
-                        character_style: card.querySelector('.lora-character-style').value,
-                        seed: "-1"
-                    };
+                    cfg.adapter_id = adapterId;
+                    cfg.adapter_path = adapterEntry?.adapter_path || (adapterId ? `lora_models/${adapterId}` : '');
+                    cfg.character_style = card.querySelector('.lora-character-style').value;
                 } else if (type === 'design') {
-                    config[name] = {
-                        type: 'design',
-                        description: card.querySelector('.design-description').value,
-                        seed: "-1"
-                    };
+                    cfg.description = card.querySelector('.design-description').value;
                 }
-                // Include alias_of if set
-                if (alias) {
-                    config[name].alias_of = alias;
-                }
+                if (alias) cfg.alias_of = alias;
+                else delete cfg.alias_of;
+                config[name] = cfg;
             });
             return config;
+        }
+
+        let VH_EDIT_VOICE_CFG = {};
+
+        function vhVoiceEditTypeChange() {
+            const type = document.getElementById('ve-type').value;
+            document.getElementById('ve-voice-group').style.display = type === 'custom' ? '' : 'none';
+            document.getElementById('ve-clone-group').style.display = type === 'clone' ? 'flex' : 'none';
+            document.getElementById('ve-design-group').style.display = type === 'design' ? '' : 'none';
+            document.getElementById('ve-lora-group').style.display = (type === 'lora' || type === 'builtin_lora') ? '' : 'none';
+            const note = document.getElementById('ve-note');
+            if (note) {
+                note.textContent = type === 'clone'
+                    ? '声音克隆只复刻参考音频的音色，当前 ImageHub clone 接口不支持逐句表演指令或角色风格。'
+                    : (type === 'design'
+                        ? '音色设计会把角色描述与逐句表演指令合并后送入 TTS。'
+                        : (type === 'custom' ? '自定义音色优先使用逐句表演指令，缺失时使用这里的角色风格。' : ''));
+            }
+        }
+
+        function vhOpenVoiceEdit(name) {
+            const entry = VH_VOICES.find(v => v.name === name);
+            if (!entry) {
+                showToast('找不到角色配置', 'warning');
+                return;
+            }
+            const cfg = entry.config || {};
+            VH_EDIT_VOICE_CFG = Object.assign({}, cfg);
+            document.getElementById('ve-title').textContent = '编辑角色音色 · ' + name;
+            document.getElementById('ve-name').value = name;
+            document.getElementById('ve-type').value = cfg.type || 'custom';
+            document.getElementById('ve-style').value = cfg.character_style || cfg.default_style || '';
+            document.getElementById('ve-ref-audio').value = cfg.ref_audio || '';
+            document.getElementById('ve-ref-text').value = cfg.ref_text || '';
+            document.getElementById('ve-description').value = cfg.description || '';
+            document.getElementById('ve-adapter').value = cfg.adapter_id || '';
+            const voiceSel = document.getElementById('ve-voice');
+            voiceSel.innerHTML = AVAILABLE_VOICES.map(v =>
+                '<option value="' + v + '"' + (cfg.voice === v ? ' selected' : '') + '>' + v + '</option>').join('');
+            const aliasSel = document.getElementById('ve-alias');
+            const names = (window._voicesNames || []).filter(n => n !== name);
+            aliasSel.innerHTML = '<option value="">-- 无 --</option>' +
+                names.map(n => '<option value="' + escapeHtml(n) + '"' +
+                    (cfg.alias_of === n ? ' selected' : '') + '>' + escapeHtml(n) + '</option>').join('');
+            if (cfg.alias_of && !names.includes(cfg.alias_of)) {
+                aliasSel.insertAdjacentHTML('beforeend',
+                    '<option value="' + escapeHtml(cfg.alias_of) + '" selected>' + escapeHtml(cfg.alias_of) + '</option>');
+            }
+            vhVoiceEditTypeChange();
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
+        }
+
+        async function vhSaveVoiceEdit() {
+            const name = document.getElementById('ve-name').value;
+            const type = document.getElementById('ve-type').value;
+            const cfg = Object.assign({}, VH_EDIT_VOICE_CFG, {
+                type,
+                character_style: document.getElementById('ve-style').value.trim(),
+                seed: VH_EDIT_VOICE_CFG.seed ?? '-1'
+            });
+            if (type === 'custom') cfg.voice = document.getElementById('ve-voice').value;
+            if (type === 'clone') {
+                cfg.ref_audio = document.getElementById('ve-ref-audio').value.trim();
+                cfg.ref_text = document.getElementById('ve-ref-text').value.trim();
+            }
+            if (type === 'design') cfg.description = document.getElementById('ve-description').value.trim();
+            if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
+            const alias = document.getElementById('ve-alias').value;
+            if (alias) cfg.alias_of = alias;
+            else delete cfg.alias_of;
+            try {
+                await API.post('/api/save_voice_config', {[name]: cfg});
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
+                await loadVoices();
+                showToast('已保存角色音色：' + name, 'success');
+            } catch (e) {
+                showToast('保存失败：' + e.message, 'error');
+            }
+        }
+
+        async function onAliasSelectChange(select) {
+            if (select.value !== '__new__') {
+                select.dataset.prevAlias = select.value;
+                return;
+            }
+            const card = select.closest('.voice-card');
+            if (!card) return;
+            const member = card.dataset.voice;
+            const previous = select.dataset.prevAlias || '';
+            const name = (window.prompt('输入新的别名目标名称') || '').trim();
+            if (!name || name === member) {
+                select.value = previous;
+                return;
+            }
+            const all = collectVoiceConfig();
+            const current = all[member] || {};
+            try {
+                if ((window._voicesNames || []).includes(name)) {
+                    await API.post('/api/save_voice_config', {
+                        [member]: Object.assign({}, current, {alias_of: name})
+                    });
+                } else {
+                    const targetCfg = Object.assign({}, current);
+                    delete targetCfg.alias_of;
+                    await API.post('/api/save_voice_config', {
+                        [member]: Object.assign({}, current, {alias_of: name}),
+                        [name]: targetCfg
+                    });
+                }
+                await loadVoices();
+                showToast('别名已指向：' + name, 'success');
+            } catch (e) {
+                showToast('设置别名失败：' + e.message, 'error');
+                await loadVoices();
+            }
         }
 
         let _voiceSaveTimer = null;
@@ -9363,5 +9466,66 @@ sudo update-ca-certificates</pre>
         </div>
     </div>
     <script src="/static/i18n-zh.js"></script>
+    <div class="modal fade" id="voiceEditModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="ve-title">编辑角色音色</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="ve-name">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">类型</label>
+                            <select class="form-select form-select-sm" id="ve-type" onchange="vhVoiceEditTypeChange()">
+                                <option value="custom">自定义音色</option>
+                                <option value="clone">声音克隆</option>
+                                <option value="design">音色设计</option>
+                                <option value="builtin_lora">内置音色</option>
+                                <option value="lora">LoRA 音色</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">别名指向</label>
+                            <select class="form-select form-select-sm" id="ve-alias"></select>
+                        </div>
+                        <div class="col-md-4" id="ve-voice-group">
+                            <label class="form-label">音色</label>
+                            <select class="form-select form-select-sm" id="ve-voice"></select>
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <label class="form-label">角色风格</label>
+                        <input type="text" class="form-control form-control-sm" id="ve-style"
+                               placeholder="例如：青年男声，沉稳克制，语速稍缓">
+                    </div>
+                    <div class="row g-2 mt-1" id="ve-clone-group">
+                        <div class="col-md-7">
+                            <label class="form-label">参考音频路径</label>
+                            <input type="text" class="form-control form-control-sm" id="ve-ref-audio">
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label">参考文本</label>
+                            <input type="text" class="form-control form-control-sm" id="ve-ref-text">
+                        </div>
+                    </div>
+                    <div class="mt-2" id="ve-design-group">
+                        <label class="form-label">音色描述</label>
+                        <textarea class="form-control form-control-sm" id="ve-description" rows="3"></textarea>
+                    </div>
+                    <div class="mt-2" id="ve-lora-group">
+                        <label class="form-label">LoRA 适配器 ID</label>
+                        <input type="text" class="form-control form-control-sm" id="ve-adapter">
+                    </div>
+                    <div class="form-text mt-2" id="ve-note"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" onclick="vhSaveVoiceEdit()">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
 </body>
 </html>

@@ -723,7 +723,23 @@ def main():
 
     selected_speakers = list(samples.keys())
     if args.new_only:
-        selected_speakers = [s for s in selected_speakers if s not in voice_config]
+        def _voice_complete(cfg):
+            if not isinstance(cfg, dict) or not cfg:
+                return False
+            if (cfg.get("alias_of") or "").strip():
+                return True
+            vtype = cfg.get("type", "custom")
+            if vtype == "clone":
+                return bool(cfg.get("ref_audio") and cfg.get("ref_text"))
+            if vtype == "design":
+                return bool(cfg.get("description"))
+            if vtype in ("lora", "builtin_lora"):
+                return bool(cfg.get("adapter_id"))
+            return bool(cfg.get("character_style") or cfg.get("default_style"))
+        selected_speakers = [
+            s for s in selected_speakers
+            if not _voice_complete(voice_config.get(s, {}))
+        ]
     if args.speakers.strip():
         allow = {s.strip() for s in args.speakers.split(",") if s.strip()}
         selected_speakers = [s for s in selected_speakers if s in allow]

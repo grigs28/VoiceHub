@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.54"
+APP_VERSION = "0.0.55"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -996,6 +996,7 @@ class VoiceConfigItem(BaseModel):
     adapter_id: Optional[str] = None
     adapter_path: Optional[str] = None
     description: Optional[str] = ""  # voice description (for design type)
+    alias_of: Optional[str] = None
 
 class ChunkUpdate(BaseModel):
     text: Optional[str] = None
@@ -1082,6 +1083,7 @@ class GeneratePersonasRequest(BaseModel):
     advanced: bool = False
     batch_size: int = 40
     chapters: Optional[List[int]] = None
+    only_missing: bool = True
 
 class PreparerConfig(BaseModel):
     audio_filename: str
@@ -1407,7 +1409,7 @@ def _pipeline_voice_stage(chapters_with_script):
         if speaker:
             speakers.add(speaker)
     voice_config = _load_json_file(VOICE_CONFIG_PATH, {}) or {}
-    missing = sorted(s for s in speakers if not voice_config.get(s))
+    missing = sorted(s for s in speakers if not _voice_config_complete(voice_config.get(s, {})))
     if not missing:
         _pipeline_log("音色配置已齐全，跳过角色音色")
         return
@@ -2743,6 +2745,21 @@ async def clear_task_logs(task_name: str):
         shutil.rmtree(log_dir, ignore_errors=True)
     return {"status": "cleared"}
 
+def _voice_config_complete(cfg):
+    if not isinstance(cfg, dict) or not cfg:
+        return False
+    if (cfg.get("alias_of") or "").strip():
+        return True
+    vtype = cfg.get("type", "custom")
+    if vtype == "clone":
+        return bool(cfg.get("ref_audio") and cfg.get("ref_text"))
+    if vtype == "design":
+        return bool(cfg.get("description"))
+    if vtype in ("lora", "builtin_lora"):
+        return bool(cfg.get("adapter_id"))
+    return bool(cfg.get("character_style") or cfg.get("default_style"))
+
+
 @app.get("/api/voices")
 async def get_voices(chapters: Optional[str] = None, names_only: bool = False):
     # Parse voices directly from the current script (no stale cache)
@@ -2777,12 +2794,6 @@ async def get_voices(chapters: Optional[str] = None, names_only: bool = False):
         except (json.JSONDecodeError, ValueError):
             pass
 
-    if names_only:
-        return all_names
-    if not voices_list:
-        return []
-
-    # Combine with config
     voice_config = {}
     if os.path.exists(VOICE_CONFIG_PATH):
         try:
@@ -2791,8 +2802,28 @@ async def get_voices(chapters: Optional[str] = None, names_only: bool = False):
         except (json.JSONDecodeError, ValueError):
             voice_config = {}
 
-    missing_speakers = {voice_name for voice_name in voices_list if voice_name not in voice_config}
+    all_alias_targets = set()
+    for cfg in voice_config.values():
+        if not isinstance(cfg, dict):
+            continue
+        alias = cfg.get("alias_of") or cfg.get("alias")
+        if isinstance(alias, str) and alias.strip() and alias.strip() != "":
+            all_alias_targets.add(alias.strip())
 
+    if names_only:
+        return sorted(set(all_names) | all_alias_targets)
+    if not voices_list:
+        return []
+
+    alias_targets = set()
+    voice_set = set(voices_list)
+    for voice_name in voices_list:
+        cfg = voice_config.get(voice_name) or {}
+        alias = cfg.get("alias_of") or cfg.get("alias")
+        if isinstance(alias, str) and alias.strip() and alias.strip() not in voice_set:
+            alias_targets.add(alias.strip())
+
+    missing_speakers = {voice_name for voice_name in voices_list if not _voice_config_complete(voice_config.get(voice_name, {}))}
     result = []
     for voice_name in voices_list:
         config = voice_config.get(voice_name, {})
@@ -2800,6 +2831,15 @@ async def get_voices(chapters: Optional[str] = None, names_only: bool = False):
             "name": voice_name,
             "config": config,
             "persona_pending": voice_name in missing_speakers
+        })
+    for target in sorted(alias_targets):
+        config = voice_config.get(target, {})
+        result.append({
+            "name": target,
+            "config": config,
+            "persona_pending": not _voice_config_complete(config),
+            "synthetic": True,
+            "alias_target": True,
         })
     return result
 
@@ -2826,6 +2866,8 @@ async def generate_personas(background_tasks: BackgroundTasks, request: Generate
         gc.collect()
 
     command = [sys.executable, "-u", "generate_personas.py"]
+    if request.only_missing:
+        command.append("--new-only")
     if request.chapters is not None:
         wanted = sorted({int(c) for c in request.chapters})
         if not wanted:
