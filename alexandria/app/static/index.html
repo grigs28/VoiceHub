@@ -7257,13 +7257,13 @@
             const selected = vhSelectedChapters();
             let firstLabel = '已选章节';
             if (selected.length === 1) {
-                firstLabel = `已选章节（第 ${selected[0].index} 章 ${selected[0].title || ''}）`;
+                firstLabel = `已选章节（${selected[0].index} ${selected[0].title || ''}）`;
             } else if (selected.length) {
                 firstLabel = `已选章节（${selected.length} 章）`;
             }
             return '<option value="selected">' + escapeHtml(firstLabel) + '</option>' +
                 '<option value="all">全部章节</option>' +
-                CHAPTERS.map(c => '<option value="' + c.index + '">第 ' + c.index + ' 章 ' +
+                CHAPTERS.map(c => '<option value="' + c.index + '">' + c.index + ' ' +
                     escapeHtml(c.title || '') + '</option>').join('');
         }
 
