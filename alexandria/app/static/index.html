@@ -8588,7 +8588,7 @@
                 btn.classList.toggle('done', reached && !current);
                 btn.classList.toggle('current', current);
                 const status = btn.querySelector('.vh-phase-status');
-                if (status) status.textContent = current ? '当前步骤' : (reached ? '已到达' : '待进行');
+                if (status) status.textContent = reached ? '已到达' : (current ? '当前步骤' : '待进行');
             });
         }
 
