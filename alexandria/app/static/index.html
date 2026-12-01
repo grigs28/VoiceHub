@@ -1439,6 +1439,24 @@
         }
         .vh-step-extra span { white-space: nowrap; }
         .vh-step-extra .btn { margin-left: 6px; padding: 4px 10px; font-size: 12px; }
+        .vh-step-extra .vh-editor-actions {
+            flex-wrap: nowrap;
+            gap: 6px;
+            margin-left: 0;
+        }
+        .vh-step-extra .vh-editor-action {
+            flex: 0 0 auto;
+            min-width: 0;
+        }
+        .vh-step-extra .vh-editor-action .btn {
+            width: auto;
+            margin-left: 0;
+            padding: 4px 10px;
+            font-size: 12px;
+        }
+        @media (max-width: 900px) {
+            .vh-step-extra .vh-editor-actions { flex-wrap: wrap; justify-content: flex-start; }
+        }
         .vh-chapter-keyword-row {
             display: flex;
             align-items: center;
@@ -3594,26 +3612,26 @@
         <!-- Editor Tab -->
         <div id="editor-tab" class="tab-content" style="display:none;">
             <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                     <div class="vh-editor-actions">
-                        <div class="vh-editor-action">
-                            <button class="btn btn-primary btn-sm w-100" id="btn-play-seq" onclick="playSequence()"><i class="fas fa-play me-1"></i>Play Sequence</button>
-                        </div>
-                        <div class="vh-editor-action">
-                            <button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-bolt me-1"></i>Render Pending</button>
-                        </div>
-                        <div class="vh-editor-action">
-                            <button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-redo me-1"></i>Regenerate All</button>
-                        </div>
-                        <div class="vh-editor-action">
-                            <button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button>
-                        </div>
-                        <div class="vh-editor-action">
-                            <button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并"><i class="fas fa-file-audio me-1"></i>Merge</button>
-                        </div>
-                     </div>
-                </div>
                 <div class="card-body">
+                    <div id="vh-editor-actions-origin" class="d-none">
+                        <div class="vh-editor-actions">
+                            <div class="vh-editor-action">
+                                <button class="btn btn-primary btn-sm w-100" id="btn-play-seq" onclick="playSequence()" title="预览已生成音频"><i class="fas fa-play me-1"></i>Play Sequence</button>
+                            </div>
+                            <div class="vh-editor-action">
+                                <button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>Render Pending</button>
+                            </div>
+                            <div class="vh-editor-action">
+                                <button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>Regenerate All</button>
+                            </div>
+                            <div class="vh-editor-action">
+                                <button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>Cancel</button>
+                            </div>
+                            <div class="vh-editor-action">
+                                <button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并" title="把所有分段合并为最终有声书"><i class="fas fa-file-audio me-1"></i>Merge</button>
+                            </div>
+                        </div>
+                    </div>
                      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                          <span class="small text-muted">章节范围</span>
                          <select id="editor-chapter-scope" class="form-select form-select-sm vh-chapter-picker" style="max-width:320px;">
@@ -9567,8 +9585,13 @@
             if (extra) {
                 const genBtn = document.getElementById('btn-gen-personas');
                 const genOrigin = document.getElementById('vh-gen-persona-origin');
+                const editorActions = document.querySelector('#vh-editor-actions-origin .vh-editor-actions');
+                const editorOrigin = document.getElementById('vh-editor-actions-origin');
                 if (genBtn && genOrigin && genBtn.parentElement === extra) {
                     genOrigin.appendChild(genBtn);
+                }
+                if (editorActions && editorOrigin && editorActions.parentElement === extra) {
+                    editorOrigin.appendChild(editorActions);
                 }
                 extra.innerHTML = '';
                 if (VH_STEP === 2) {
@@ -9576,14 +9599,8 @@
                         '<button type="button" class="btn btn-outline-secondary btn-sm" onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
-                } else if (VH_STEP === 5) {
-                    const hints = [
-                        '预览已生成音频',
-                        '为所有未渲染分段生成音频',
-                        '从头重新渲染全部',
-                        '把所有分段合并为最终有声书'
-                    ];
-                    extra.innerHTML = hints.map(t => '<span>' + t + '</span>').join('');
+                } else if (VH_STEP === 5 && editorActions) {
+                    extra.appendChild(editorActions);
                 } else {
                     extra.innerHTML = '';
                 }
