@@ -2751,6 +2751,15 @@
             </div>
         </section>
 
+        <section class="vh-step-head" id="vh-tool-head" style="display:none;" aria-label="高级工具">
+            <span class="vh-step-kicker" id="vh-tool-kicker">高级工具</span>
+            <div class="vh-step-head-text">
+                <h3 id="vh-tool-title">高级工具</h3>
+                <p id="vh-tool-desc" class="text-muted mb-0"></p>
+            </div>
+            <div class="vh-step-extra" id="vh-tool-extra"></div>
+        </section>
+
         <!-- Setup Tab -->
         <div id="setup-tab" class="tab-content" style="display:none;">
             <div class="card">
@@ -9206,6 +9215,7 @@
             VH_VIEW = 'library';
             document.getElementById('library-view').style.display = '';
             document.getElementById('workspace-head').style.display = 'none';
+            vhHideToolHead();
             vhHideTabs();
             vhSetNavActive('library');
             try { history.replaceState(null, '', location.pathname); } catch (e) {}
@@ -9353,6 +9363,7 @@
         function vhShowStep(step, syncUrl = true) {
             VH_STEP = Math.min(6, Math.max(1, step || 1));
             VH_VIEW = 'workspace';
+            vhHideToolHead();
             document.getElementById('library-view').style.display = 'none';
             document.getElementById('workspace-head').style.display = '';
             vhSetNavActive('workspace');
@@ -9387,12 +9398,37 @@
             }
         }
 
+        const VH_TOOL_META = {
+            designer: {title: '音色设计', desc: '用文字描述生成音色，保存后可作为克隆参考。'},
+            'dataset-builder': {title: '数据集', desc: '构建 LoRA 训练数据集，逐条生成、试听与重生成。'},
+            training: {title: '训练', desc: '使用数据集训练 LoRA 音色，管理并测试适配器。'},
+            preparer: {title: '预处理', desc: '从音频构建训练数据集，自动转写并切分。'}
+        };
+
+        function vhUpdateToolHead(tab) {
+            const head = document.getElementById('vh-tool-head');
+            if (!head) return;
+            const meta = VH_TOOL_META[tab] || {title: '高级工具', desc: ''};
+            document.getElementById('vh-tool-title').textContent = meta.title;
+            document.getElementById('vh-tool-desc').textContent = meta.desc;
+            document.getElementById('vh-tool-extra').innerHTML =
+                '<button type="button" class="btn btn-secondary" onclick="vhShowWorkspace()">' +
+                '<i class="fas fa-arrow-left me-1"></i>返回工作台</button>';
+            head.style.display = '';
+        }
+
+        function vhHideToolHead() {
+            const head = document.getElementById('vh-tool-head');
+            if (head) head.style.display = 'none';
+        }
+
         function vhShowTool(tab) {
             VH_VIEW = 'tool';
             document.getElementById('library-view').style.display = 'none';
             document.getElementById('workspace-head').style.display = 'none';
             vhSetNavActive(tab);
             activateTab(tab, false);
+            vhUpdateToolHead(tab);
             try {
                 const u = new URL(location.href);
                 if (VH_ACTIVE) u.searchParams.set('novel', VH_ACTIVE);
@@ -10387,13 +10423,18 @@
             }
         }
         function vhHideInlineLogs() {
-            ['script-logs', 'voices-logs', 'audio-logs', 'lora-train-logs',
-             'preparer-logs', 'dsb-logs'].forEach(id => {
+            // 纯日志卡片：整卡隐藏
+            ['script-logs', 'voices-logs', 'audio-logs'].forEach(id => {
                 const el = document.getElementById(id);
                 if (!el) return;
                 const card = el.closest('.card');
                 if (card) card.classList.add('vh-inline-log-hidden');
                 else el.classList.add('vh-inline-log-hidden');
+            });
+            // 嵌在功能卡片里的日志：只隐藏日志窗口，保留页面内容
+            ['lora-train-logs', 'preparer-logs', 'dsb-logs'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.add('vh-inline-log-hidden');
             });
         }
 
