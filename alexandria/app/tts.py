@@ -814,12 +814,15 @@ class TTSEngine:
         return True
 
     def _imagehub_generate_clone(self, text, speaker, voice_config,
-                                 output_path):
+                                 output_path, instruct_text=""):
         voice_data = voice_config.get(speaker) or {}
         voice_id = self._imagehub_register_clone(speaker, voice_data)
-        outdir, items = self._imagehub_batch_call([{
-            "id": "single", "variant": "clone", "text": text,
-            "language": self._language, "voice_id": voice_id}])
+        item = {"id": "single", "variant": "clone", "text": text,
+                "language": self._language, "voice_id": voice_id}
+        style = (instruct_text or "").strip()
+        if style:
+            item["instruct"] = style
+        outdir, items = self._imagehub_batch_call([item])
         try:
             info = items.get("single") or {}
             if info.get("error") or not info.get("file"):
@@ -876,6 +879,9 @@ class TTSEngine:
                     item["variant"] = "clone"
                     item["voice_id"] = self._imagehub_register_clone(
                         speaker, voice_data)
+                    style = (chunk.get("instruct") or "").strip()
+                    if style:
+                        item["instruct"] = style
                 except Exception as e:  # noqa: BLE001
                     results["failed"].append((idx, str(e)))
                     continue
@@ -974,15 +980,18 @@ class TTSEngine:
         else:
             return self._external_generate_custom(text, instruct_text, speaker, voice_config, output_path)
 
-    def generate_clone_voice(self, text, speaker, voice_config, output_path):
+    def generate_clone_voice(self, text, speaker, voice_config, output_path,
+                             instruct_text=""):
         """Generate audio using voice cloning. Returns True on success."""
         if self._mode == "imagehub":
             return self._imagehub_generate_clone(
-                text, speaker, voice_config, output_path)
+                text, speaker, voice_config, output_path, instruct_text)
         if self._mode == "local":
-            return self._local_generate_clone(text, speaker, voice_config, output_path)
+            return self._local_generate_clone(
+                text, speaker, voice_config, output_path, instruct_text)
         else:
-            return self._external_generate_clone(text, speaker, voice_config, output_path)
+            return self._external_generate_clone(
+                text, speaker, voice_config, output_path, instruct_text)
 
     def generate_voice(self, text, instruct_text, speaker, voice_config, output_path):
         """Generate audio using the appropriate method based on voice type config."""
@@ -994,7 +1003,8 @@ class TTSEngine:
         voice_type = voice_data.get("type", "custom")
 
         if voice_type == "clone":
-            return self.generate_clone_voice(text, speaker, voice_config, output_path)
+            return self.generate_clone_voice(
+                text, speaker, voice_config, output_path, instruct_text)
         elif voice_type in ("lora", "builtin_lora"):
             return self.generate_lora_voice(text, instruct_text, voice_data, output_path)
         elif voice_type == "design":
@@ -1281,7 +1291,8 @@ class TTSEngine:
                     output_path = os.path.join(output_dir, f"temp_batch_{idx}.wav")
                     try:
                         success = self.generate_clone_voice(
-                            chunk["text"], chunk["speaker"], voice_config, output_path
+                            chunk["text"], chunk["speaker"], voice_config,
+                            output_path, chunk.get("instruct", "")
                         )
                         if success:
                             batch_results["completed"].append(idx)
@@ -1402,7 +1413,8 @@ class TTSEngine:
             traceback.print_exc()
             return False
 
-    def _local_generate_clone(self, text, speaker, voice_config, output_path):
+    def _local_generate_clone(self, text, speaker, voice_config, output_path,
+                              instruct_text=""):
         """Generate voice-cloned audio using local Qwen3-TTS Base model."""
         try:
             import torch
@@ -1424,12 +1436,20 @@ class TTSEngine:
             if seed >= 0:
                 torch.manual_seed(seed)
 
+            gen_extra = {}
+            style = (instruct_text or "").strip()
+            if style:
+                instruct_formatted = f"<|im_start|>user\n{style}<|im_end|>\n"
+                gen_extra["instruct_ids"] = model._tokenize_texts(
+                    [instruct_formatted])
+
             t_start = time.time()
             wavs, sr = model.generate_voice_clone(
                 text=text,
                 voice_clone_prompt=prompt,
                 non_streaming_mode=True,
                 max_new_tokens=2048,
+                **gen_extra,
             )
             gen_time = time.time() - t_start
 
@@ -1634,11 +1654,13 @@ class TTSEngine:
 
             texts = [c["text"] for c in group]
             indices = [c["index"] for c in group]
+            instructs = [(c.get("instruct") or "").strip() for c in group]
 
             # Sort by text length for sub-batching efficiency
             sort_order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
             texts = [texts[i] for i in sort_order]
             indices = [indices[i] for i in sort_order]
+            instructs = [instructs[i] for i in sort_order]
 
             # Estimate max batch size from VRAM + clone prompt overhead
             clone_tokens = prompt[0].ref_code.shape[0] if prompt[0].ref_code is not None else 0
@@ -1654,17 +1676,28 @@ class TTSEngine:
             for sb_idx, (start, end) in enumerate(sub_batches):
                 sb_texts = texts[start:end]
                 sb_indices = indices[start:end]
+                sb_instructs = instructs[start:end]
 
                 print(f"  Sub-batch {sb_idx+1}/{len(sub_batches)}: {len(sb_texts)} chunks "
                       f"({len(sb_texts[0])}-{len(sb_texts[-1])} chars/chunk)")
 
                 try:
+                    gen_extra = {}
+                    prompt_styles = [s for s in sb_instructs if s]
+                    if prompt_styles:
+                        gen_extra["instruct_ids"] = [
+                            model._tokenize_texts(
+                                [f"<|im_start|>user\n{s}<|im_end|>\n"])[0]
+                            if s else None
+                            for s in sb_instructs
+                        ]
                     t_start = time.time()
                     wavs_list, sr = model.generate_voice_clone(
                         text=sb_texts,
                         voice_clone_prompt=prompt,
                         non_streaming_mode=True,
                         max_new_tokens=2048,
+                        **gen_extra,
                     )
                     gen_time = time.time() - t_start
 
@@ -1936,7 +1969,8 @@ class TTSEngine:
             traceback.print_exc()
             return False
 
-    def _external_generate_clone(self, text, speaker, voice_config, output_path):
+    def _external_generate_clone(self, text, speaker, voice_config, output_path,
+                                 instruct_text=""):
         """Generate voice-cloned audio via external Gradio server."""
         try:
             from gradio_client import handle_file
