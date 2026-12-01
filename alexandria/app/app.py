@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.74"
+APP_VERSION = "0.0.75"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -152,35 +152,113 @@ def _novel_phase(novel_id):
     script = _novel_json(os.path.join(d, "annotated_script.json"), None)
     chunks = _novel_json(os.path.join(d, "chunks.json"), None)
     voices = _novel_json(os.path.join(d, "voice_config.json"), None)
-    manifest = _novel_json(os.path.join(d, "chapter_audio", "manifest.json"), None)
-    chapter_count = len(chapters.get("chapters", [])) if isinstance(chapters, dict) else 0
-    entries = len(script) if isinstance(script, list) else 0
-    chunk_total = len(chunks) if isinstance(chunks, list) else 0
-    chunk_done = sum(1 for c in chunks if c.get("status") == "done") if isinstance(chunks, list) else 0
-    voice_count = len(voices) if isinstance(voices, dict) else 0
-    merged = os.path.exists(os.path.join(d, "cloned_audiobook.mp3"))
-    if merged:
-        phase = "done"
-    elif chunk_total and chunk_done == chunk_total:
-        phase = "audio"
-    elif voice_count:
-        phase = "voices"
-    elif entries:
-        phase = "script"
-    elif chapter_count:
-        phase = "chapters"
+    progress = _novel_json(os.path.join(d, "chapter_progress.json"), None)
+
+    chapter_list = chapters.get("chapters", []) if isinstance(chapters, dict) else []
+    chapter_count = len(chapter_list)
+    selected_indices = set()
+    for ch in chapter_list:
+        if not isinstance(ch, dict) or not ch.get("selected", True):
+            continue
+        try:
+            selected_indices.add(int(ch.get("index")))
+        except (TypeError, ValueError):
+            pass
+
+    script_list = script if isinstance(script, list) else []
+    entries = len(script_list)
+    chunk_list = chunks if isinstance(chunks, list) else []
+    chunk_total = len(chunk_list)
+    chunk_done = sum(1 for c in chunk_list if c.get("status") == "done")
+    voice_map = voices if isinstance(voices, dict) else {}
+    voice_count = len(voice_map)
+
+    progress_map = {}
+    if isinstance(progress, dict):
+        progress_map = progress.get("chapters", {}) or {}
+    progress_done = set()
+    for key, value in progress_map.items():
+        if isinstance(value, dict) and value.get("status") == "done":
+            try:
+                progress_done.add(int(key))
+            except (TypeError, ValueError):
+                pass
+
+    script_chapters = set()
+    for entry in script_list:
+        chapter = entry.get("chapter") if isinstance(entry, dict) else None
+        if chapter is None:
+            continue
+        try:
+            script_chapters.add(int(chapter))
+        except (TypeError, ValueError):
+            pass
+
+    if selected_indices:
+        script_total = len(selected_indices)
+        script_done = len(selected_indices & (script_chapters | progress_done))
     else:
-        phase = "uploaded"
+        script_total = 1 if entries else 0
+        script_done = 1 if entries else 0
+
+    speakers = set()
+    for entry in script_list:
+        if not isinstance(entry, dict):
+            continue
+        if selected_indices:
+            try:
+                if int(entry.get("chapter")) not in selected_indices:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        speaker = entry.get("speaker")
+        if speaker:
+            speakers.add(speaker)
+
+    voice_total = len(speakers)
+    voice_done = sum(
+        1 for speaker in speakers
+        if _voice_config_complete(voice_map.get(speaker, {}))
+    )
+    merged = os.path.exists(os.path.join(d, "cloned_audiobook.mp3"))
+
+    step_done = [
+        os.path.isfile(os.path.join(d, "config.json")),
+        bool(chapter_count and selected_indices),
+        bool(script_total and script_done >= script_total and entries),
+        bool(voice_total and voice_done >= voice_total),
+        bool(chunk_total and chunk_done >= chunk_total),
+        bool(merged),
+    ]
+
+    if not step_done[1]:
+        phase = "chapters" if chapter_count else "uploaded"
+    elif not step_done[2]:
+        phase = "chapters"
+    elif not step_done[3]:
+        phase = "script"
+    elif not step_done[4]:
+        phase = "voices"
+    elif not step_done[5]:
+        phase = "audio"
+    else:
+        phase = "done"
+
     return {
         "phase": phase,
         "chapter_count": chapter_count,
+        "chapter_selected": len(selected_indices),
         "script_entries": entries,
+        "script_total": script_total,
+        "script_done": script_done,
+        "voice_count": voice_count,
+        "voice_total": voice_total,
+        "voice_done": voice_done,
         "chunk_total": chunk_total,
         "chunk_done": chunk_done,
-        "voice_count": voice_count,
         "merged": merged,
+        "step_done": step_done,
     }
-
 
 def _novel_public(item):
     nid = item.get("id", "")

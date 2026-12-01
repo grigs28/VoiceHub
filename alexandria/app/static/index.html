@@ -8459,13 +8459,11 @@
 
         function vhChooseStep(novel) {
             if (!novel) return 1;
-            const rank = VH_PHASE_RANK[novel.phase] || 0;
-            if (rank >= 5) return 6;
-            if (rank >= 4) return 5;
-            if (rank >= 3) return 4;
-            if (rank >= 2) return 3;
-            if (rank >= 1) return 2;
-            return 1;
+            const done = Array.isArray(novel.step_done) ? novel.step_done : [];
+            for (let i = 0; i < 6; i += 1) {
+                if (!done[i]) return i + 1;
+            }
+            return 6;
         }
 
         function vhPhaseRank(id) {
@@ -8516,7 +8514,7 @@
                 const pipeBusy = VH_PIPELINE.running;
                 const canRun = !!(n.source_file || n.chapter_count);
                 const pills = [1,2,3,4,5,6].map(i => {
-                    const cls = rank >= i ? 'done' : (i === vhChooseStep(n) ? 'active' : '');
+                    const cls = (Array.isArray(n.step_done) && n.step_done[i - 1]) ? 'done' : (i === vhChooseStep(n) ? 'active' : '');
                     return '<span class="vh-stage-pill ' + cls + '">' + i + ' ' + VH_STEP_LABELS[i] + '</span>';
                 }).join('');
                 return '<article class="vh-novel-card" onclick="vhOpenNovel(\'' + n.id + '\')">' +
@@ -8582,13 +8580,12 @@
             if (stats) stats.textContent = '脚本 ' + (n.script_entries || 0) + ' 条 · 分段 ' + (n.chunk_done || 0) + '/' + (n.chunk_total || 0);
             document.querySelectorAll('.vh-phase-step').forEach(btn => {
                 const i = parseInt(btn.dataset.step, 10);
-                const rank = VH_PHASE_RANK[n.phase] || 0;
-                const reached = i === 1 || rank >= i - 1;
+                const done = Array.isArray(n.step_done) && n.step_done[i - 1] === true;
                 const current = i === VH_STEP;
-                btn.classList.toggle('done', reached && !current);
+                btn.classList.toggle('done', done && !current);
                 btn.classList.toggle('current', current);
                 const status = btn.querySelector('.vh-phase-status');
-                if (status) status.textContent = reached ? '已到达' : (current ? '当前步骤' : '待进行');
+                if (status) status.textContent = done ? '已到达' : (current ? '当前步骤' : '待进行');
             });
         }
 
