@@ -8112,6 +8112,11 @@
         }
 
         let VH_PARSE_CTRL = null;
+        let VH_PARSE_HIDE_TIMER = null;
+
+        function vhParseBusy() {
+            return !!VH_PARSE_CTRL || !!VH_PARSE_HIDE_TIMER;
+        }
 
         function vhSetParseButtons(running) {
             document.querySelectorAll('[data-parse-action]').forEach(btn => {
@@ -8130,10 +8135,23 @@
             if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
         }
 
+        function vhScheduleParseHide(startedAt) {
+            if (VH_PARSE_HIDE_TIMER) clearTimeout(VH_PARSE_HIDE_TIMER);
+            const remain = 1200 - (Date.now() - startedAt);
+            VH_PARSE_HIDE_TIMER = setTimeout(() => {
+                VH_PARSE_HIDE_TIMER = null;
+                vhSetParseButtons(false);
+            }, Math.max(0, remain));
+        }
+
         function vhAbortParse() {
             if (!VH_PARSE_CTRL) return false;
             const ctrl = VH_PARSE_CTRL;
             VH_PARSE_CTRL = null;
+            if (VH_PARSE_HIDE_TIMER) {
+                clearTimeout(VH_PARSE_HIDE_TIMER);
+                VH_PARSE_HIDE_TIMER = null;
+            }
             try { ctrl.abort(); } catch (e) { /* ignore */ }
             vhSetParseButtons(false);
             showToast('已停止解析', 'info');
@@ -8151,6 +8169,10 @@
             const includeTitle = document.getElementById('include-chapter-title').checked;
             const ctrl = new AbortController();
             VH_PARSE_CTRL = ctrl;
+            if (VH_PARSE_HIDE_TIMER) {
+                clearTimeout(VH_PARSE_HIDE_TIMER);
+                VH_PARSE_HIDE_TIMER = null;
+            }
             vhSetParseButtons(true);
             const startedAt = Date.now();
             try {
@@ -8176,15 +8198,10 @@
                 showToast('解析章节失败：' + e.message, 'error');
             } finally {
                 if (VH_PARSE_CTRL === ctrl) {
-                    const finish = () => {
-                        if (VH_PARSE_CTRL !== ctrl) return;
-                        VH_PARSE_CTRL = null;
-                        vhSetParseButtons(false);
-                    };
-                    // 解析很快时也至少展示 800ms 运行态，避免按钮一闪而过。
-                    const remain = 800 - (Date.now() - startedAt);
-                    if (remain > 0) setTimeout(finish, remain);
-                    else finish();
+                    // 请求已结束；按钮保持最少 1200ms 的停止态，避免瞬间解析看不到反馈。
+                    VH_PARSE_CTRL = null;
+                    vhScheduleParseHide(startedAt);
+                    if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
                 }
             }
         }
@@ -10007,7 +10024,7 @@
                 } else if (VH_STEP === 2) {
                     extra.innerHTML = '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
                         '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
-                    vhSetParseButtons(!!VH_PARSE_CTRL);
+                    vhSetParseButtons(vhParseBusy());
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
                 } else if (VH_STEP === 5) {
