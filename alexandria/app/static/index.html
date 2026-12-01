@@ -1439,7 +1439,8 @@
         }
         .vh-step-extra span { white-space: nowrap; }
         .vh-step-extra .vh-editor-actions {
-            flex-wrap: nowrap;
+            flex-wrap: wrap;
+            justify-content: flex-end;
             gap: 8px;
             margin-left: 0;
         }
@@ -3616,25 +3617,6 @@
         <div id="editor-tab" class="tab-content" style="display:none;">
             <div class="card">
                 <div class="card-body">
-                    <div id="vh-editor-actions-origin" class="d-none">
-                        <div class="vh-editor-actions">
-                            <div class="vh-editor-action">
-                                <button class="btn btn-primary" id="btn-play-seq" onclick="playSequence()" title="预览已生成音频"><i class="fas fa-play me-1"></i>Play Sequence</button>
-                            </div>
-                            <div class="vh-editor-action">
-                                <button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>Render Pending</button>
-                            </div>
-                            <div class="vh-editor-action">
-                                <button class="btn btn-primary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>Regenerate All</button>
-                            </div>
-                            <div class="vh-editor-action">
-                                <button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>Cancel</button>
-                            </div>
-                            <div class="vh-editor-action">
-                                <button class="btn btn-primary" id="btn-merge" data-run-task="audio" data-stop-label="停止合并" title="把所有分段合并为最终有声书"><i class="fas fa-file-audio me-1"></i>Merge</button>
-                            </div>
-                        </div>
-                    </div>
                      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                          <span class="small text-muted">章节范围</span>
                          <select id="editor-chapter-scope" class="form-select form-select-sm vh-chapter-picker" style="max-width:320px;">
@@ -3694,7 +3676,7 @@
                     </div>
                     <span id="vh-merge-settings-origin" class="d-none">
                         <button type="button" class="btn btn-primary" id="btn-merge-settings"
-                                onclick="document.getElementById('btn-merge').click()"
+                                onclick="vhOpenMergeSettings()"
                                 title="按章输出、整本合并、片头片尾与章节间停顿在合并设置中调整。">
                             <i class="fas fa-file-audio me-1"></i>合并设置…
                         </button>
@@ -5825,6 +5807,96 @@
             return null;
         }
 
+        function vhSleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        async function vhEnsureChunksRendered(indices) {
+            const all = await API.get('/api/chunks');
+            const wanted = indices ? new Set(indices.map(Number)) : null;
+            const missing = all.filter(c =>
+                (!wanted || wanted.has(Number(c.id))) &&
+                (c.text || '').trim() && c.status !== 'done');
+            if (!missing.length) return true;
+
+            let status = await API.get('/api/status/audio');
+            if (status.running) {
+                showToast('音频任务运行中，等待当前任务完成后再补渲染…', 'info', 5000);
+                while (status.running) {
+                    await vhSleep(2000);
+                    status = await API.get('/api/status/audio');
+                }
+            }
+
+            // 按章分组，一章渲染完成后再处理下一章
+            const groups = new Map();
+            missing.forEach(c => {
+                const key = (c.chapter === null || c.chapter === undefined)
+                    ? '__none__' : String(c.chapter);
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(c);
+            });
+            const ordered = [...groups.entries()].sort((a, b) => {
+                const an = Number(a[0]), bn = Number(b[0]);
+                if (Number.isFinite(an) && Number.isFinite(bn)) return an - bn;
+                if (Number.isFinite(an)) return -1;
+                if (Number.isFinite(bn)) return 1;
+                return a[0].localeCompare(b[0]);
+            });
+
+            for (const [key, items] of ordered) {
+                const label = key === '__none__' ? '未分章' : ('第 ' + key + ' 章');
+                const ids = items.map(c => c.id);
+                const idSet = new Set(ids);
+                showToast(label + '补渲染：' + ids.length + ' 个分段', 'info', 5000);
+                await API.post('/api/generate_batch_fast', { indices: ids });
+
+                let waited = 0;
+                while (true) {
+                    await vhSleep(2000);
+                    waited += 2;
+                    status = await API.get('/api/status/audio');
+                    const latest = await API.get('/api/chunks');
+                    const current = latest.filter(c => idSet.has(c.id));
+                    const pending = current.filter(c =>
+                        c.status === 'generating' || c.status === 'pending');
+                    if (!status.running && pending.length === 0) {
+                        const failed = current.filter(c => c.status === 'error');
+                        if (failed.length) {
+                            showToast(label + '补渲染完成，但 ' + failed.length + ' 个分段失败',
+                                'warning', 7000);
+                            return false;
+                        }
+                        showToast(label + '补渲染完成', 'success', 5000);
+                        break;
+                    }
+                    if (waited > 1800) {
+                        showToast(label + '补渲染超时', 'error', 7000);
+                        return false;
+                    }
+                }
+                await loadChunks(false);
+            }
+            return true;
+        }
+
+        window.vhPlayWithAutoRender = async () => {
+            try {
+                const group = editorPageGroups[editorPage];
+                const indices = group ? group.chunks.map(c => c.id) : null;
+                if (!await vhEnsureChunksRendered(indices)) return;
+                await loadChunks(true);
+                setTimeout(() => playSequence(), 100);
+            } catch (e) {
+                showToast('播放准备失败：' + e.message, 'error');
+            }
+        };
+
+        window.vhReMerge = async () => {
+            showToast('重新合并：先补渲染缺失音频，再按当前合并设置执行', 'info', 5000);
+            await startMerge();
+        };
+
         async function startMerge() {
             const btn = document.getElementById('merge-start');
             const out = document.getElementById('merge-result');
@@ -5834,8 +5906,22 @@
                 return;
             }
             btn.disabled = true;
-            out.textContent = '合并中...';
             try {
+                const allChunks = await API.get('/api/chunks');
+                const wanted = chapters ? new Set(chapters.map(Number)) : null;
+                const missing = allChunks.filter(c =>
+                    (!wanted || wanted.has(Number(c.chapter))) &&
+                    (c.text || '').trim() && c.status !== 'done');
+                if (missing.length) {
+                    out.textContent = '补渲染 ' + missing.length + ' 个缺失分段...';
+                    const ok = await vhEnsureChunksRendered(missing.map(c => c.id));
+                    if (!ok) {
+                        btn.disabled = false;
+                        out.innerHTML = '<span class="text-danger">补渲染未完成，已取消合并</span>';
+                        return;
+                    }
+                }
+                out.textContent = '合并中...';
                 await API.post('/api/merge', {
                     chapters: chapters,
                     include_intro: document.getElementById('merge-include-intro').checked,
@@ -5868,6 +5954,7 @@
                             html += '</div>';
                         }
                         out.innerHTML = html;
+                        showToast('合并完成', 'success', 5000);
                         if (typeof vhLoadNovels === 'function') vhLoadNovels();
                         pollLogs('audio', 'audio-logs');
                     } catch (e) {
@@ -5882,9 +5969,18 @@
             }
         }
 
+        window.vhOpenMergeSettings = async () => {
+            const vhMergeScope = document.getElementById('vh-merge-scope');
+            const modalScope = document.getElementById('merge-scope');
+            if (vhMergeScope && modalScope) modalScope.value = vhMergeScope.value;
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('mergeModal')).show();
+            await loadMergeAssets();
+            document.getElementById('merge-result').textContent = '';
+            vhUpdateRangeSummaries();
+        };
+
         function initMergeUI() {
-            const mergeBtn = document.getElementById('btn-merge');
-            if (!mergeBtn) return;
             const vhMergeScope = document.getElementById('vh-merge-scope');
             const modalScope = document.getElementById('merge-scope');
             if (vhMergeScope && modalScope) {
@@ -5897,14 +5993,6 @@
                     vhUpdateRangeSummaries();
                 });
             }
-            mergeBtn.addEventListener('click', async () => {
-                if (vhMergeScope && modalScope) modalScope.value = vhMergeScope.value;
-                bootstrap.Modal.getOrCreateInstance(
-                    document.getElementById('mergeModal')).show();
-                await loadMergeAssets();
-                document.getElementById('merge-result').textContent = '';
-                vhUpdateRangeSummaries();
-            });
             document.getElementById('merge-intro-file').addEventListener('change', (e) => {
                 uploadMergeAsset('intro', e.target);
             });
@@ -9589,8 +9677,6 @@
             if (extra) {
                 const genBtn = document.getElementById('btn-gen-personas');
                 const genOrigin = document.getElementById('vh-gen-persona-origin');
-                const editorActions = document.querySelector('#vh-editor-actions-origin .vh-editor-actions');
-                const editorOrigin = document.getElementById('vh-editor-actions-origin');
                 const mergeSettingsBtn = document.getElementById('btn-merge-settings');
                 const mergeSettingsOrigin = document.getElementById('vh-merge-settings-origin');
                 const saveConfigBtn = document.getElementById('btn-save-config');
@@ -9600,9 +9686,6 @@
                 }
                 if (saveConfigBtn && saveConfigOrigin && saveConfigBtn.parentElement === extra) {
                     saveConfigOrigin.appendChild(saveConfigBtn);
-                }
-                if (editorActions && editorOrigin && editorActions.parentElement === extra) {
-                    editorOrigin.appendChild(editorActions);
                 }
                 if (mergeSettingsBtn && mergeSettingsOrigin && mergeSettingsBtn.parentElement === extra) {
                     mergeSettingsOrigin.appendChild(mergeSettingsBtn);
@@ -9615,8 +9698,15 @@
                         '<button type="button" class="btn btn-primary" onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
-                } else if (VH_STEP === 5 && editorActions) {
-                    extra.appendChild(editorActions);
+                } else if (VH_STEP === 5) {
+                    extra.innerHTML = '<div class="vh-editor-actions">' +
+                        '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +
+                        '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项</button>' +
+                        '<button class="btn btn-primary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
+                        '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
+                        '<button class="btn btn-primary" id="btn-merge" onclick="vhOpenMergeSettings()" title="打开合并设置"><i class="fas fa-file-audio me-1"></i>合并</button>' +
+                        '<button class="btn btn-primary" id="btn-remerge" onclick="vhReMerge()" title="按当前合并设置重新合并，缺失音频会先补渲染"><i class="fas fa-rotate me-1"></i>重新合并</button>' +
+                        '</div>';
                 } else if (VH_STEP === 6 && mergeSettingsBtn) {
                     extra.appendChild(mergeSettingsBtn);
                 } else {
