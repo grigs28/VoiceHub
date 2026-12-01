@@ -2704,7 +2704,7 @@
                 <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()"><i class="fas fa-arrow-left me-1"></i>上一步</button>
                 <button type="button" class="btn btn-primary" id="vh-step-next" onclick="vhStepNext()">下一步<i class="fas fa-arrow-right ms-1"></i></button>
                 <button type="button" class="btn btn-danger" id="vh-global-stop" onclick="vhGlobalStop()" disabled
-                        title="停止当前播放、渲染或合并任务"><i class="fas fa-stop me-1"></i>停止</button>
+                        style="display:none;" title="停止当前播放、渲染或合并任务"><i class="fas fa-stop me-1"></i>停止</button>
             </div>
         </section>
 
@@ -8955,7 +8955,9 @@
             const playing = typeof VH_PLAY_RUNNING !== 'undefined' && VH_PLAY_RUNNING;
             const rendering = typeof isRenderingAll !== 'undefined' && isRenderingAll;
             const running = Object.values(LOG_STATE || {}).some(s => s && s.running);
-            btn.disabled = !(playing || rendering || running);
+            const active = playing || rendering || running;
+            btn.disabled = !active;
+            btn.style.display = active ? '' : 'none';
         }
 
         async function vhGlobalStop() {
