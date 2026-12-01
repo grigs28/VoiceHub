@@ -1439,6 +1439,25 @@
         }
         .vh-step-extra span { white-space: nowrap; }
         .vh-step-extra .btn { margin-left: 6px; padding: 4px 10px; font-size: 12px; }
+        .vh-step-extra .btn.vh-step-action {
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: 999px;
+            color: var(--ink);
+            font-weight: 500;
+            box-shadow: none;
+        }
+        .vh-step-extra .btn.vh-step-action:hover,
+        .vh-step-extra .btn.vh-step-action:focus {
+            background: var(--surface-alt);
+            border-color: var(--teal);
+            color: var(--teal);
+        }
+        .vh-step-extra .btn.vh-step-action.is-running {
+            background: var(--danger-bg);
+            border-color: var(--danger);
+            color: var(--danger);
+        }
         .vh-step-extra .vh-editor-actions {
             flex-wrap: nowrap;
             gap: 6px;
@@ -3121,7 +3140,7 @@
                     </div>
                     <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
                         <span id="vh-gen-persona-origin" class="d-none">
-                            <button class="btn btn-outline-primary" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
+                            <button class="btn btn-sm vh-step-action" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
                         </span>
                         <div class="form-check form-switch m-0"
                              title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。右侧 Batch 是每批脚本条数，不是并发数。">
@@ -3616,19 +3635,19 @@
                     <div id="vh-editor-actions-origin" class="d-none">
                         <div class="vh-editor-actions">
                             <div class="vh-editor-action">
-                                <button class="btn btn-primary btn-sm w-100" id="btn-play-seq" onclick="playSequence()" title="预览已生成音频"><i class="fas fa-play me-1"></i>Play Sequence</button>
+                                <button class="btn btn-sm vh-step-action" id="btn-play-seq" onclick="playSequence()" title="预览已生成音频"><i class="fas fa-play me-1"></i>Play Sequence</button>
                             </div>
                             <div class="vh-editor-action">
-                                <button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>Render Pending</button>
+                                <button class="btn btn-sm vh-step-action" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>Render Pending</button>
                             </div>
                             <div class="vh-editor-action">
-                                <button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>Regenerate All</button>
+                                <button class="btn btn-sm vh-step-action" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>Regenerate All</button>
                             </div>
                             <div class="vh-editor-action">
-                                <button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>Cancel</button>
+                                <button class="btn btn-sm vh-step-action" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>Cancel</button>
                             </div>
                             <div class="vh-editor-action">
-                                <button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并" title="把所有分段合并为最终有声书"><i class="fas fa-file-audio me-1"></i>Merge</button>
+                                <button class="btn btn-sm vh-step-action" id="btn-merge" data-run-task="audio" data-stop-label="停止合并" title="把所有分段合并为最终有声书"><i class="fas fa-file-audio me-1"></i>Merge</button>
                             </div>
                         </div>
                     </div>
@@ -3689,12 +3708,13 @@
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
                         <span class="vh-range-info" id="vh-merge-scope-info"></span>
                     </div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        <button type="button" class="btn btn-primary" onclick="document.getElementById('btn-merge').click()">
+                    <span id="vh-merge-settings-origin" class="d-none">
+                        <button type="button" class="btn btn-sm vh-step-action" id="btn-merge-settings"
+                                onclick="document.getElementById('btn-merge').click()"
+                                title="按章输出、整本合并、片头片尾与章节间停顿在合并设置中调整。">
                             <i class="fas fa-file-audio me-1"></i>合并设置…
                         </button>
-                        <span class="form-text mb-0">按章输出、整本合并、片头片尾与章节间停顿在合并设置中调整。</span>
-                    </div>
+                    </span>
                 </div>
             </div>
             <div class="card">
@@ -9587,20 +9607,27 @@
                 const genOrigin = document.getElementById('vh-gen-persona-origin');
                 const editorActions = document.querySelector('#vh-editor-actions-origin .vh-editor-actions');
                 const editorOrigin = document.getElementById('vh-editor-actions-origin');
+                const mergeSettingsBtn = document.getElementById('btn-merge-settings');
+                const mergeSettingsOrigin = document.getElementById('vh-merge-settings-origin');
                 if (genBtn && genOrigin && genBtn.parentElement === extra) {
                     genOrigin.appendChild(genBtn);
                 }
                 if (editorActions && editorOrigin && editorActions.parentElement === extra) {
                     editorOrigin.appendChild(editorActions);
                 }
+                if (mergeSettingsBtn && mergeSettingsOrigin && mergeSettingsBtn.parentElement === extra) {
+                    mergeSettingsOrigin.appendChild(mergeSettingsBtn);
+                }
                 extra.innerHTML = '';
                 if (VH_STEP === 2) {
-                    extra.innerHTML = '<button type="button" class="btn btn-outline-primary btn-sm" onclick="parseChapters(false)"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
-                        '<button type="button" class="btn btn-outline-secondary btn-sm" onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
+                    extra.innerHTML = '<button type="button" class="btn btn-sm vh-step-action" onclick="parseChapters(false)"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
+                        '<button type="button" class="btn btn-sm vh-step-action" onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
                 } else if (VH_STEP === 5 && editorActions) {
                     extra.appendChild(editorActions);
+                } else if (VH_STEP === 6 && mergeSettingsBtn) {
+                    extra.appendChild(mergeSettingsBtn);
                 } else {
                     extra.innerHTML = '';
                 }
@@ -9675,6 +9702,10 @@
             const savedTab = localStorage.getItem('voicehub_tab') || 'script';
             if (savedTab !== 'script') activateTab(savedTab, false);
         } catch (e) {}
+        // 初始化完成后重新摆放步骤行按钮，避免直达 STEP 05/06 时按钮仍在隐藏区
+        setTimeout(() => {
+            if (typeof vhUpdateStepHead === 'function') vhUpdateStepHead();
+        }, 0);
 
         // ── Preparer ──────────────────────────────────────────────
         let prepBatchQueue = [];
