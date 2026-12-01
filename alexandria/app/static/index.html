@@ -2447,6 +2447,11 @@
         .vh-chunks-table > thead th:nth-child(7),
         .vh-chunks-table > tbody td:nth-child(7) { width: 240px; }
         .vh-chunks-table > tbody td { vertical-align: top; }
+        .vh-chunks-table tr.vh-playing-row > td {
+            --bs-table-bg: rgba(45, 212, 191, 0.14) !important;
+            box-shadow: inset 3px 0 0 var(--teal);
+            transition: background-color 0.2s ease;
+        }
         .vh-chunks-table .chunk-text,
         .vh-chunks-table .chunk-instruct {
             min-height: 58px;
@@ -5955,6 +5960,8 @@
 
         function vhStopPlayback() {
             VH_PLAY_STOP = true;
+            isPlayingSequence = false;
+            vhClearPlayingHighlight();
             document.querySelectorAll('audio').forEach(a => {
                 try { a.pause(); } catch (e) {}
             });
@@ -5970,6 +5977,24 @@
             vhSetPlayButton(false);
         }
 
+        function vhClearPlayingHighlight() {
+            document.querySelectorAll('#chunks-table-body tr.vh-playing-row')
+                .forEach(r => r.classList.remove('vh-playing-row'));
+        }
+
+        function vhHighlightPlayingRow(audio) {
+            const tr = audio && audio.closest('tr');
+            if (!tr) return;
+            vhClearPlayingHighlight();
+            tr.classList.add('vh-playing-row');
+            // 当前句不在可视区时才滚动，避免持续抢用户滚动
+            const rect = tr.getBoundingClientRect();
+            const vh = window.innerHeight || document.documentElement.clientHeight;
+            if (rect.top < 72 || rect.bottom > vh - 72) {
+                tr.scrollIntoView({behavior: 'smooth', block: 'center'});
+            }
+        }
+
         function vhPlayChapterAudio() {
             return new Promise(resolve => {
                 const audios = Array.from(document.querySelectorAll('.chunk-audio'))
@@ -5978,6 +6003,7 @@
                 let index = 0;
                 VH_PLAY_RESOLVER = resolve;
                 const finish = () => {
+                    vhClearPlayingHighlight();
                     if (VH_PLAY_RESOLVER === resolve) VH_PLAY_RESOLVER = null;
                     resolve();
                 };
@@ -5986,6 +6012,7 @@
                     while (index < audios.length && !audios[index].getAttribute('src')) index++;
                     if (index >= audios.length) { finish(); return; }
                     const audio = audios[index++];
+                    vhHighlightPlayingRow(audio);
                     audio.onended = next;
                     audio.onerror = next;
                     try {
@@ -6009,6 +6036,7 @@
             if (!keys.length) return;
             VH_PLAY_RUNNING = true;
             VH_PLAY_STOP = false;
+            isPlayingSequence = true;
             vhSetPlayButton(true);
             try {
                 for (const key of keys) {
@@ -6035,6 +6063,8 @@
             } finally {
                 VH_PLAY_RUNNING = false;
                 VH_PLAY_STOP = false;
+                isPlayingSequence = false;
+                vhClearPlayingHighlight();
                 VH_PLAY_RESOLVER = null;
                 vhSetPlayButton(false);
             }
