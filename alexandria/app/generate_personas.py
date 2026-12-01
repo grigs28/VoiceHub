@@ -18,6 +18,27 @@ from persona_prompts import PERSONA_SYSTEM_PROMPT, PERSONA_USER_PROMPT, PERSONA_
 _PREVIEW_LOCK = threading.Lock()
 
 
+def _voice_complete(cfg):
+    """角色音色是否有可用的完整配置。"""
+    if not isinstance(cfg, dict) or not cfg:
+        return False
+    if cfg.get("persona_fallback") or cfg.get("persona_preview_failed"):
+        return False
+    text = str(cfg.get("character_style") or cfg.get("description") or "")
+    if "has a clear, natural audiobook voice" in text:
+        return False
+    if (cfg.get("alias_of") or "").strip():
+        return True
+    vtype = cfg.get("type", "custom")
+    if vtype == "clone":
+        return bool(cfg.get("ref_audio") and cfg.get("ref_text"))
+    if vtype == "design":
+        return bool(cfg.get("description"))
+    if vtype in ("lora", "builtin_lora"):
+        return bool(cfg.get("adapter_id"))
+    return bool(cfg.get("character_style") or cfg.get("default_style"))
+
+
 def extract_json_object(text):
     # Find first JSON object in text
     start = text.find('{')
@@ -464,21 +485,22 @@ def _fallback_compiled_persona(character_ref):
 
 
 def _save_generated_preview(root, engine, voice_config, speaker, description, ref_text, fallback=False):
+    dest_dir = os.path.join(root, "designed_voices")
+    os.makedirs(dest_dir, exist_ok=True)
+    safe = sanitize_filename(speaker)
+    voice_id = f"{safe}_{int(time.time_ns())}"
+    dest_filename = f"{voice_id}_preview.wav"
+    dest_path = os.path.join(dest_dir, dest_filename)
+    meta_path = os.path.join(dest_dir, f"{voice_id}_meta.json")
     try:
         wav_path, sr = engine.generate_voice_design(description=description, sample_text=ref_text)
-        dest_dir = os.path.join(root, "designed_voices")
-        os.makedirs(dest_dir, exist_ok=True)
-        safe = sanitize_filename(speaker)
-        voice_id = f"{safe}_{int(time.time_ns())}"
-        dest_filename = f"{voice_id}_preview.wav"
-        dest_path = os.path.join(dest_dir, dest_filename)
         try:
             shutil.copy2(wav_path, dest_path)
         except Exception as e:
-            print(f"Warning: Could not copy preview for {speaker}: {e}")
+            raise RuntimeError(f"复制预览失败：{e}")
 
         with _PREVIEW_LOCK:
-            voice_entry = voice_config.get(speaker, {})
+            voice_entry = voice_config.get(speaker, {}) or {}
             voice_entry.update({
                 "type": "clone",
                 "ref_audio": os.path.relpath(dest_path, root).replace('\\\\', '/'),
@@ -488,9 +510,9 @@ def _save_generated_preview(root, engine, voice_config, speaker, description, re
                 "seed": -1,
                 "persona_fallback": bool(fallback)
             })
+            voice_entry.pop("persona_preview_failed", None)
             voice_config[speaker] = voice_entry
 
-            meta_path = os.path.join(dest_dir, f"{voice_id}_meta.json")
             _atomic_json_write({"description": description, "ref_text": ref_text, "preview": os.path.relpath(dest_path, root)}, meta_path)
 
             try:
@@ -539,11 +561,43 @@ def _save_generated_preview(root, engine, voice_config, speaker, description, re
     except Exception as e:
         print(f"Error generating voice preview for {speaker}: {e}")
         with _PREVIEW_LOCK:
-            voice_entry = voice_config.get(speaker, {})
-            voice_entry.update({"type": "design", "description": description, "ref_text": ref_text})
-            voice_config[speaker] = voice_entry
-        return False
+            # 只清理本次失败尝试产生的文件与 manifest 条目
+            for path in (dest_path, meta_path):
+                try:
+                    if os.path.exists(path):
+                        os.remove(path)
+                except OSError:
+                    pass
+            try:
+                manifest_path = os.path.join(dest_dir, 'manifest.json')
+                if os.path.exists(manifest_path):
+                    with open(manifest_path, 'r', encoding='utf-8') as mf:
+                        manifest = json.load(mf)
+                    kept = [
+                        entry for entry in manifest
+                        if not (entry.get("id") == voice_id or
+                                entry.get("filename") == os.path.basename(dest_path))
+                    ]
+                    if len(kept) != len(manifest):
+                        _atomic_json_write(kept, manifest_path)
+            except Exception as cleanup_error:
+                print(f"Warning: cleanup manifest failed for {speaker}: {cleanup_error}")
 
+            previous = voice_config.get(speaker, {}) or {}
+            if _voice_complete(previous) and previous.get("ref_audio"):
+                # 旧音色仍然可用，保留并标记失败，下一轮会重试
+                previous["persona_preview_failed"] = True
+                voice_config[speaker] = previous
+                print(f"Keeping previous voice for {speaker}; retry marked.")
+            else:
+                previous.update({
+                    "type": "design",
+                    "description": description,
+                    "ref_text": ref_text,
+                    "persona_preview_failed": True,
+                })
+                voice_config[speaker] = previous
+        return False
 
 def run_advanced_persona_generation(script, selected_speakers, samples, voice_config, client, model_name, engine, root, args, system_prompt=None, advanced_prompt=None):
     ref_dir = os.path.join(root, "persona_refs")
@@ -748,24 +802,6 @@ def main():
 
     selected_speakers = list(samples.keys())
     if args.new_only:
-        def _voice_complete(cfg):
-            if not isinstance(cfg, dict) or not cfg:
-                return False
-            if cfg.get("persona_fallback"):
-                return False
-            text = str(cfg.get("character_style") or cfg.get("description") or "")
-            if "has a clear, natural audiobook voice" in text:
-                return False
-            if (cfg.get("alias_of") or "").strip():
-                return True
-            vtype = cfg.get("type", "custom")
-            if vtype == "clone":
-                return bool(cfg.get("ref_audio") and cfg.get("ref_text"))
-            if vtype == "design":
-                return bool(cfg.get("description"))
-            if vtype in ("lora", "builtin_lora"):
-                return bool(cfg.get("adapter_id"))
-            return bool(cfg.get("character_style") or cfg.get("default_style"))
         selected_speakers = [
             s for s in selected_speakers
             if not _voice_complete(voice_config.get(s, {}))

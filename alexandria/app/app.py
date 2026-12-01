@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.77"
+APP_VERSION = "0.0.78"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1081,6 +1081,7 @@ class VoiceConfigItem(BaseModel):
     description: Optional[str] = ""  # voice description (for design type)
     alias_of: Optional[str] = None
     persona_fallback: Optional[bool] = None
+    persona_preview_failed: Optional[bool] = None
 
     @field_validator("seed", mode="before")
     @classmethod
@@ -2859,7 +2860,7 @@ async def clear_task_logs(task_name: str):
 def _voice_config_complete(cfg):
     if not isinstance(cfg, dict) or not cfg:
         return False
-    if cfg.get("persona_fallback"):
+    if cfg.get("persona_fallback") or cfg.get("persona_preview_failed"):
         return False
     text = str(cfg.get("character_style") or cfg.get("description") or "")
     if "has a clear, natural audiobook voice" in text:
