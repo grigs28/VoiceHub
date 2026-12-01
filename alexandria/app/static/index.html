@@ -4344,10 +4344,12 @@
                 body.resume = true;
             }
 
+            applyRunButtonState('script', true);
             try {
                 await API.post('/api/generate_script', body);
                 pollLogs('script', 'script-logs');
             } catch (e) {
+                applyRunButtonState('script', false);
                 const detail = e.message || 'Unknown error';
                 if (detail.includes('No input file')) {
                     statusEl.innerHTML = '<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i>No file loaded. Please select a text file first.</span>';
@@ -4358,15 +4360,18 @@
         });
 
         document.getElementById('btn-review-script').addEventListener('click', async () => {
+            applyRunButtonState('review', true);
             try {
                 await API.post('/api/review_script', {});
                 pollLogs('review', 'script-logs');
             } catch (e) {
+                applyRunButtonState('review', false);
                 showToast("Failed to start review: " + e.message, 'error');
             }
         });
 
         document.getElementById('btn-review-script-contextual').addEventListener('click', async () => {
+            applyRunButtonState('review', true);
             try {
                 const rawWindow = parseInt(document.getElementById('review-context-window').value, 10);
                 const windowSize = Number.isFinite(rawWindow) ? Math.max(1, Math.min(rawWindow, 12)) : 4;
@@ -4379,6 +4384,7 @@
                 }
                 pollLogs('review', 'script-logs');
             } catch (e) {
+                applyRunButtonState('review', false);
                 showToast("Failed to start contextual review: " + e.message, 'error');
             }
         });
@@ -4412,9 +4418,11 @@
                 if (cancelButton) {
                     cancelButton.style.display = '';
                 }
+                applyRunButtonState('persona', true);
                 await API.post('/api/generate_personas', { advanced, batch_size: batchSize, chapters });
                 pollPersonaStatus();
             } catch (e) {
+                applyRunButtonState('persona', false);
                 showToast('Failed to start persona generation: ' + e.message, 'error');
                 statusSpan.innerText = '';
                 if (cancelButton) {
