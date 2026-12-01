@@ -1425,6 +1425,31 @@
             color: var(--muted);
             font-size: var(--fs-small);
         }
+        .vh-step-extra {
+            display: flex;
+            flex: 0 0 auto;
+            flex-wrap: nowrap;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 2px 0;
+            margin-left: auto;
+            color: var(--muted);
+            font-size: 11.5px;
+            line-height: 1.5;
+        }
+        .vh-step-extra span { white-space: nowrap; }
+        @media (max-width: 900px) {
+            .vh-step-extra {
+                flex-wrap: wrap;
+                justify-content: flex-start;
+                margin-left: 0;
+            }
+        }
+        .vh-step-extra span + span::before {
+            content: "·";
+            margin: 0 9px;
+            color: var(--border-strong);
+        }
 
         /* 底部漂浮步骤导航（BiaoShu workspace-step-actions） */
         .vh-step-actions {
@@ -2306,10 +2331,10 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            flex: 1 1 0;
-            min-width: 96px;
+            flex: 0 1 auto;
+            min-width: 104px;
             margin: 0;
-            padding: 6px 6px;
+            padding: 6px 9px;
             border: 1px solid var(--border);
             border-radius: 999px;
             background: var(--surface-alt);
@@ -2326,8 +2351,6 @@
             font-size: 12px;
             cursor: pointer;
             white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
         }
         @media (max-width: 900px) {
             .voice-type-row .form-check-inline { flex-basis: 130px; }
@@ -2638,6 +2661,7 @@
                     <h3 id="vh-step-title">解析配置</h3>
                     <p id="vh-step-desc" class="text-muted mb-0">LLM / TTS / 提示词配置。</p>
                 </div>
+                <div class="vh-step-extra" id="vh-step-extra"></div>
             </section>
             <div class="vh-step-actions" id="vh-step-actions" aria-label="步骤导航">
                 <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)">首页</button>
@@ -2649,9 +2673,6 @@
         <!-- Setup Tab -->
         <div id="setup-tab" class="tab-content" style="display:none;">
             <div class="card">
-                <div class="card-header">
-                    <h4><span class="step-indicator step-active">5</span>Configuration</h4>
-                </div>
                 <div class="card-body">
                     <form id="config-form">
                         <h5 class="mb-3">LLM Settings (Script Generation)</h5>
@@ -2913,9 +2934,6 @@
                 <span class="vh-range-info" id="vh-range-info-3"></span>
             </div>
             <div class="card">
-                <div class="card-header">
-                    <h4><span class="step-indicator step-active">1</span>Generate Script</h4>
-                </div>
                 <div class="card-body">
                     <div class="mb-4">
                         <label class="form-label">Select Book/Novel (Text, Markdown, or EPUB)</label>
@@ -3059,12 +3077,11 @@
         <!-- Voices Tab -->
         <div id="voices-tab" class="tab-content" style="display:none;">
             <div class="card mb-3">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <h4 class="m-0"><span class="step-indicator step-active">2</span>Voice Configuration</h4>
-                    <span id="voice-save-status" class="text-muted small"></span>
-                </div>
                 <div class="card-body">
-                    <p>Voices are detected from the generated script. Changes are saved automatically.</p>
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <p class="mb-0">Voices are detected from the generated script. Changes are saved automatically.</p>
+                        <span id="voice-save-status" class="text-muted small"></span>
+                    </div>
                     <div class="vh-range-bar">
                         <span class="vh-range-label">章节范围</span>
                         <select class="form-select form-select-sm vh-chapter-picker" id="vh-chapter-picker-4"
@@ -3559,27 +3576,21 @@
         <div id="editor-tab" class="tab-content" style="display:none;">
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                     <h4 class="m-0"><span class="step-indicator step-active">3</span>Audio Editor</h4>
                      <div class="vh-editor-actions">
                         <div class="vh-editor-action">
                             <button class="btn btn-primary btn-sm w-100" id="btn-play-seq" onclick="playSequence()"><i class="fas fa-play me-1"></i>Play Sequence</button>
-                            <small>预览已生成音频</small>
                         </div>
                         <div class="vh-editor-action">
                             <button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-bolt me-1"></i>Render Pending</button>
-                            <small>为所有未渲染分段生成音频</small>
                         </div>
                         <div class="vh-editor-action">
                             <button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-redo me-1"></i>Regenerate All</button>
-                            <small>从头重新渲染全部</small>
                         </div>
                         <div class="vh-editor-action">
                             <button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button>
-                            <small></small>
                         </div>
                         <div class="vh-editor-action">
                             <button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并"><i class="fas fa-file-audio me-1"></i>Merge</button>
-                            <small>把所有分段合并为最终有声书</small>
                         </div>
                      </div>
                 </div>
@@ -3630,9 +3641,6 @@
         <!-- Audio Result Tab -->
         <div id="audio-tab" class="tab-content" style="display:none;">
             <div class="card">
-                <div class="card-header">
-                    <h4><span class="step-indicator step-active">6</span>合并与导出</h4>
-                </div>
                 <div class="card-body">
                     <div class="vh-range-bar">
                         <span class="vh-range-label">章节范围</span>
@@ -3653,9 +3661,6 @@
                 </div>
             </div>
             <div class="card">
-                <div class="card-header">
-                    <h4><span class="step-indicator step-active">4</span>Final Result</h4>
-                </div>
                 <div class="card-body">
                     <div id="audio-player-container" class="text-center" style="display:none;">
                         <h5>Your Audiobook</h5>
@@ -9442,7 +9447,20 @@
             const desc = document.getElementById('vh-step-desc');
             if (kicker) kicker.textContent = 'STEP ' + String(VH_STEP).padStart(2, '0');
             if (title) title.textContent = VH_STEP_LABELS[VH_STEP] || '';
-            if (desc) desc.textContent = VH_STEP_DESC[VH_STEP] || '';
+            if (desc) {
+                desc.textContent = VH_STEP_DESC[VH_STEP] || '';
+                desc.style.display = VH_STEP === 5 ? 'none' : '';
+            }
+            const extra = document.getElementById('vh-step-extra');
+            if (extra) {
+                const hints = VH_STEP === 5 ? [
+                    '预览已生成音频',
+                    '为所有未渲染分段生成音频',
+                    '从头重新渲染全部',
+                    '把所有分段合并为最终有声书'
+                ] : [];
+                extra.innerHTML = hints.map(t => '<span>' + t + '</span>').join('');
+            }
         }
 
         function vhMoveTopNav() {
