@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.75"
+APP_VERSION = "0.0.76"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -230,6 +230,10 @@ def _novel_phase(novel_id):
         bool(chunk_total and chunk_done >= chunk_total),
         bool(merged),
     ]
+    # 步骤必须按顺序完成；前置步骤未完成时，后续步骤也不算完成
+    for i in range(1, len(step_done)):
+        if not step_done[i - 1]:
+            step_done[i] = False
 
     if not step_done[1]:
         phase = "chapters" if chapter_count else "uploaded"
