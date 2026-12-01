@@ -725,13 +725,15 @@
             70% { box-shadow: 0 0 0 6px rgba(166, 64, 47, 0); }
             100% { box-shadow: 0 0 0 0 rgba(166, 64, 47, 0); }
         }
-        [data-run-task].is-running {
+        [data-run-task].is-running,
+        [data-parse-action].is-running {
             background: #98372C !important;
             border-color: #98372C !important;
             color: #FFF8E9 !important;
             box-shadow: 0 6px 14px -10px rgba(152, 55, 44, 0.9);
         }
-        [data-run-task].is-running:hover {
+        [data-run-task].is-running:hover,
+        [data-parse-action].is-running:hover {
             background: #812C23 !important;
             border-color: #812C23 !important;
         }
@@ -3076,7 +3078,7 @@
                     </div>
 
                     <div class="d-grid gap-2">
-                        <button class="btn btn-success btn-lg" id="btn-gen-script" data-run-task="script" data-stop-label="停止生成">
+                        <button class="btn btn-success btn-lg" id="btn-gen-script" data-run-task="script" data-stop-label="停止生成脚本">
                             <i class="fas fa-magic me-2"></i>Generate Annotated Script
                         </button>
                         <small class="text-muted" id="btn-gen-script-hint">Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.</small>
@@ -3141,7 +3143,7 @@
                     </div>
                     <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
                         <span id="vh-gen-persona-origin" class="d-none">
-                            <button class="btn btn-primary" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
+                            <button class="btn btn-primary" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成音色"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
                         </span>
                         <div class="form-check form-switch m-0"
                              title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。右侧 Batch 是每批脚本条数，不是并发数。">
@@ -3944,11 +3946,12 @@
                 await API._handleError(res);
                 return res.json();
             },
-            post: async (url, data) => {
+            post: async (url, data, signal) => {
                 const res = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data)
+                    body: JSON.stringify(data),
+                    signal
                 });
                 await API._handleError(res);
                 return res.json();
@@ -8081,17 +8084,58 @@
             }
         }
 
+        let VH_PARSE_CTRL = null;
+
+        function vhSetParseButtons(running) {
+            document.querySelectorAll('[data-parse-action]').forEach(btn => {
+                if (running) {
+                    if (!btn.dataset.idleHtml) btn.dataset.idleHtml = btn.innerHTML;
+                    btn.classList.add('is-running');
+                    btn.innerHTML = '<i class="fas fa-stop me-1"></i>停止解析';
+                } else {
+                    btn.classList.remove('is-running');
+                    if (btn.dataset.idleHtml) {
+                        btn.innerHTML = btn.dataset.idleHtml;
+                        delete btn.dataset.idleHtml;
+                    }
+                }
+            });
+            if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
+        }
+
+        function vhAbortParse() {
+            if (!VH_PARSE_CTRL) return false;
+            const ctrl = VH_PARSE_CTRL;
+            VH_PARSE_CTRL = null;
+            try { ctrl.abort(); } catch (e) { /* ignore */ }
+            vhSetParseButtons(false);
+            showToast('已停止解析', 'info');
+            return true;
+        }
+
+        function vhParseChaptersClick() {
+            if (vhAbortParse()) return;
+            parseChapters(false);
+        }
+
         async function parseChapters(allowSingle) {
+            if (VH_PARSE_CTRL) return;
             const keyword = document.getElementById('chapter-keyword').value.trim() || '第*章';
             const includeTitle = document.getElementById('include-chapter-title').checked;
+            const ctrl = new AbortController();
+            VH_PARSE_CTRL = ctrl;
+            vhSetParseButtons(true);
             try {
                 const data = await API.post('/api/chapters/parse', {
                     keyword: keyword,
                     allow_single: !!allowSingle,
                     include_chapter_title: includeTitle
-                });
+                }, ctrl.signal);
+                if (VH_PARSE_CTRL !== ctrl) return;
                 if (data.status === 'no_chapters') {
                     if (await showConfirm('未识别到章节，是否继续并把整本作为一章？')) {
+                        VH_PARSE_CTRL = null;
+                        vhSetParseButtons(false);
                         return parseChapters(true);
                     }
                     return;
@@ -8100,7 +8144,13 @@
                 if (typeof vhLoadNovels === 'function') vhLoadNovels();
                 showToast('已识别 ' + data.total + ' 章', 'success');
             } catch (e) {
+                if (e.name === 'AbortError') return;
                 showToast('解析章节失败：' + e.message, 'error');
+            } finally {
+                if (VH_PARSE_CTRL === ctrl) {
+                    VH_PARSE_CTRL = null;
+                    vhSetParseButtons(false);
+                }
             }
         }
 
@@ -8453,6 +8503,7 @@
         }
 
         async function vhConfirmReparseChapters() {
+            if (vhAbortParse()) return;
             if (!await showConfirm('重新解析会清空当前章节选择和生成进度，继续？')) return;
             parseChapters(false);
         }
@@ -8572,6 +8623,9 @@
         })();
         const STOP_LABEL_EN = {
             '停止生成': 'Stop generating',
+            '停止生成脚本': 'Stop generating script',
+            '停止生成音色': 'Stop generating voices',
+            '停止解析': 'Stop parsing',
             '停止复查': 'Stop review',
             '停止渲染': 'Stop rendering',
             '停止合并': 'Stop merging',
@@ -8968,7 +9022,8 @@
             const playing = typeof VH_PLAY_RUNNING !== 'undefined' && VH_PLAY_RUNNING;
             const rendering = typeof isRenderingAll !== 'undefined' && isRenderingAll;
             const running = Object.values(LOG_STATE || {}).some(s => s && s.running);
-            const active = playing || rendering || running;
+            const parsing = typeof VH_PARSE_CTRL !== 'undefined' && !!VH_PARSE_CTRL;
+            const active = playing || rendering || running || parsing;
             btn.disabled = !active;
             btn.style.display = active ? '' : 'none';
         }
@@ -8976,6 +9031,10 @@
         async function vhGlobalStop() {
             if (typeof VH_PLAY_RUNNING !== 'undefined' && VH_PLAY_RUNNING) {
                 vhStopPlayback();
+                return;
+            }
+            if (typeof VH_PARSE_CTRL !== 'undefined' && VH_PARSE_CTRL) {
+                vhAbortParse();
                 return;
             }
             if (typeof isRenderingAll !== 'undefined' && isRenderingAll) {
@@ -9847,8 +9906,9 @@
                 if (VH_STEP === 1 && saveConfigBtn) {
                     extra.appendChild(saveConfigBtn);
                 } else if (VH_STEP === 2) {
-                    extra.innerHTML = '<button type="button" class="btn btn-primary" onclick="parseChapters(false)"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
-                        '<button type="button" class="btn btn-primary" onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
+                    extra.innerHTML = '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
+                        '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
+                    vhSetParseButtons(!!VH_PARSE_CTRL);
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
                 } else if (VH_STEP === 5) {
