@@ -4080,8 +4080,9 @@
             }
         }
 
-        // Reset prompts and generation settings to factory defaults
+        // Reset prompts and sampling defaults, then save.
         window.resetPrompts = async () => {
+            if (!await showConfirm('恢复默认提示词和采样参数，并立即保存？分段大小和最大 Token 不会被修改。')) return;
             try {
                 const defaults = await API.get('/api/default_prompts');
                 document.getElementById('system-prompt').value = defaults.system_prompt;
@@ -4101,19 +4102,19 @@
                 if (defaults.persona_advanced_prompt) {
                     document.getElementById('persona-advanced-prompt').value = defaults.persona_advanced_prompt;
                 }
+                document.getElementById('temperature').value = 0.6;
+                document.getElementById('top-p').value = 0.8;
+                document.getElementById('top-k').value = 0;
+                document.getElementById('min-p').value = 0;
+                document.getElementById('presence-penalty').value = 0;
+                document.getElementById('banned-tokens').value = '';
+                document.getElementById('merge-narrators').checked = false;
+                // 直接保存，避免收起抽匣后恢复的内容丢失
+                document.getElementById('config-form').requestSubmit();
             } catch (e) {
                 console.error("Failed to fetch default prompts", e);
-                showToast("Failed to load default prompts from server.", 'error');
+                showToast("恢复默认失败：" + e.message, 'error');
             }
-            document.getElementById('chunk-size').value = 3000;
-            document.getElementById('max-tokens').value = 4096;
-            document.getElementById('temperature').value = 0.6;
-            document.getElementById('top-p').value = 0.8;
-            document.getElementById('top-k').value = 0;
-            document.getElementById('min-p').value = 0;
-            document.getElementById('presence-penalty').value = 0;
-            document.getElementById('banned-tokens').value = '';
-            document.getElementById('merge-narrators').checked = false;
         };
 
         // Toggle chevron on collapse
