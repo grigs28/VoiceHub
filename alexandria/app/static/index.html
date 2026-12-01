@@ -3161,6 +3161,7 @@
                     <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
                         <span id="vh-gen-persona-origin" class="d-none">
                             <button class="btn btn-primary" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成音色"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
+                            <button class="btn btn-secondary" id="btn-regen-personas" onclick="generatePersonas(true)" data-run-task="persona" data-stop-label="停止生成音色" title="重新生成全部角色音色，覆盖现有音色配置和预览"><i class="fas fa-rotate me-1"></i>Regenerate All Voices</button>
                         </span>
                         <div class="form-check form-switch m-0"
                              title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。右侧 Batch 是每批脚本条数，不是并发数。">
@@ -4415,7 +4416,7 @@
             }
         }
 
-        async function generatePersonas() {
+        async function generatePersonas(regenerateAll = false) {
             const statusSpan = document.getElementById('persona-status');
             const cancelButton = document.getElementById('btn-cancel-personas');
             const advancedToggle = document.getElementById('advanced-persona-toggle');
@@ -4430,13 +4431,18 @@
                     return;
                 }
             }
+            if (regenerateAll) {
+                if (!await showConfirm('重新生成所有角色音色会覆盖现有音色配置和预览，继续？')) return;
+            }
             try {
-                statusSpan.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i>${advanced ? 'Starting advanced...' : 'Starting...'}`;
+                statusSpan.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i>${advanced ? 'Starting advanced...' : (regenerateAll ? 'Regenerating all...' : 'Starting...')}`;
                 if (cancelButton) {
                     cancelButton.style.display = '';
                 }
                 vhBeginTask('persona');
-                await API.post('/api/generate_personas', { advanced, batch_size: batchSize, chapters });
+                const body = { advanced, batch_size: batchSize, chapters };
+                if (regenerateAll) body.only_missing = false;
+                await API.post('/api/generate_personas', body);
                 pollPersonaStatus();
             } catch (e) {
                 vhEndTask('persona');
@@ -10008,6 +10014,7 @@
             const extra = document.getElementById('vh-step-extra');
             if (extra) {
                 const genBtn = document.getElementById('btn-gen-personas');
+                const regenPersonaBtn = document.getElementById('btn-regen-personas');
                 const genOrigin = document.getElementById('vh-gen-persona-origin');
                 const mergeSettingsBtn = document.getElementById('btn-merge-settings');
                 const mergeSettingsOrigin = document.getElementById('vh-merge-settings-origin');
@@ -10015,6 +10022,9 @@
                 const saveConfigOrigin = document.getElementById('vh-save-config-origin');
                 if (genBtn && genOrigin && genBtn.parentElement === extra) {
                     genOrigin.appendChild(genBtn);
+                }
+                if (regenPersonaBtn && genOrigin && regenPersonaBtn.parentElement === extra) {
+                    genOrigin.appendChild(regenPersonaBtn);
                 }
                 if (saveConfigBtn && saveConfigOrigin && saveConfigBtn.parentElement === extra) {
                     saveConfigOrigin.appendChild(saveConfigBtn);
@@ -10031,6 +10041,7 @@
                     vhSetParseButtons(vhParseBusy());
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
+                    if (regenPersonaBtn) extra.appendChild(regenPersonaBtn);
                 } else if (VH_STEP === 5) {
                     extra.innerHTML = '<div class="vh-editor-actions">' +
                         '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +
