@@ -1438,6 +1438,7 @@
             line-height: 1.5;
         }
         .vh-step-extra span { white-space: nowrap; }
+        .vh-step-extra .btn { margin-left: 6px; padding: 4px 10px; font-size: 12px; }
         @media (max-width: 900px) {
             .vh-step-extra {
                 flex-wrap: wrap;
@@ -2948,29 +2949,22 @@
                         </div>
                         <div class="card-body">
                             <div class="row g-2 align-items-end mb-3 vh-chapter-parse-row">
-                                <div class="col-md-5">
-                                    <label class="form-label">章节识别关键字</label>
-                                    <input type="text" class="form-control form-control-sm" id="chapter-keyword" value="第*章" placeholder="第*章">
+                                <div class="col-md-6">
+                                    <label class="form-label"
+                                           title="章节模式会把整章一次性送模型解析；分段大小只用于未分章的整本模式。">章节识别关键字</label>
+                                    <input type="text" class="form-control form-control-sm" id="chapter-keyword" value="第*章" placeholder="第*章"
+                                           title="章节模式会把整章一次性送模型解析；分段大小只用于未分章的整本模式。">
                                     <div class="form-text">* 为通配，例如 第*章、卷*、Chapter *</div>
-                                    <div class="form-text">章节模式会把整章一次性送模型解析；分段大小只用于未分章的整本模式。</div>
-                                </div>
-                                <div class="col-md-7">
-                                    <button class="btn btn-outline-primary btn-sm" id="btn-parse-chapters" type="button">
-                                        <i class="fas fa-layer-group me-1"></i>解析章节
-                                    </button>
-                                    <button class="btn btn-outline-secondary btn-sm" id="btn-reparse-chapters" type="button">
-                                        <i class="fas fa-rotate me-1"></i>重新解析
-                                    </button>
-                                    <div class="form-check form-switch d-inline-block ms-3 align-middle mb-0">
-                                        <input class="form-check-input" type="checkbox" id="include-chapter-title">
-                                        <label class="form-check-label small" for="include-chapter-title">章标题参与配音</label>
-                                    </div>
                                 </div>
                             </div>
                             <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
                                 <button class="btn btn-sm btn-outline-secondary" id="btn-chapters-all" type="button">全选</button>
                                 <button class="btn btn-sm btn-outline-secondary" id="btn-chapters-none" type="button">全不选</button>
                                 <button class="btn btn-sm btn-outline-danger" id="btn-chapters-delete" type="button">删除已选</button>
+                                <div class="form-check form-switch d-inline-block ms-2 align-middle mb-0">
+                                    <input class="form-check-input" type="checkbox" id="include-chapter-title" checked>
+                                    <label class="form-check-label small" for="include-chapter-title">章标题参与配音</label>
+                                </div>
                                 <input type="text" class="form-control form-control-sm ms-auto" id="chapter-search"
                                        placeholder="搜索章节标题" style="max-width:260px;">
                             </div>
@@ -7727,8 +7721,12 @@
                 document.getElementById('chapter-keyword').value = data.keyword;
             }
             if (data) {
-                document.getElementById('include-chapter-title').checked =
-                    !!data.include_chapter_title;
+                const titleToggle = document.getElementById('include-chapter-title');
+                if (data.include_chapter_title !== undefined && data.include_chapter_title !== null) {
+                    titleToggle.checked = !!data.include_chapter_title;
+                } else {
+                    titleToggle.checked = true;
+                }
             }
             renderChapterList();
             if (typeof vhPopulateChapterPickers === 'function') vhPopulateChapterPickers();
@@ -8111,14 +8109,16 @@
             }
         }
 
+        async function vhConfirmReparseChapters() {
+            if (!await showConfirm('重新解析会清空当前章节选择和生成进度，继续？')) return;
+            parseChapters(false);
+        }
+
         function initChaptersUI() {
-            document.getElementById('btn-parse-chapters').addEventListener('click', () => {
-                parseChapters(false);
-            });
-            document.getElementById('btn-reparse-chapters').addEventListener('click', async () => {
-                if (!await showConfirm('重新解析会清空当前章节选择和生成进度，继续？')) return;
-                parseChapters(false);
-            });
+            const parseBtn = document.getElementById('btn-parse-chapters');
+            if (parseBtn) parseBtn.addEventListener('click', () => parseChapters(false));
+            const reparseBtn = document.getElementById('btn-reparse-chapters');
+            if (reparseBtn) reparseBtn.addEventListener('click', vhConfirmReparseChapters);
             document.getElementById('btn-chapters-all').addEventListener('click', selectAllChapters);
             document.getElementById('btn-chapters-none').addEventListener('click', () => {
                 setChapterSelection('none', [], false);
@@ -9450,13 +9450,20 @@
             }
             const extra = document.getElementById('vh-step-extra');
             if (extra) {
-                const hints = VH_STEP === 5 ? [
-                    '预览已生成音频',
-                    '为所有未渲染分段生成音频',
-                    '从头重新渲染全部',
-                    '把所有分段合并为最终有声书'
-                ] : [];
-                extra.innerHTML = hints.map(t => '<span>' + t + '</span>').join('');
+                if (VH_STEP === 2) {
+                    extra.innerHTML = '<button type="button" class="btn btn-outline-primary btn-sm" onclick="parseChapters(false)"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
+                        '<button type="button" class="btn btn-outline-secondary btn-sm" onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>';
+                } else if (VH_STEP === 5) {
+                    const hints = [
+                        '预览已生成音频',
+                        '为所有未渲染分段生成音频',
+                        '从头重新渲染全部',
+                        '把所有分段合并为最终有声书'
+                    ];
+                    extra.innerHTML = hints.map(t => '<span>' + t + '</span>').join('');
+                } else {
+                    extra.innerHTML = '';
+                }
             }
         }
 

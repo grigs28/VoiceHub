@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.78"
+APP_VERSION = "0.0.79"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2300,7 +2300,7 @@ async def list_chapters():
     doc = _load_json_file(CHAPTERS_PATH, None)
     if not doc or not doc.get("chapters"):
         return {"status": "empty", "keyword": "第*章",
-                "include_chapter_title": False, "source": "",
+                "include_chapter_title": True, "source": "",
                 "total": 0, "selected": 0, "total_chars": 0,
                 "chapters": []}
     return _chapter_payload(doc)
@@ -2327,8 +2327,10 @@ async def parse_chapters(request: ChapterParseRequest):
     include_title = request.include_chapter_title
     if include_title is None:
         old = _load_json_file(CHAPTERS_PATH, {})
-        include_title = bool(old.get("include_chapter_title", False)) \
-            if isinstance(old, dict) else False
+        if isinstance(old, dict) and old.get("chapters"):
+            include_title = bool(old.get("include_chapter_title", False))
+        else:
+            include_title = True
     doc = {"keyword": request.keyword or "第*章", "source": source,
            "include_chapter_title": bool(include_title),
            "chapters": chapters}
