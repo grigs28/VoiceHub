@@ -1023,6 +1023,23 @@
             text-align: left;
         }
         .vh-sidebar-version:hover { color: var(--amber); }
+        .vh-update-notice {
+            position: fixed;
+            left: 50%;
+            bottom: 24px;
+            transform: translateX(-50%);
+            z-index: 20000;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            border-radius: 12px;
+            background: var(--surface-alt);
+            border: 1px solid var(--teal);
+            color: var(--ink);
+            box-shadow: var(--shadow);
+            font-size: var(--fs-body);
+        }
         body.sidebar-collapsed .vh-sidebar-version {
             padding: 6px 0 2px;
             font-size: 10px;
@@ -7587,6 +7604,8 @@
                 version = v.version || '—';
             } catch (e) {}
             document.getElementById('app-version').textContent = version;
+            window.VH_PAGE_VERSION = version;
+            if (typeof vhStartVersionWatch === 'function') vhStartVersionWatch();
             const sideVersion = document.getElementById('vh-sidebar-version');
             if (sideVersion) sideVersion.textContent = 'v' + version;
             const badge = document.getElementById('app-version-badge');
@@ -9030,6 +9049,32 @@
                     card.classList.add('script-gen-only');
                 }
             });
+        }
+
+        let VH_VERSION_TIMER = null;
+        function vhStartVersionWatch() {
+            if (VH_VERSION_TIMER) return;
+            if (!window.VH_PAGE_VERSION || window.VH_PAGE_VERSION === '—') return;
+            VH_VERSION_TIMER = setInterval(vhCheckPageVersion, 20000);
+        }
+        async function vhCheckPageVersion() {
+            if (document.hidden || !window.VH_PAGE_VERSION) return;
+            try {
+                const v = await API.get('/api/version');
+                const server = v.version || '';
+                if (server && server !== window.VH_PAGE_VERSION) vhShowUpdateNotice(server);
+            } catch (e) { /* ignore */ }
+        }
+        function vhShowUpdateNotice(serverVersion) {
+            if (document.getElementById('vh-update-notice')) return;
+            const el = document.createElement('div');
+            el.id = 'vh-update-notice';
+            el.className = 'vh-update-notice';
+            el.innerHTML = '<span>系统已更新到 v' + escapeHtml(serverVersion) +
+                '，当前页面是旧版本，按钮行为可能不一致</span>' +
+                '<button type="button" class="btn btn-sm btn-primary" onclick="location.reload()">刷新页面</button>' +
+                '<button type="button" class="btn btn-sm btn-secondary" onclick="this.parentElement.remove()">稍后</button>';
+            document.body.appendChild(el);
         }
 
         function vhUpdateGlobalStop() {
