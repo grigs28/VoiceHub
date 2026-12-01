@@ -80,9 +80,11 @@
             --sans: 'Heiti SC', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
             --serif: var(--sans);
             --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
-            --font-display: 'AlimamaDaoLiTi', var(--sans);
+            --font-sidebar: 'AlimamaDaoLiTi', var(--sans);
+            --font-display: var(--sans);
             --font-body: var(--sans);
-            --font-mono: var(--mono);
+            --font-mono: var(--sans);
+            --bs-font-monospace: var(--font-body);
 
             /* VoiceHub 旧变量别名，减少存量规则改动 */
             --ink-soft: var(--surface-alt);
@@ -867,7 +869,7 @@
             text-align: center;
         }
         .vh-brand-title strong {
-            font-family: var(--font-display);
+            font-family: var(--font-sidebar);
             font-size: 18px;
             font-weight: 500;
             letter-spacing: 0.06em;
@@ -917,7 +919,7 @@
             margin: 4px 12px 8px;
             padding: 0;
             color: var(--sidebar-muted);
-            font-family: var(--font-display);
+            font-family: var(--font-sidebar);
             font-size: 12.5px;
             font-weight: 600;
             letter-spacing: 0.08em;
@@ -934,7 +936,7 @@
             border-radius: 14px;
             background: transparent;
             color: var(--sidebar-muted);
-            font-family: var(--font-display);
+            font-family: var(--font-sidebar);
             font-size: var(--fs-nav-label);
             font-weight: 500;
             text-align: left;
@@ -2380,6 +2382,10 @@
             .vh-editor-action { flex: 1 1 140px; }
         }
 
+        /* 非侧栏统一字体：日志、代码、表格数字都使用正文黑体 + 等宽数字 */
+        .vh-log-body, .vh-log-ts, .vh-job-pct, .vh-stat-value,
+        .vh-chunks-table, .table { font-variant-numeric: tabular-nums; }
+
         /* 运行日志：更稳的行距与数值对齐 */
         .vh-log-line { line-height: 1.6; }
         .vh-log-text { word-break: break-word; }
@@ -2506,8 +2512,8 @@
                         </button>
                     </li>
                     <li class="nav-item small d-flex align-items-center" title="System Status">
-                        <span id="sys-gpu" class="text-light d-flex align-items-center me-3"><i class="fas fa-microchip me-1 text-secondary"></i><span id="sys-gpu-val" style="font-family: monospace;">N/A</span></span>
-                        <span id="sys-disk" class="text-light d-flex align-items-center"><i class="fas fa-hdd me-1 text-secondary"></i><span id="sys-disk-val" style="font-family: monospace;">N/A</span></span>
+                        <span id="sys-gpu" class="text-light d-flex align-items-center me-3"><i class="fas fa-microchip me-1 text-secondary"></i><span id="sys-gpu-val">N/A</span></span>
+                        <span id="sys-disk" class="text-light d-flex align-items-center"><i class="fas fa-hdd me-1 text-secondary"></i><span id="sys-disk-val">N/A</span></span>
                     </li>
                 </ul>
             </div>
@@ -3200,7 +3206,7 @@
                     <div id="preparer-progress-section" class="mt-4" style="display:none;">
                         <hr>
                         <h5 class="mb-2">Execution Logs</h5>
-                        <div id="preparer-logs" class="log-window" style="height:300px;overflow-y:auto;background:#1e1e1e;color:#ddd;padding:10px;font-family:monospace;font-size:0.8rem;border-radius:4px;"></div>
+                        <div id="preparer-logs" class="log-window" style="height:300px;overflow-y:auto;background:#1e1e1e;color:#ddd;padding:10px;font-size:0.8rem;border-radius:4px;"></div>
                     </div>
                 </div>
             </div>

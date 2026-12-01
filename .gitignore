@@ -8,3 +8,6 @@ alexandria/app/config.json
 alexandria/app/uploads/
 alexandria/app/env/
 samples/御兽从零分开始.txt
+
+# 本地测试素材，不入库
+.test/
