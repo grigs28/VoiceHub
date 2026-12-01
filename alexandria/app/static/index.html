@@ -9331,6 +9331,11 @@
         }
 
         async function vhOpenNovel(id) {
+            if (id === VH_ACTIVE) {
+                // 已经是当前小说，直接回到工作台，避免“有任务运行不能切换”的误报。
+                vhShowWorkspace();
+                return;
+            }
             try {
                 const r = await API.post('/api/novels/' + encodeURIComponent(id) + '/open', {});
                 const novel = r.novel || {};

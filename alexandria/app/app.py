@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.5"
+APP_VERSION = "0.1.6"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1804,8 +1804,14 @@ async def open_novel(novel_id: str):
     index = _novels_index()
     if not any(n.get("id") == novel_id for n in index["novels"]):
         raise HTTPException(status_code=404, detail="小说不存在")
-    if any(st.get("running") for st in process_state.values()):
-        raise HTTPException(status_code=400, detail="有任务正在运行，暂时不能切换小说")
+    if novel_id == index.get("active"):
+        # 打开当前小说不是切换，不打断正在运行的任务。
+        opened = next(n for n in index["novels"] if n.get("id") == novel_id)
+        return {"status": "ok", "novel": _novel_public(opened)}
+    busy = [name for name, st in process_state.items() if st.get("running")]
+    if busy:
+        raise HTTPException(status_code=400,
+                            detail=f"有任务正在运行（{'、'.join(busy)}），停止后再切换小说")
     _ensure_novel_config(novel_id)
     _switch_novel_links(novel_id)
     project_manager.engine = None
