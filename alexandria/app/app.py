@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.68"
+APP_VERSION = "0.0.69"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1681,6 +1681,21 @@ async def list_novels():
     return {
         "active": index.get("active", ""),
         "novels": [_novel_public(n) for n in index.get("novels", [])],
+    }
+
+
+@app.get("/api/novels/{novel_id}/advanced_config")
+async def get_novel_advanced_config(novel_id: str):
+    """返回指定小说的提示词与高级生成设置，供其他小说复制。"""
+    index = _novels_index()
+    if not any(n.get("id") == novel_id for n in index.get("novels", [])):
+        raise HTTPException(status_code=404, detail="小说不存在")
+    config_path = os.path.join(_novel_dir(novel_id), "config.json")
+    config = _load_json_file(config_path, {}) or {}
+    return {
+        "novel_id": novel_id,
+        "prompts": config.get("prompts") or {},
+        "generation": config.get("generation") or {},
     }
 
 

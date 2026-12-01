@@ -2439,6 +2439,24 @@
         }
 
         /* 提示词设置（高级）抽匣：统一放大字号，避免标题、说明、输入框大小不一 */
+        .vh-drawer-copy {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 12px;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            background: var(--surface);
+            color: var(--muted);
+            font-size: var(--fs-small);
+            font-weight: 500;
+            transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+        }
+        .vh-drawer-copy:hover {
+            color: var(--teal);
+            border-color: var(--teal);
+            background: var(--surface-alt);
+        }
         #promptDrawer .offcanvas-title { font-size: 18px; }
         #promptDrawer #prompt-drawer-body { font-size: 15.5px; line-height: 1.7; }
         #promptDrawer #prompt-drawer-body h6 {
@@ -9292,6 +9310,68 @@
                 document.getElementById('promptDrawer')).show();
         }
 
+        async function vhOpenPromptCopy() {
+            try {
+                const data = await API.get('/api/novels');
+                const active = data.active || VH_ACTIVE || '';
+                const others = (data.novels || []).filter(n => n.id !== active);
+                if (!others.length) {
+                    showToast('没有其他小说可以复制', 'warning');
+                    return;
+                }
+                const sel = document.getElementById('prompt-copy-source');
+                sel.innerHTML = others.map(n =>
+                    '<option value="' + escapeHtml(n.id) + '">' +
+                    escapeHtml(n.name || n.id) + '</option>').join('');
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('promptCopyModal')).show();
+            } catch (e) {
+                showToast('加载小说列表失败：' + e.message, 'error');
+            }
+        }
+
+        async function vhApplyPromptCopy() {
+            const sel = document.getElementById('prompt-copy-source');
+            const id = sel.value;
+            if (!id) return;
+            const sourceName = sel.options[sel.selectedIndex]
+                ? sel.options[sel.selectedIndex].textContent : id;
+            try {
+                const data = await API.get(
+                    '/api/novels/' + encodeURIComponent(id) + '/advanced_config');
+                const g = data.generation || {};
+                const p = data.prompts || {};
+                const setValue = (elId, value) => {
+                    const el = document.getElementById(elId);
+                    if (el) el.value = value == null ? '' : value;
+                };
+                setValue('chunk-size', g.chunk_size ?? 3000);
+                setValue('max-tokens', g.max_tokens ?? 4096);
+                setValue('temperature', g.temperature ?? 0.6);
+                setValue('top-p', g.top_p ?? 0.8);
+                setValue('top-k', g.top_k ?? 0);
+                setValue('min-p', g.min_p ?? 0);
+                setValue('presence-penalty', g.presence_penalty ?? 0);
+                setValue('banned-tokens',
+                    Array.isArray(g.banned_tokens) ? g.banned_tokens.join(', ') : '');
+                const merge = document.getElementById('merge-narrators');
+                if (merge) merge.checked = !!g.merge_narrators;
+                setValue('system-prompt', p.system_prompt || '');
+                setValue('user-prompt', p.user_prompt || '');
+                setValue('review-system-prompt', p.review_system_prompt || '');
+                setValue('review-user-prompt', p.review_user_prompt || '');
+                setValue('persona-system-prompt', p.persona_system_prompt || '');
+                setValue('persona-user-prompt', p.persona_user_prompt || '');
+                setValue('persona-advanced-prompt', p.persona_advanced_prompt || '');
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('promptCopyModal')).hide();
+                showToast('已从《' + sourceName + '》复制，点击「保存配置」生效',
+                    'success', 6000);
+            } catch (e) {
+                showToast('复制失败：' + e.message, 'error');
+            }
+        }
+
         function vhPreparePromptDrawer() {
             const link = document.querySelector('a[href="#promptSettings"]');
             if (link) {
@@ -9604,9 +9684,39 @@
     <div class="offcanvas offcanvas-end parsed-drawer" tabindex="-1" id="promptDrawer" aria-labelledby="promptDrawerTitle">
         <div class="offcanvas-header">
             <h5 class="offcanvas-title" id="promptDrawerTitle">提示词设置（高级）</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="vh-drawer-copy" id="prompt-copy-btn"
+                        title="从其他小说复制提示词和高级设置"
+                        aria-label="从其他小说复制提示词和高级设置"
+                        onclick="vhOpenPromptCopy()">
+                    <i class="fas fa-copy"></i><span>复制</span>
+                </button>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+            </div>
         </div>
         <div class="offcanvas-body" id="prompt-drawer-body"></div>
+    </div>
+    <div class="modal fade" id="promptCopyModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">复制提示词和高级设置</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="prompt-copy-source">从其他小说复制</label>
+                    <select class="form-select" id="prompt-copy-source"></select>
+                    <div class="form-text mt-2">
+                        会复制：生成设置、LLM 采样参数、禁用 Token、旁白合并设置，以及系统、用户、复查、角色音色提示词。
+                        复制只填入当前表单，点击「保存配置」后才会生效。
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" onclick="vhApplyPromptCopy()">复制到当前配置</button>
+                </div>
+            </div>
+        </div>
     </div>
     <div class="modal fade" id="scriptEntryModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
