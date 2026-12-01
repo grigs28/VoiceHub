@@ -9700,6 +9700,13 @@
                     detail = '第 ' + m[1] + '/' + m[2] + ' 章';
                     break;
                 }
+                // 脚本生成按章输出：[3/234] 第3章 ...（时间戳已在上方剥离）
+                m = line.match(/^\[(\d+)\/(\d+)\]/);
+                if (m) {
+                    pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                    detail = m[1] + '/' + m[2] + ' 章';
+                    break;
+                }
                 m = line.match(/(\d+)\/(\d+)\s*个分段/);
                 if (m) {
                     pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
@@ -9709,6 +9716,22 @@
                 m = line.match(/(?:Generating|Processing|Rendering|Batch)\s+(\d+)\/(\d+)/i);
                 if (m) {
                     pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                    detail = m[1] + '/' + m[2];
+                    break;
+                }
+                // 音色生成等任务的 “Persona progress: 3/12 saved”
+                m = line.match(/progress:\s*(\d+)\s*\/\s*(\d+)/i);
+                if (m) {
+                    pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                    detail = m[1] + '/' + m[2];
+                    break;
+                }
+                // 通用 X/Y 兜底：其他任务只要日志里有“已完成/总数”就换算百分比
+                m = line.match(/\b(\d{1,6})\s*\/\s*(\d{1,6})\b/);
+                if (m && Number(m[2]) > 0
+                        && Number(m[1]) <= Number(m[2])
+                        && Number(m[2]) <= 100000) {
+                    pct = Math.min(100, Math.round(Number(m[1]) / Number(m[2]) * 100));
                     detail = m[1] + '/' + m[2];
                     break;
                 }
