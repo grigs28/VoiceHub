@@ -8673,8 +8673,11 @@
         // 这段本地状态避免"刚变成停止又被轮询弹回去"。
         const VH_TASK_PENDING = {};
         function vhBeginTask(task) {
-            VH_TASK_PENDING[task] = {at: Date.now(), seen: false};
+            // 先切到停止态，再建立“等待后端确认”的本地记录，
+            // 避免乐观切换本身被误判为后端已上报 running。
+            delete VH_TASK_PENDING[task];
             applyRunButtonState(task, true);
+            VH_TASK_PENDING[task] = {at: Date.now(), seen: false};
             if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
         }
         function vhEndTask(task) {
@@ -9111,7 +9114,9 @@
             const rendering = typeof isRenderingAll !== 'undefined' && isRenderingAll;
             const running = Object.values(LOG_STATE || {}).some(s => s && s.running);
             const parsing = typeof VH_PARSE_CTRL !== 'undefined' && !!VH_PARSE_CTRL;
-            const active = playing || rendering || running || parsing;
+            const pending = typeof VH_TASK_PENDING !== 'undefined'
+                && Object.keys(VH_TASK_PENDING).length > 0;
+            const active = playing || rendering || running || parsing || pending;
             btn.disabled = !active;
             btn.style.display = active ? '' : 'none';
         }
@@ -9123,6 +9128,12 @@
             }
             if (typeof VH_PARSE_CTRL !== 'undefined' && VH_PARSE_CTRL) {
                 vhAbortParse();
+                return;
+            }
+            const pendingTask = typeof VH_TASK_PENDING !== 'undefined'
+                ? Object.keys(VH_TASK_PENDING)[0] : null;
+            if (pendingTask) {
+                await stopTask(pendingTask);
                 return;
             }
             if (typeof isRenderingAll !== 'undefined' && isRenderingAll) {
