@@ -4406,6 +4406,7 @@
 
                     if (!status.running) {
                         clearInterval(interval);
+                        if (typeof vhLoadNovels === 'function') vhLoadNovels();
                         // Refresh voices and caches
                         try { await loadVoices(); } catch (e) { /* ignore */ }
                         try { window._designedVoicesCache = await API.get('/api/voice_design/list'); } catch (e) { }
@@ -4834,6 +4835,7 @@
                 await API.post('/api/save_voice_config', payload);
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
                 await loadVoices();
+                if (typeof vhLoadNovels === 'function') vhLoadNovels();
                 showToast('已保存角色音色：' + name, 'success');
             } catch (e) {
                 showToast('保存失败：' + e.message, 'error');
@@ -4932,6 +4934,7 @@
                     });
                 }
                 await loadVoices();
+                if (typeof vhLoadNovels === 'function') vhLoadNovels();
                 showToast('别名已指向：' + name, 'success');
             } catch (e) {
                 showToast('设置别名失败：' + e.message, 'error');
@@ -4951,6 +4954,7 @@
                     const config = collectVoiceConfig();
                     await API.post('/api/save_voice_config', config);
                     vhVoiceDirty = false;
+                    if (typeof vhLoadNovels === 'function') vhLoadNovels();
                     statusEl.innerHTML = '<i class="fas fa-check text-success me-1"></i>saved';
                     setTimeout(() => { statusEl.innerHTML = ''; }, 2000);
                 } catch (e) {
@@ -5159,6 +5163,14 @@
             const completed = chunks.filter(c => c.status === 'done').length;
             const total = chunks.length;
             const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
+            if (total > 0 && completed === total) {
+                if (window._vhChunkCompleteFlag !== true) {
+                    window._vhChunkCompleteFlag = true;
+                    if (typeof vhLoadNovels === 'function') vhLoadNovels();
+                }
+            } else {
+                window._vhChunkCompleteFlag = false;
+            }
             const progressBar = document.getElementById('full-progress-bar');
             if (progressBar) {
                 progressBar.style.width = `${percentage}%`;
@@ -5619,6 +5631,7 @@
 
                         if (stillGenerating.length === 0) {
                             clearInterval(pollInterval);
+                            if (typeof vhLoadNovels === 'function') vhLoadNovels();
                             // Clear highlights
                             document.querySelectorAll('tr').forEach(r => r.classList.remove('table-info'));
                             cancelRender(true);
@@ -5694,6 +5707,7 @@
 
                         if (stillGenerating.length === 0) {
                             clearInterval(pollInterval);
+                            if (typeof vhLoadNovels === 'function') vhLoadNovels();
                             document.querySelectorAll('tr').forEach(r => r.classList.remove('table-info'));
                             cancelRender(true);
                             await loadChunks(false);
@@ -5807,6 +5821,7 @@
                             html += '</div>';
                         }
                         out.innerHTML = html;
+                        if (typeof vhLoadNovels === 'function') vhLoadNovels();
                         pollLogs('audio', 'audio-logs');
                     } catch (e) {
                         clearInterval(poll);
@@ -7829,6 +7844,7 @@
                     return;
                 }
                 applyChapterData(data);
+                if (typeof vhLoadNovels === 'function') vhLoadNovels();
                 showToast('已识别 ' + data.total + ' 章', 'success');
             } catch (e) {
                 showToast('解析章节失败：' + e.message, 'error');
@@ -7845,6 +7861,7 @@
                 }
                 const data = await API.post('/api/chapters/selection', payload);
                 applyChapterData(data);
+                if (typeof vhLoadNovels === 'function') vhLoadNovels();
             } catch (e) {
                 showToast('更新选择失败：' + e.message, 'error');
             }
@@ -8099,6 +8116,7 @@
                     selected_indices: [...vhCdSelected]
                 });
                 applyChapterData(data);
+                if (typeof vhLoadNovels === 'function') vhLoadNovels();
                 const drawer = bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('chapterDrawer'));
                 drawer.hide();
                 vhUpdateRangeSummaries();
@@ -8138,6 +8156,7 @@
             try {
                 const data = await API.post('/api/chapters/delete', {indices: indices});
                 applyChapterData(data);
+                if (typeof vhLoadNovels === 'function') vhLoadNovels();
                 showToast('已删除 ' + indices.length + ' 章', 'success');
             } catch (e) {
                 showToast('删除失败：' + e.message, 'error');
