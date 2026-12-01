@@ -271,10 +271,17 @@ def split_into_chunks(text, max_size=3000):
     flush()
     return chunks
 
+LANGUAGE_RULE = ("\n\n【语言要求（必须遵守）】角色名和所有内容使用中文；"
+                 "角色名保持原文中文，不要翻译成英文或拼音（“乔桑”不要写成 QIAO SANG）；"
+                 "只有 NARRATOR 标签保留英文；instruct 使用中文描述。")
+
+
 def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_entries=None, max_retries=2, system_prompt=None, user_prompt_template=None, max_tokens=4096, temperature=0.6, top_p=0.8, top_k=0, min_p=0, presence_penalty=0.0, banned_tokens=None, context_label=None):
     """Process a text chunk and return JSON script entries"""
     # Use provided prompts or fall back to defaults
     sys_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
+    if "不要翻译成英文或拼音" not in sys_prompt:
+        sys_prompt += LANGUAGE_RULE
     usr_template = user_prompt_template or DEFAULT_USER_PROMPT
 
     context_parts = []

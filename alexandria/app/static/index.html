@@ -4454,7 +4454,7 @@
                 : 'Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.';
         });
 
-        document.getElementById('btn-gen-script').addEventListener('click', async () => {
+        async function startScriptGeneration(regenerate) {
             const fileInput = document.getElementById('file-upload');
             const statusEl = document.getElementById('upload-status');
 
@@ -4481,7 +4481,7 @@
                 body.chapters = selected;
                 body.include_chapter_title =
                     document.getElementById('include-chapter-title').checked;
-                body.resume = true;
+                body.resume = !regenerate;
             }
 
             vhBeginTask('script');
@@ -4497,7 +4497,16 @@
                     statusEl.innerHTML = `<span class="text-danger"><i class="fas fa-times me-1"></i>${escapeHtml(detail)}</span>`;
                 }
             }
+        }
+
+        document.getElementById('btn-gen-script').addEventListener('click', () => {
+            startScriptGeneration(false);
         });
+
+        window.vhRegenerateScript = async () => {
+            if (!await showConfirm('将按当前提示词重新生成所有选中章节的脚本，覆盖已有脚本分段，继续？')) return;
+            startScriptGeneration(true);
+        };
 
         document.getElementById('btn-review-script').addEventListener('click', async () => {
             vhBeginTask('review');
@@ -10343,6 +10352,8 @@
                         '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>' +
                         '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本小说生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
                     vhSetParseButtons(vhParseBusy());
+                } else if (VH_STEP === 3) {
+                    extra.innerHTML = '<button type="button" class="btn btn-secondary" onclick="vhRegenerateScript()" data-run-task="script" data-stop-label="停止生成脚本" title="忽略已完成章节，按当前提示词重新生成全部选中章节"><i class="fas fa-rotate me-1"></i>重新生成脚本</button>';
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
                     if (regenPersonaBtn) extra.appendChild(regenPersonaBtn);

@@ -128,6 +128,9 @@ def review_batch(client, model_name, batch_entries, batch_num, total_batches,
     context = "\n".join(context_parts)
     batch_json = json.dumps(batch_entries, indent=2, ensure_ascii=False)
     user_prompt = usr_template.format(context=context, batch=batch_json)
+    if "不要翻译成英文或拼音" not in sys_prompt:
+        sys_prompt += ("\n\n【语言要求（必须遵守）】角色名保持原文中文，不要翻译成英文或拼音"
+                       "（“乔桑”不要写成 QIAO SANG）；只有 NARRATOR 标签保留英文。")
 
     for attempt in range(max_retries + 1):
         try:
