@@ -2994,9 +2994,6 @@
                                 <textarea class="form-control font-monospace" id="persona-advanced-prompt" rows="8" style="font-size: 0.85em;"></textarea>
                                 <div class="form-text">高级模式最终整理阶段的模板。使用 <code>{character_ref}</code> 作为累积的角色参考数据。</div>
                             </div>
-                            <button type="button" class="btn btn-outline-secondary btn-sm mb-3" onclick="resetPrompts()">
-                                <i class="fas fa-undo me-1"></i>恢复默认
-                            </button>
                         </div>
 
                         <span id="vh-save-config-origin" class="d-none">
@@ -4158,7 +4155,7 @@
 
         // Reset prompts and sampling defaults, then save.
         window.resetPrompts = async () => {
-            if (!await showConfirm('恢复默认提示词和采样参数，并立即保存？分段大小和最大 Token 不会被修改。')) return;
+            if (!await showConfirm('恢复默认会填入系统默认提示词和采样参数，点击右上角「保存」后生效。分段大小和最大 Token 不会被修改。继续？')) return;
             try {
                 const defaults = await API.get('/api/default_prompts');
                 document.getElementById('system-prompt').value = defaults.system_prompt;
@@ -4185,8 +4182,7 @@
                 document.getElementById('presence-penalty').value = 0;
                 document.getElementById('banned-tokens').value = '';
                 document.getElementById('merge-narrators').checked = false;
-                // 直接保存，避免收起抽匣后恢复的内容丢失
-                document.getElementById('config-form').requestSubmit();
+                showToast('已填入系统默认，点击右上角「保存」生效', 'success', 6000);
             } catch (e) {
                 console.error("Failed to fetch default prompts", e);
                 showToast("恢复默认失败：" + e.message, 'error');
@@ -10498,6 +10494,12 @@
                         aria-label="导出提示词和高级设置"
                         onclick="vhExportPromptConfig()">
                     <i class="fas fa-download"></i><span>导出</span>
+                </button>
+                <button type="button" class="vh-drawer-copy" id="prompt-reset-btn"
+                        title="填入系统默认提示词和采样参数，保存后生效"
+                        aria-label="恢复默认提示词和采样参数"
+                        onclick="resetPrompts()">
+                    <i class="fas fa-undo"></i><span>恢复默认</span>
                 </button>
                 <input type="file" id="prompt-import-file" accept=".json,application/json"
                        style="display:none;" onchange="vhImportPromptFile(this)">
