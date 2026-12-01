@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.13"
+APP_VERSION = "0.1.14"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1844,6 +1844,41 @@ async def open_novel(novel_id: str):
     opened = next(n for n in index["novels"] if n.get("id") == novel_id)
     _log_event("novel", f"打开小说：{opened.get('name', novel_id)}")
     return {"status": "ok", "novel": _novel_public(opened)}
+
+
+@app.post("/api/novels/{novel_id}/reset")
+async def reset_novel(novel_id: str):
+    """重置小说：保留源文件、配置、状态和日志，清除其余生成内容。"""
+    index = _novels_index()
+    novel = next((n for n in index["novels"] if n.get("id") == novel_id), None)
+    if not novel:
+        raise HTTPException(status_code=404, detail="小说不存在")
+    busy = [name for name, st in process_state.items() if st.get("running")]
+    if busy:
+        raise HTTPException(status_code=400,
+                            detail=f"有任务正在运行（{'、'.join(busy)}），停止后再重置")
+    ndir = _novel_dir(novel_id)
+    keep = {"uploads", "config.json", "state.json", "logs"}
+    for name in os.listdir(ndir):
+        if name in keep or name.startswith("config.json."):
+            continue
+        path = os.path.join(ndir, name)
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            logger.warning(f"重置小说 {novel_id} 时删除 {name} 失败: {e}")
+    if active_novel_id() == novel_id:
+        # 重建目录和顶层链接；json 目标不存在时先不创建，等后续写入。
+        _switch_novel_links(novel_id)
+    novel["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _save_novels_index(index)
+    _log_event("novel", f"重置小说：{novel.get('name', novel_id)}")
+    return {"status": "ok"}
 
 
 @app.put("/api/novels/{novel_id}")
