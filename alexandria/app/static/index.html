@@ -9972,6 +9972,121 @@
             }
         }
 
+        function vhApplyPromptConfig(g, p) {
+            g = g || {};
+            p = p || {};
+            const setValue = (elId, value) => {
+                const el = document.getElementById(elId);
+                if (el) el.value = value == null ? '' : value;
+            };
+            setValue('chunk-size', g.chunk_size ?? 3000);
+            setValue('max-tokens', g.max_tokens ?? 4096);
+            setValue('temperature', g.temperature ?? 0.6);
+            setValue('top-p', g.top_p ?? 0.8);
+            setValue('top-k', g.top_k ?? 0);
+            setValue('min-p', g.min_p ?? 0);
+            setValue('presence-penalty', g.presence_penalty ?? 0);
+            setValue('banned-tokens',
+                Array.isArray(g.banned_tokens) ? g.banned_tokens.join(', ') : '');
+            const merge = document.getElementById('merge-narrators');
+            if (merge) merge.checked = !!g.merge_narrators;
+            setValue('system-prompt', p.system_prompt || '');
+            setValue('user-prompt', p.user_prompt || '');
+            setValue('review-system-prompt', p.review_system_prompt || '');
+            setValue('review-user-prompt', p.review_user_prompt || '');
+            setValue('persona-system-prompt', p.persona_system_prompt || '');
+            setValue('persona-user-prompt', p.persona_user_prompt || '');
+            setValue('persona-advanced-prompt', p.persona_advanced_prompt || '');
+        }
+
+        function vhCollectPromptConfig() {
+            const val = id => {
+                const el = document.getElementById(id);
+                return el ? el.value : '';
+            };
+            const num = (id, dflt) => {
+                const v = parseFloat(val(id));
+                return Number.isFinite(v) ? v : dflt;
+            };
+            const intVal = (id, dflt) => {
+                const v = parseInt(val(id), 10);
+                return Number.isFinite(v) ? v : dflt;
+            };
+            const mergeEl = document.getElementById('merge-narrators');
+            return {
+                generation: {
+                    chunk_size: intVal('chunk-size', 3000),
+                    max_tokens: intVal('max-tokens', 4096),
+                    temperature: num('temperature', 0.6),
+                    top_p: num('top-p', 0.8),
+                    top_k: intVal('top-k', 0),
+                    min_p: num('min-p', 0),
+                    presence_penalty: num('presence-penalty', 0),
+                    banned_tokens: val('banned-tokens')
+                        .split(',').map(s => s.trim()).filter(Boolean),
+                    merge_narrators: !!(mergeEl && mergeEl.checked)
+                },
+                prompts: {
+                    system_prompt: val('system-prompt'),
+                    user_prompt: val('user-prompt'),
+                    review_system_prompt: val('review-system-prompt'),
+                    review_user_prompt: val('review-user-prompt'),
+                    persona_system_prompt: val('persona-system-prompt'),
+                    persona_user_prompt: val('persona-user-prompt'),
+                    persona_advanced_prompt: val('persona-advanced-prompt')
+                }
+            };
+        }
+
+        function vhExportPromptConfig() {
+            const data = vhCollectPromptConfig();
+            const novel = typeof vhActiveNovel === 'function' ? vhActiveNovel() : null;
+            const payload = {
+                format: 'voicehub-prompts',
+                version: 1,
+                exported_at: new Date().toISOString(),
+                novel: novel
+                    ? {id: novel.id, name: novel.name}
+                    : {id: VH_ACTIVE || '', name: ''},
+                generation: data.generation,
+                prompts: data.prompts
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)],
+                {type: 'application/json'});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            const name = ((novel && (novel.name || novel.id)) || 'prompts')
+                .replace(/[\\/:*?"<>|]/g, '_');
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+            a.download = 'voicehub-prompts-' + name + '-' + stamp + '.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            showToast('已导出提示词和高级设置', 'success');
+        }
+
+        async function vhImportPromptFile(input) {
+            const file = input && input.files && input.files[0];
+            if (input) input.value = '';
+            if (!file) return;
+            let data;
+            try {
+                data = JSON.parse(await file.text());
+            } catch (e) {
+                showToast('导入失败：不是有效的 JSON 文件', 'error');
+                return;
+            }
+            const g = data.generation || {};
+            const p = data.prompts || {};
+            if (!Object.keys(g).length && !Object.keys(p).length) {
+                showToast('文件里没有可导入的提示词或高级设置', 'warning');
+                return;
+            }
+            if (!await showConfirm(
+                '导入会覆盖当前表单中的提示词和高级设置，点击右上角「保存」后才生效，继续？')) return;
+            vhApplyPromptConfig(g, p);
+            showToast('已导入，点击右上角「保存」生效', 'success', 6000);
+        }
+
         async function vhApplyPromptCopy() {
             const sel = document.getElementById('prompt-copy-source');
             const id = sel.value;
@@ -9984,30 +10099,7 @@
             try {
                 const data = await API.get(
                     '/api/novels/' + encodeURIComponent(id) + '/advanced_config');
-                const g = data.generation || {};
-                const p = data.prompts || {};
-                const setValue = (elId, value) => {
-                    const el = document.getElementById(elId);
-                    if (el) el.value = value == null ? '' : value;
-                };
-                setValue('chunk-size', g.chunk_size ?? 3000);
-                setValue('max-tokens', g.max_tokens ?? 4096);
-                setValue('temperature', g.temperature ?? 0.6);
-                setValue('top-p', g.top_p ?? 0.8);
-                setValue('top-k', g.top_k ?? 0);
-                setValue('min-p', g.min_p ?? 0);
-                setValue('presence-penalty', g.presence_penalty ?? 0);
-                setValue('banned-tokens',
-                    Array.isArray(g.banned_tokens) ? g.banned_tokens.join(', ') : '');
-                const merge = document.getElementById('merge-narrators');
-                if (merge) merge.checked = !!g.merge_narrators;
-                setValue('system-prompt', p.system_prompt || '');
-                setValue('user-prompt', p.user_prompt || '');
-                setValue('review-system-prompt', p.review_system_prompt || '');
-                setValue('review-user-prompt', p.review_user_prompt || '');
-                setValue('persona-system-prompt', p.persona_system_prompt || '');
-                setValue('persona-user-prompt', p.persona_user_prompt || '');
-                setValue('persona-advanced-prompt', p.persona_advanced_prompt || '');
+                vhApplyPromptConfig(data.generation || {}, data.prompts || {});
                 bootstrap.Modal.getOrCreateInstance(
                     document.getElementById('promptCopyModal')).hide();
                 showToast('已从《' + sourceName + '》复制，点击右上角「保存」生效',
@@ -10389,6 +10481,20 @@
                         onclick="vhOpenPromptCopy()">
                     <i class="fas fa-copy"></i><span>复制</span>
                 </button>
+                <button type="button" class="vh-drawer-copy" id="prompt-import-btn"
+                        title="从 JSON 文件导入提示词和高级设置"
+                        aria-label="导入提示词和高级设置"
+                        onclick="document.getElementById('prompt-import-file').click()">
+                    <i class="fas fa-upload"></i><span>导入</span>
+                </button>
+                <button type="button" class="vh-drawer-copy" id="prompt-export-btn"
+                        title="导出当前提示词和高级设置为 JSON"
+                        aria-label="导出提示词和高级设置"
+                        onclick="vhExportPromptConfig()">
+                    <i class="fas fa-download"></i><span>导出</span>
+                </button>
+                <input type="file" id="prompt-import-file" accept=".json,application/json"
+                       style="display:none;" onchange="vhImportPromptFile(this)">
                 <button type="button" class="btn btn-primary btn-sm vh-drawer-save"
                         id="prompt-save-btn" title="保存提示词和高级设置"
                         aria-label="保存提示词和高级设置"
