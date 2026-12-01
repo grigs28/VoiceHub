@@ -1129,6 +1129,11 @@
             transition: box-shadow 140ms ease, transform 140ms ease;
         }
         .vh-stat:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+        :root[data-theme="dark"] body {
+            background-image:
+                radial-gradient(70rem 36rem at 108% -10%, rgba(45, 212, 191, 0.05), transparent 62%),
+                radial-gradient(48rem 26rem at -10% 0%, rgba(240, 180, 92, 0.035), transparent 58%);
+        }
         :root[data-theme="dark"] .vh-stat { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
         :root[data-theme="dark"] .vh-stat:hover { box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); }
         .vh-stat-label {
@@ -1234,9 +1239,9 @@
         .vh-novel-actions .btn {
             width: 100%;
             min-width: 0;
-            padding-left: 4px;
-            padding-right: 4px;
-            font-size: var(--fs-small);
+            padding-left: 3px;
+            padding-right: 3px;
+            font-size: var(--fs-tag);
             white-space: nowrap;
         }
 
@@ -1839,7 +1844,7 @@
         .alert-info { border-left-color: var(--teal); background: var(--status-info-bg); color: var(--teal); }
         .progress { height: 6px; border-radius: 999px; background: var(--paper); }
         .progress-bar { background: var(--teal); border-radius: 999px; }
-        .progress-bar.bg-info, .progress-bar.bg-warning { background: var(--teal) !important; }
+        .progress-bar.bg-info, .progress-bar.bg-warning, .progress-bar.bg-success { background: var(--teal) !important; }
         .spinner-border { color: var(--teal); }
 
         /* 下拉 / 弹窗 / 抽屉 / Toast */
@@ -2186,6 +2191,208 @@
             .vh-stat-value { font-size: 26px; }
             .vh-step-head { flex-wrap: wrap; align-items: flex-start; }
         }
+        /* ── 界面质感统一（保持 BiaoShu 深色体系） ─────────────── */
+        * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-strong);
+            border: 2px solid transparent;
+            border-radius: 999px;
+            background-clip: padding-box;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--muted);
+            border: 2px solid transparent;
+            background-clip: padding-box;
+        }
+
+        /* 小说库统计：桌面四列，窄屏两列，避免最后一张卡片单独掉行 */
+        .vh-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .vh-stat {
+            border-radius: 14px;
+            background: linear-gradient(180deg, var(--surface), var(--surface));
+            position: relative;
+            overflow: hidden;
+        }
+        .vh-stat::before {
+            content: "";
+            position: absolute;
+            inset: 0 0 auto 0;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--teal), transparent);
+            opacity: 0;
+            transition: opacity 140ms ease;
+        }
+        .vh-stat:hover::before { opacity: 0.75; }
+        @media (max-width: 1180px) {
+            .vh-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 640px) {
+            .vh-stats { grid-template-columns: 1fr; }
+        }
+
+        /* 小说卡片：阶段胶囊更易读，操作按钮不换行 */
+        .vh-stage-pill { padding: 4px 9px; font-size: var(--fs-small); }
+        .vh-stage-pill.done { background: rgba(45, 212, 191, 0.06); }
+        .vh-novel-card:hover {
+            box-shadow: 0 14px 30px -24px rgba(0, 0, 0, 0.6);
+            transform: translateY(-1px);
+        }
+
+        /* 角色卡：音色类型改为胶囊选择，减少拥挤 */
+        .voice-card { border-radius: 12px; }
+        .voice-card-head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .voice-card-head .card-title {
+            flex: 1 1 auto;
+            min-width: 0;
+            margin: 0;
+            font-size: var(--fs-subsection);
+        }
+        .voice-card-edit { flex: none; }
+        .voice-type-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px;
+        }
+        .voice-type-row .form-check-inline {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex: 1 1 0;
+            min-width: 96px;
+            margin: 0;
+            padding: 6px 6px;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            background: var(--surface-alt);
+            transition: border-color 140ms ease, background-color 140ms ease;
+            min-width: 0;
+        }
+        .voice-type-row .form-check-inline:hover { border-color: var(--border-strong); }
+        .voice-type-row .form-check-input {
+            position: static;
+            margin: 0 6px 0 0;
+            flex: none;
+        }
+        .voice-type-row .form-check-label {
+            font-size: 12px;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        @media (max-width: 900px) {
+            .voice-type-row .form-check-inline { flex-basis: 130px; }
+        }
+        .voice-type-row .form-check-inline:has(input:checked) {
+            border-color: var(--teal);
+            background: rgba(45, 212, 191, 0.14);
+        }
+        .voice-type-row .form-check-inline:has(input:checked) .form-check-label {
+            color: var(--teal);
+            font-weight: 600;
+        }
+
+        /* 音频编辑表格：固定列宽，长文本与音频控件不再互相挤压 */
+        .vh-chunks-table { table-layout: fixed; width: 100%; min-width: 820px; }
+        .vh-chunks-table > thead th:nth-child(1),
+        .vh-chunks-table > tbody td:nth-child(1) { width: 64px; }
+        .vh-chunks-table > thead th:nth-child(2),
+        .vh-chunks-table > tbody td:nth-child(2) { width: 108px; }
+        .vh-chunks-table > thead th:nth-child(3),
+        .vh-chunks-table > tbody td:nth-child(3) { width: 74px; }
+        .vh-chunks-table > thead th:nth-child(5),
+        .vh-chunks-table > tbody td:nth-child(5) { width: 150px; }
+        .vh-chunks-table > thead th:nth-child(6),
+        .vh-chunks-table > tbody td:nth-child(6) { width: 78px; }
+        .vh-chunks-table > thead th:nth-child(7),
+        .vh-chunks-table > tbody td:nth-child(7) { width: 240px; }
+        .vh-chunks-table > tbody td { vertical-align: top; }
+        .vh-chunks-table .chunk-text,
+        .vh-chunks-table .chunk-instruct {
+            min-height: 58px;
+            resize: vertical;
+            font-size: var(--fs-small);
+            line-height: 1.5;
+        }
+        .vh-chunks-table .chunk-audio {
+            width: 100% !important;
+            max-width: 190px;
+            min-width: 150px;
+            height: 32px;
+        }
+        .vh-chunks-table td:last-child .d-flex {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 4px;
+        }
+        .vh-chunks-table td:last-child .btn { align-self: flex-start; white-space: nowrap; }
+        .vh-chunks-table td .btn { white-space: nowrap; }
+
+        /* 按钮与表单：轻微层次感，不改变 BiaoShu 色板 */
+        .btn-primary, .btn-success {
+            background: linear-gradient(180deg, var(--teal), var(--teal-dark));
+            border-color: transparent;
+            box-shadow: 0 8px 20px -16px rgba(45, 212, 191, 0.9);
+        }
+        .btn-primary:hover, .btn-primary:focus, .btn-primary:active,
+        .btn-success:hover, .btn-success:focus,
+        .btn-outline-primary:hover, .btn-outline-success:hover {
+            background: linear-gradient(180deg, var(--teal-dark), var(--teal-dark));
+            border-color: transparent;
+        }
+        .form-control, .form-select {
+            transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+        }
+        .form-control:hover, .form-select:hover { border-color: var(--border-strong); }
+
+        /* 音频编辑器顶部操作：用弹性布局替代窄屏会撑破的表格 */
+        #editor-tab .card-header { flex-wrap: wrap; gap: 10px; }
+        .vh-editor-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: flex-start;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+        .vh-editor-action {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            min-width: 118px;
+        }
+        .vh-editor-action .btn { width: 100%; }
+        .vh-editor-action small {
+            color: var(--muted);
+            font-size: var(--fs-hint);
+            line-height: 1.4;
+            text-align: center;
+        }
+        @media (max-width: 900px) {
+            .vh-editor-actions { justify-content: flex-start; }
+            .vh-editor-action { flex: 1 1 140px; }
+        }
+
+        /* 运行日志：更稳的行距与数值对齐 */
+        .vh-log-line { line-height: 1.6; }
+        .vh-log-text { word-break: break-word; }
+        .vh-log-ts { font-variant-numeric: tabular-nums; }
+
+        @media (prefers-reduced-motion: reduce) {
+            .vh-stat, .vh-novel-card, .btn, .form-control, .form-select,
+            .voice-type-row .form-check-inline, .vh-stat::before {
+                transition: none !important;
+                transform: none !important;
+            }
+        }
+
         /* 提示词设置（高级）抽匣：统一放大字号，避免标题、说明、输入框大小不一 */
         #promptDrawer .offcanvas-title { font-size: 18px; }
         #promptDrawer #prompt-drawer-body { font-size: 15.5px; line-height: 1.7; }
@@ -3242,11 +3449,11 @@
                             <thead class="table-light">
                                 <tr>
                                     <th width="4%">#</th>
-                                    <th width="16%">Emotion / Style</th>
-                                    <th width="34%">Text</th>
-                                    <th width="7%">Seed</th>
-                                    <th width="7%">Status</th>
-                                    <th width="32%">Audio / Actions</th>
+                                    <th width="16%">情绪 / 风格</th>
+                                    <th width="34%">文本</th>
+                                    <th width="7%">种子</th>
+                                    <th width="7%">状态</th>
+                                    <th width="32%">音频 / 操作</th>
                                 </tr>
                             </thead>
                             <tbody id="dsb-table-body">
@@ -3281,28 +3488,28 @@
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
                      <h4 class="m-0"><span class="step-indicator step-active">3</span>Audio Editor</h4>
-                     <table class="mb-0" style="border-collapse:separate; border-spacing:8px 0;">
-                        <tr>
-                            <td class="text-center align-top" style="min-width:110px;"><button class="btn btn-primary btn-sm w-100" id="btn-play-seq" onclick="playSequence()"><i class="fas fa-play me-1"></i>Play Sequence</button></td>
-                            <td class="align-middle text-muted px-1">|</td>
-                            <td class="text-center align-top" style="min-width:120px;"><button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-bolt me-1"></i>Render Pending</button></td>
-                            <td class="align-middle text-muted px-1">|</td>
-                            <td class="text-center align-top" style="min-width:120px;"><button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-redo me-1"></i>Regenerate All</button></td>
-                            <td class="text-center align-top"><button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button></td>
-                            <td class="align-middle text-muted px-1">|</td>
-                            <td class="text-center align-top" style="min-width:100px;"><button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并"><i class="fas fa-file-audio me-1"></i>Merge</button></td>
-                        </tr>
-                        <tr>
-                            <td class="text-center text-muted" style="font-size:0.7rem;">Preview generated audio</td>
-                            <td></td>
-                            <td class="text-center text-muted" style="font-size:0.7rem;">Generate audio for all unrendered chunks</td>
-                            <td></td>
-                            <td class="text-center text-muted" style="font-size:0.7rem;">Re-render everything from scratch</td>
-                            <td></td>
-                            <td></td>
-                            <td class="text-center text-muted" style="font-size:0.7rem;">Combine all chunks into final audiobook</td>
-                        </tr>
-                     </table>
+                     <div class="vh-editor-actions">
+                        <div class="vh-editor-action">
+                            <button class="btn btn-primary btn-sm w-100" id="btn-play-seq" onclick="playSequence()"><i class="fas fa-play me-1"></i>Play Sequence</button>
+                            <small>预览已生成音频</small>
+                        </div>
+                        <div class="vh-editor-action">
+                            <button class="btn btn-success btn-sm w-100" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-bolt me-1"></i>Render Pending</button>
+                            <small>为所有未渲染分段生成音频</small>
+                        </div>
+                        <div class="vh-editor-action">
+                            <button class="btn btn-outline-success btn-sm w-100" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染"><i class="fas fa-redo me-1"></i>Regenerate All</button>
+                            <small>从头重新渲染全部</small>
+                        </div>
+                        <div class="vh-editor-action">
+                            <button class="btn btn-danger btn-sm w-100" id="btn-cancel-render" onclick="cancelRender()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button>
+                            <small></small>
+                        </div>
+                        <div class="vh-editor-action">
+                            <button class="btn btn-warning btn-sm w-100" id="btn-merge" data-run-task="audio" data-stop-label="停止合并"><i class="fas fa-file-audio me-1"></i>Merge</button>
+                            <small>把所有分段合并为最终有声书</small>
+                        </div>
+                     </div>
                 </div>
                 <div class="card-body">
                      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -3327,16 +3534,16 @@
                      </div>
 
                      <div class="table-responsive">
-                         <table class="table table-bordered table-hover">
+                         <table class="table table-bordered table-hover vh-chunks-table">
                              <thead>
                                  <tr>
                                      <th width="3%"></th>
-                                     <th width="9%">Speaker</th>
-                                     <th width="8%">Chapter</th>
-                                     <th width="36%">Text</th>
-                                     <th width="14%">Emotion / Style</th>
-                                     <th width="7%">Status</th>
-                                     <th width="23%">Audio / Actions</th>
+                                     <th width="9%">说话人</th>
+                                     <th width="8%">章节</th>
+                                     <th width="36%">文本</th>
+                                     <th width="14%">情绪 / 风格</th>
+                                     <th width="7%">状态</th>
+                                     <th width="23%">音频 / 操作</th>
                                  </tr>
                              </thead>
                              <tbody id="chunks-table-body">
@@ -4158,14 +4365,16 @@
             return `
                 <div class="card voice-card mb-3" data-voice="${escapeHtml(voice.name)}">
                     <div class="card-body">
+                        <div class="voice-card-head">
+                            <h5 class="card-title d-flex align-items-center gap-2 flex-wrap">
+                                <span>${escapeHtml(voice.name)}</span>
+                                ${config.alias_of ? `<span class="badge bg-info" title="Alias of ${escapeHtml(config.alias_of)}">${escapeHtml(config.alias_of)}</span>` : ''}
+                            </h5>
+                            ${(config.description || config.character_style || config.ref_audio || config.adapter_id || (config.type && config.type !== 'custom') || voice.synthetic) ? `<button type="button" class="btn btn-sm btn-outline-secondary voice-card-edit" onclick="vhOpenVoiceEdit('${escapeHtml(voice.name)}')">编辑</button>` : ''}
+                        </div>
                         <div class="row">
                             <div class="col-md-3">
-                                <h5 class="card-title d-flex align-items-center gap-2 flex-wrap">
-                                    <span>${escapeHtml(voice.name)}</span>
-                                    ${config.alias_of ? `<span class="badge bg-info" title="Alias of ${escapeHtml(config.alias_of)}">${escapeHtml(config.alias_of)}</span>` : ''}
-                                    ${(config.description || config.character_style || config.ref_audio || config.adapter_id || (config.type && config.type !== 'custom') || voice.synthetic) ? `<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="vhOpenVoiceEdit('${escapeHtml(voice.name)}')">编辑</button>` : ''}
-                                </h5>
-                                <div class="form-text small text-muted mt-1">Alias of:</div>
+                                <div class="form-text small text-muted">别名指向：</div>
                                 <select class="form-select form-select-sm alias-select mt-1" data-prev-alias="${escapeHtml(config.alias_of || '')}" onchange="onAliasSelectChange(this)">
                                     <option value="">-- None --</option>
                                     ${(() => {
@@ -4176,7 +4385,7 @@
                                 </select>
                             </div>
                             <div class="col-md-9">
-                                <div class="mb-2">
+                                <div class="mb-2 voice-type-row">
                                     <div class="form-check form-check-inline">
                                         <input class="form-check-input voice-type" type="radio" name="type_${index}" value="custom" ${voiceType === 'custom' ? 'checked' : ''} onchange="toggleVoiceType(this)">
                                         <label class="form-check-label">Custom Voice</label>
