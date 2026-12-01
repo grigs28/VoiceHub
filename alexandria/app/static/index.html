@@ -4361,12 +4361,12 @@
                 body.resume = true;
             }
 
-            applyRunButtonState('script', true);
+            vhBeginTask('script');
             try {
                 await API.post('/api/generate_script', body);
                 pollLogs('script', 'script-logs');
             } catch (e) {
-                applyRunButtonState('script', false);
+                vhEndTask('script');
                 const detail = e.message || 'Unknown error';
                 if (detail.includes('No input file')) {
                     statusEl.innerHTML = '<span class="text-danger"><i class="fas fa-exclamation-triangle me-1"></i>No file loaded. Please select a text file first.</span>';
@@ -4377,18 +4377,18 @@
         });
 
         document.getElementById('btn-review-script').addEventListener('click', async () => {
-            applyRunButtonState('review', true);
+            vhBeginTask('review');
             try {
                 await API.post('/api/review_script', {});
                 pollLogs('review', 'script-logs');
             } catch (e) {
-                applyRunButtonState('review', false);
+                vhEndTask('review');
                 showToast("Failed to start review: " + e.message, 'error');
             }
         });
 
         document.getElementById('btn-review-script-contextual').addEventListener('click', async () => {
-            applyRunButtonState('review', true);
+            vhBeginTask('review');
             try {
                 const rawWindow = parseInt(document.getElementById('review-context-window').value, 10);
                 const windowSize = Number.isFinite(rawWindow) ? Math.max(1, Math.min(rawWindow, 12)) : 4;
@@ -4401,7 +4401,7 @@
                 }
                 pollLogs('review', 'script-logs');
             } catch (e) {
-                applyRunButtonState('review', false);
+                vhEndTask('review');
                 showToast("Failed to start contextual review: " + e.message, 'error');
             }
         });
@@ -4435,11 +4435,11 @@
                 if (cancelButton) {
                     cancelButton.style.display = '';
                 }
-                applyRunButtonState('persona', true);
+                vhBeginTask('persona');
                 await API.post('/api/generate_personas', { advanced, batch_size: batchSize, chapters });
                 pollPersonaStatus();
             } catch (e) {
-                applyRunButtonState('persona', false);
+                vhEndTask('persona');
                 showToast('Failed to start persona generation: ' + e.message, 'error');
                 statusSpan.innerText = '';
                 if (cancelButton) {
@@ -8669,7 +8669,33 @@
         };
         let LOG_STATE = {};
 
+        // 任务刚启动时后端可能还没在 /api/logs 上报 running；
+        // 这段本地状态避免"刚变成停止又被轮询弹回去"。
+        const VH_TASK_PENDING = {};
+        function vhBeginTask(task) {
+            VH_TASK_PENDING[task] = {at: Date.now(), seen: false};
+            applyRunButtonState(task, true);
+            if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
+        }
+        function vhEndTask(task) {
+            delete VH_TASK_PENDING[task];
+            applyRunButtonState(task, false);
+            if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
+        }
+        function vhTaskStopping(task) {
+            delete VH_TASK_PENDING[task];
+        }
+
         function applyRunButtonState(task, running) {
+            const pending = VH_TASK_PENDING[task];
+            if (running) {
+                if (pending) pending.seen = true;
+            } else if (pending) {
+                const waited = Date.now() - pending.at;
+                // 启动窗口内忽略后端的 false，等它真正上报 running 或超时
+                if (!pending.seen && waited < 4000) return;
+                delete VH_TASK_PENDING[task];
+            }
             document.querySelectorAll('[data-run-task="' + task + '"]').forEach(btn => {
                 if (running && !btn.classList.contains('is-running')) {
                     btn.dataset.idleHtml = btn.innerHTML;
@@ -8784,6 +8810,7 @@
         }
 
         async function stopTask(task) {
+            vhTaskStopping(task);
             if (task === 'audio') {
                 isRenderingAll = false;
                 VH_MERGE_STOP = true;
