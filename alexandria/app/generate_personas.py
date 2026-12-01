@@ -117,6 +117,92 @@ def _token_jaccard(a: str, b: str) -> float:
     return len(intersection) / len(union)
 
 
+def _split_numbered_variant(name):
+    """把 CLASSMATE_2 / 同学2 拆成 (基础名, 编号)。"""
+    s = str(name or "").strip()
+    m = re.match(r"^(.*?)[\s_\-]*(\d+)$", s)
+    if not m or not m.group(1).strip():
+        return s, None
+    return m.group(1).strip(), int(m.group(2))
+
+
+def _numbered_variant_pair(a, b):
+    """两个名字只差数字后缀时返回 True（如 CLASSMATE 与 CLASSMATE_2）。"""
+    base_a, num_a = _split_numbered_variant(a)
+    base_b, num_b = _split_numbered_variant(b)
+    if not base_a or not base_b:
+        return False
+    if base_a.casefold() != base_b.casefold():
+        return False
+    return num_a is not None or num_b is not None
+
+
+def _break_alias_cycles(mapping):
+    """断开别名环；优先让不带编号、较短的名字作为规范名。"""
+    for _ in range(50):
+        changed = False
+        for start in list(mapping.keys()):
+            seen = []
+            cur = start
+            while cur and cur not in seen and cur in mapping:
+                seen.append(cur)
+                cur = mapping.get(cur)
+            if cur in seen:
+                cycle = seen[seen.index(cur):]
+                bases = {_split_numbered_variant(n)[0].casefold() for n in cycle}
+                numbered = any(_split_numbered_variant(n)[1] is not None for n in cycle)
+                if numbered and len(bases) == 1:
+                    # 只差编号的角色（CLASSMATE / CLASSMATE_2）是不同角色，全部拆开
+                    for node in cycle:
+                        mapping.pop(node, None)
+                else:
+                    def _rank(name):
+                        _, num = _split_numbered_variant(name)
+                        return (1 if num is not None else 0, len(name), name)
+                    canonical = min(cycle, key=_rank)
+                    for node in cycle:
+                        if node == canonical:
+                            mapping.pop(node, None)
+                        else:
+                            mapping[node] = canonical
+                changed = True
+                break
+        if not changed:
+            break
+    return mapping
+
+
+def _sanitize_alias_config(voice_config):
+    """修复旧配置里的环形 alias_of（如 A→B、B→A）。"""
+    if not isinstance(voice_config, dict):
+        return voice_config
+    mapping = {}
+    for name, entry in voice_config.items():
+        if isinstance(entry, dict):
+            target = entry.get("alias_of")
+            if isinstance(target, str) and target.strip():
+                mapping[name] = target.strip()
+    if not mapping:
+        return voice_config
+    before = dict(mapping)
+    _break_alias_cycles(mapping)
+    for name in list(mapping.keys()):
+        target = mapping.get(name)
+        if target and _numbered_variant_pair(name, target):
+            mapping.pop(name, None)
+    if mapping == before:
+        return voice_config
+    for name in set(before.keys()) | set(mapping.keys()):
+        entry = voice_config.get(name)
+        if not isinstance(entry, dict):
+            continue
+        if name in mapping:
+            entry["alias_of"] = mapping[name]
+        else:
+            entry.pop("alias_of", None)
+    return voice_config
+
+
 def _resolve_to_canonical(raw_name: str, allowed: list, threshold=0.4) -> str | None:
     """Map a raw name to the closest canonical label, or None.
 
@@ -792,6 +878,7 @@ def main():
                 voice_config = json.load(f)
         except Exception:
             voice_config = {}
+    _sanitize_alias_config(voice_config)
 
     # Disable compile_codec for persona previews: compilation overhead
     # outweighs benefit for single generations, and subprocess context
@@ -843,17 +930,20 @@ def main():
 
     for speaker in selected_speakers:
         existing_names = [n for n in voice_config.keys() if n != speaker]
+        # 编号变体（CLASSMATE / CLASSMATE_2、同学 / 同学2）是不同角色，不参与别名合并
+        fuzzy_names = [c for c in existing_names if not _numbered_variant_pair(speaker, c)]
+        heuristic_alias = ""
+
         # Fast heuristic exact check
         norm_self = normalize_speaker_name(speaker)
-        heuristic_alias = ""
-        for candidate in existing_names:
+        for candidate in fuzzy_names:
             if normalize_speaker_name(candidate) == norm_self and norm_self:
                 heuristic_alias = candidate
                 break
 
-        if not heuristic_alias and existing_names:
+        if not heuristic_alias and fuzzy_names:
             # High-confidence fuzzy check
-            heuristic_alias = _resolve_to_canonical(speaker, existing_names, threshold=0.8)
+            heuristic_alias = _resolve_to_canonical(speaker, fuzzy_names, threshold=0.8)
 
         if heuristic_alias:
             print(f"Fast heuristic/fuzzy alias detected: {speaker} -> {heuristic_alias}")
@@ -896,13 +986,21 @@ def main():
             resolved_name = normalized_mapping.get(norm_speaker, speaker)
             if resolved_name != speaker:
                 # LLM identified this as an alias!
-                all_possible = list(voice_config.keys()) + remaining_speakers
+                all_possible = [n for n in (list(voice_config.keys()) + remaining_speakers)
+                                if not _numbered_variant_pair(speaker, n)]
                 canonical_target = _resolve_to_canonical(resolved_name, all_possible, threshold=0.6)
                 if canonical_target and canonical_target != speaker:
                     print(f"Batch LLM alias detected: {speaker} -> {canonical_target}")
                     resolved_aliases[speaker] = canonical_target
                 else:
                     print(f"Batch LLM mapped '{speaker}' to '{resolved_name}' but couldn't resolve canonical spelling. Treating as new.")
+
+    _break_alias_cycles(resolved_aliases)
+    for speaker in list(resolved_aliases.keys()):
+        target = resolved_aliases.get(speaker)
+        if target and _numbered_variant_pair(speaker, target):
+            print(f"Skipping numbered-variant alias: {speaker} -> {target}")
+            resolved_aliases.pop(speaker, None)
 
     # Apply all resolved aliases to voice_config
     for speaker, alias_target in resolved_aliases.items():
