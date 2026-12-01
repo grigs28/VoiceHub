@@ -135,13 +135,21 @@ def deploy(ver):
             gz.close()
             if p.wait() != 0:
                 sys.exit("docker save 失败")
+        releases = f"{PROD_DATA}/releases"
+        run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
+             f"{PROD_USER}@{PROD_HOST}", f"mkdir -p {releases}"], env=env)
         run(["sshpass", "-e", "scp", "-o", "StrictHostKeyChecking=no",
-             str(tar), f"{PROD_USER}@{PROD_HOST}:{PROD_DIR}/"], env=env)
+             str(tar), f"{PROD_USER}@{PROD_HOST}:{releases}/"], env=env)
         remote = (
-            f"docker load -i {PROD_DIR}/{tar.name}; "
+            f"docker load -i {releases}/{tar.name}; "
+            f"ls -t {releases}/{IMAGE}-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f; "
             f"docker rm -f voicehub-web >/dev/null 2>&1 || true; "
             f"docker run -d --name voicehub-web --restart unless-stopped "
-            f"-p 5555:5555 -v {PROD_DATA}:/app/data -v {TLS_DIR}:/tls:ro "
+            f"-p 5555:5555 -v {PROD_DATA}:/app/data -v /opt:/hostopt:ro "
+            f"-v {TLS_DIR}:/tls:ro "
+            f"-e VOICEHUB_HOST_ROOT_PROBE=/hostopt "
+            f"-e VOICEHUB_HOST_DOCKER_DIR=/opt/docker "
+            f"-e VOICEHUB_HOST_RELEASES_DIR={releases} "
             f"--env-file {PROD_DIR}/voicehub.env {IMAGE}:{ver}; "
             f"sleep 4; curl -sk -o /dev/null -w '%{{http_code}}' "
             f"https://127.0.0.1:5555/login"

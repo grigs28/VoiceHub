@@ -9497,21 +9497,37 @@
                 setText('sd-storage-host', s.host_data_dir || s.data_dir);
                 setText('sd-storage-uploads', s.uploads);
                 setText('sd-storage-audio', s.voicelines);
+                setText('sd-storage-designed', s.designed_voices);
+                setText('sd-storage-clone', s.clone_voices);
+                setText('sd-storage-script', s.annotated_script);
+                setText('sd-storage-parts', s.script_parts);
+                setText('sd-storage-chapters', s.chapter_audio);
+                setText('sd-storage-merged', s.merged);
+                setText('sd-storage-logs', s.logs);
+                setText('sd-storage-backups', s.backups);
+                setText('sd-storage-docker', s.docker_dir);
+                setText('sd-storage-releases', s.releases_dir);
                 setText('sd-storage-config', s.config);
-                const d = s.disk || {};
-                const bar = document.getElementById('sd-disk-bar');
-                const text = document.getElementById('sd-disk-text');
-                if (d.total) {
-                    const pct = Math.round((d.used / d.total) * 100);
-                    if (bar) bar.style.width = pct + '%';
-                    if (text) text.textContent =
-                        `${formatBytes(d.free)} 可用 / ${formatBytes(d.total)} 总 · 已用 ${pct}%`;
-                } else {
-                    if (bar) bar.style.width = '0%';
-                    if (text) text.textContent = '磁盘信息不可用';
-                }
+                const renderDisk = (barId, textId, d) => {
+                    const bar = document.getElementById(barId);
+                    const text = document.getElementById(textId);
+                    if (d && d.total) {
+                        const pct = Math.round((d.used / d.total) * 100);
+                        if (bar) bar.style.width = pct + '%';
+                        if (text) text.textContent =
+                            `${formatBytes(d.free)} 可用 / ${formatBytes(d.total)} 总 · 已用 ${pct}%`;
+                    } else {
+                        if (bar) bar.style.width = '0%';
+                        if (text) text.textContent = '磁盘信息不可用';
+                    }
+                };
+                renderDisk('sd-disk-bar', 'sd-disk-text', s.disk || {});
+                renderDisk('sd-root-disk-bar', 'sd-root-disk-text', s.root_disk || {});
             } catch (e) {
-                ['sd-storage-data','sd-storage-host','sd-storage-uploads','sd-storage-audio','sd-storage-config']
+                ['sd-storage-data','sd-storage-host','sd-storage-uploads','sd-storage-audio',
+                 'sd-storage-designed','sd-storage-clone','sd-storage-script','sd-storage-parts',
+                 'sd-storage-chapters','sd-storage-merged','sd-storage-logs','sd-storage-backups',
+                 'sd-storage-docker','sd-storage-releases','sd-storage-config']
                     .forEach(id => setText(id, 'N/A'));
             }
         }
@@ -10751,13 +10767,28 @@
                 <div class="vh-settings-row"><span>数据目录</span><code class="vh-settings-value" id="sd-storage-data">—</code></div>
                 <div class="vh-settings-row"><span>小说目录</span><code class="vh-settings-value" id="sd-storage-host">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-host')">复制</button></div>
                 <div class="vh-settings-row"><span>上传目录</span><code class="vh-settings-value" id="sd-storage-uploads">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-uploads')">复制</button></div>
-                <div class="vh-settings-row"><span>生成目录</span><code class="vh-settings-value" id="sd-storage-audio">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-audio')">复制</button></div>
+                <div class="vh-settings-row"><span>分段音频</span><code class="vh-settings-value" id="sd-storage-audio">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-audio')">复制</button></div>
+                <div class="vh-settings-row"><span>设计音色</span><code class="vh-settings-value" id="sd-storage-designed">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-designed')">复制</button></div>
+                <div class="vh-settings-row"><span>克隆音色</span><code class="vh-settings-value" id="sd-storage-clone">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-clone')">复制</button></div>
+                <div class="vh-settings-row"><span>脚本文件</span><code class="vh-settings-value" id="sd-storage-script">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-script')">复制</button></div>
+                <div class="vh-settings-row"><span>脚本分段</span><code class="vh-settings-value" id="sd-storage-parts">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-parts')">复制</button></div>
+                <div class="vh-settings-row"><span>按章音频</span><code class="vh-settings-value" id="sd-storage-chapters">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-chapters')">复制</button></div>
+                <div class="vh-settings-row"><span>整本输出</span><code class="vh-settings-value" id="sd-storage-merged">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-merged')">复制</button></div>
+                <div class="vh-settings-row"><span>日志目录</span><code class="vh-settings-value" id="sd-storage-logs">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-logs')">复制</button></div>
+                <div class="vh-settings-row"><span>备份目录</span><code class="vh-settings-value" id="sd-storage-backups">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-backups')">复制</button></div>
                 <div class="vh-settings-row"><span>配置</span><code class="vh-settings-value" id="sd-storage-config">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-config')">复制</button></div>
+                <h6 class="mt-3">宿主与运行环境</h6>
+                <div class="vh-settings-row"><span>Docker 数据</span><code class="vh-settings-value" id="sd-storage-docker">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-docker')">复制</button></div>
+                <div class="vh-settings-row"><span>发布包</span><code class="vh-settings-value" id="sd-storage-releases">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-releases')">复制</button></div>
                 <div class="vh-disk-block">
+                    <div class="small text-muted mb-1">数据盘</div>
                     <div class="progress" style="height:8px;"><div class="progress-bar" id="sd-disk-bar" style="width:0%"></div></div>
                     <div class="vh-range-info mt-1" id="sd-disk-text">—</div>
+                    <div class="small text-muted mt-2 mb-1">系统盘</div>
+                    <div class="progress" style="height:8px;"><div class="progress-bar" id="sd-root-disk-bar" style="width:0%"></div></div>
+                    <div class="vh-range-info mt-1" id="sd-root-disk-text">—</div>
                 </div>
-                <p class="form-text mb-0">目录由容器挂载决定（生产为 <code>/mnt/HDD/voicehub</code>），运行时只读展示；如需迁移，请调整部署 volume。</p>
+                <p class="form-text mb-0">目录为当前活动小说路径，切换小说会变化；Docker 数据与发布包为宿主路径。均只读展示，如需迁移请调整部署 volume。</p>
             </section>
 
             <section class="vh-settings-section">

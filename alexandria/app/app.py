@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.12"
+APP_VERSION = "0.1.13"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -928,9 +928,20 @@ async def storage_info():
     except Exception:
         disk = {}
     host_base = os.environ.get("VOICEHUB_HOST_DATA_DIR", "").rstrip("/")
+    root_probe = os.environ.get("VOICEHUB_HOST_ROOT_PROBE", "/hostopt")
+    root_disk = {}
+    try:
+        root_usage = shutil.disk_usage(root_probe)
+        root_disk = {"total": root_usage.total, "used": root_usage.used,
+                     "free": root_usage.free}
+    except Exception:
+        root_disk = {}
     active = active_novel_id()
     host_novel = f"{host_base}/novels/{active}" if host_base and active else ""
     novel_dir = host_novel or (os.path.join(NOVELS_ROOT, active) if active else data_dir)
+    releases_dir = os.environ.get("VOICEHUB_HOST_RELEASES_DIR", "")
+    if not releases_dir:
+        releases_dir = f"{host_base}/releases" if host_base else "/mnt/HDD/voicehub/releases"
     return {
         "novel_id": active,
         "data_dir": data_dir,
@@ -939,8 +950,17 @@ async def storage_info():
         "voicelines": os.path.join(novel_dir, "voicelines"),
         "designed_voices": os.path.join(novel_dir, "designed_voices"),
         "clone_voices": os.path.join(novel_dir, "clone_voices"),
+        "annotated_script": os.path.join(novel_dir, "annotated_script.json"),
+        "script_parts": os.path.join(novel_dir, "script_parts"),
+        "chapter_audio": os.path.join(novel_dir, "chapter_audio"),
+        "merged": os.path.join(novel_dir, "audiobook.m4b"),
+        "logs": os.path.join(novel_dir, "logs"),
+        "backups": host_base or data_dir,
+        "docker_dir": os.environ.get("VOICEHUB_HOST_DOCKER_DIR", "/opt/docker"),
+        "releases_dir": releases_dir,
         "config": (f"{host_base}/config.json" if host_base else os.path.join(data_dir, "config.json")),
         "disk": disk,
+        "root_disk": root_disk,
     }
 
 # --- System Helpers ---
