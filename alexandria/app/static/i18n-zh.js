@@ -438,6 +438,7 @@
   "Voice Configuration": "音色配置",
   "Voices are detected from the generated script. Changes are saved automatically.": "音色从生成脚本中自动识别，修改会自动保存。",
   "Generate Personas": "生成角色音色",
+  "Regenerate Script": "重新生成标注脚本",
   "Regenerate All Voices": "重新生成角色音色",
   "Advanced": "高级",
   "Batch": "批量",

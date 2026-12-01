@@ -3118,11 +3118,17 @@
                         </div>
                     </div>
 
-                    <div class="d-grid gap-2">
-                        <button class="btn btn-success btn-lg" id="btn-gen-script" data-run-task="script" data-stop-label="停止生成脚本">
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <button class="btn btn-success btn-lg flex-fill" style="flex:1 1 0;" id="btn-gen-script" data-run-task="script" data-stop-label="停止生成脚本">
                             <i class="fas fa-magic me-2"></i>Generate Annotated Script
                         </button>
-                        <small class="text-muted" id="btn-gen-script-hint">Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.</small>
+                        <button class="btn btn-secondary btn-lg flex-fill" style="flex:1 1 0;" id="btn-regen-script" data-run-task="script" data-stop-label="停止生成脚本"
+                                onclick="vhRegenerateScript()" title="忽略已完成章节，按当前提示词重新生成全部选中章节">
+                            <i class="fas fa-rotate me-2"></i>Regenerate Script
+                        </button>
+                    </div>
+                    <small class="text-muted d-block mb-2" id="btn-gen-script-hint">Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.</small>
+                    <div class="d-grid gap-2">
                         <button class="btn btn-secondary btn-lg" id="btn-review-script" data-run-task="review" data-stop-label="停止复查">
                             <i class="fas fa-check-double me-2"></i>Review Script (Optional)
                         </button>
@@ -10352,8 +10358,6 @@
                         '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>' +
                         '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本小说生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
                     vhSetParseButtons(vhParseBusy());
-                } else if (VH_STEP === 3) {
-                    extra.innerHTML = '<button type="button" class="btn btn-secondary" onclick="vhRegenerateScript()" data-run-task="script" data-stop-label="停止生成脚本" title="忽略已完成章节，按当前提示词重新生成全部选中章节"><i class="fas fa-rotate me-1"></i>重新生成脚本</button>';
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
                     if (regenPersonaBtn) extra.appendChild(regenPersonaBtn);
