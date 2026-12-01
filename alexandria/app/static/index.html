@@ -1202,13 +1202,22 @@
             color: var(--muted);
             font-size: var(--fs-body);
         }
-        .vh-novel-stages { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+        .vh-novel-stages {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px;
+            margin-top: auto;
+        }
         .vh-stage-pill {
             padding: 1px 8px;
             border: 1px solid var(--border);
             border-radius: 999px;
             color: var(--muted);
             font-size: var(--fs-tag);
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         .vh-stage-pill.done { border-color: var(--teal); color: var(--teal); }
         .vh-stage-pill.active {
@@ -1216,7 +1225,20 @@
             border-color: var(--teal);
             color: var(--on-primary);
         }
-        .vh-novel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+        .vh-novel-actions {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .vh-novel-actions .btn {
+            width: 100%;
+            min-width: 0;
+            padding-left: 4px;
+            padding-right: 4px;
+            font-size: var(--fs-small);
+            white-space: nowrap;
+        }
 
         /* 工作区顶部 */
         .vh-workspace-head {
