@@ -1816,11 +1816,12 @@
             margin-right: 10px;
             padding: 6px 12px;
             border: 1px solid var(--border);
-            border-radius: 8px;
-            background: var(--surface-alt);
+            border-radius: 10px;
+            background: var(--surface);
             color: var(--ink);
             font: inherit;
             font-size: var(--fs-body);
+            font-weight: 600;
             cursor: pointer;
         }
         input[type="file"]::file-selector-button:hover {
@@ -2972,7 +2973,7 @@
                 <span class="vh-range-label">章节范围</span>
                 <select class="form-select form-select-sm vh-chapter-picker" id="vh-chapter-picker-3"
                         style="max-width:260px;" onchange="vhChapterPickerChange(this, 3)"></select>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(3)">选择章节…</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(3)">选择章节…</button>
                 <span class="vh-range-info" id="vh-range-info-3"></span>
             </div>
             <div class="card">
@@ -3000,8 +3001,8 @@
                                 </div>
                             </div>
                             <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-                                <button class="btn btn-sm btn-outline-secondary" id="btn-chapters-all" type="button">全选</button>
-                                <button class="btn btn-sm btn-outline-secondary" id="btn-chapters-none" type="button">全不选</button>
+                                <button class="btn btn-sm btn-secondary" id="btn-chapters-all" type="button">全选</button>
+                                <button class="btn btn-sm btn-secondary" id="btn-chapters-none" type="button">全不选</button>
                                 <button class="btn btn-sm btn-outline-danger" id="btn-chapters-delete" type="button">删除已选</button>
                                 <div class="form-check form-switch d-inline-block ms-2 align-middle mb-0">
                                     <input class="form-check-input" type="checkbox" id="include-chapter-title" checked>
@@ -3066,20 +3067,20 @@
                             <i class="fas fa-magic me-2"></i>Generate Annotated Script
                         </button>
                         <small class="text-muted" id="btn-gen-script-hint">Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.</small>
-                        <button class="btn btn-outline-secondary btn-lg" id="btn-review-script" data-run-task="review" data-stop-label="停止复查">
+                        <button class="btn btn-secondary btn-lg" id="btn-review-script" data-run-task="review" data-stop-label="停止复查">
                             <i class="fas fa-check-double me-2"></i>Review Script (Optional)
                         </button>
                         <small class="text-muted">Runs a second LLM pass to fix speaker misattributions or formatting issues. Only needed if the generated script has problems.</small>
                         <div class="input-group mt-1">
                             <span class="input-group-text">Context Window</span>
                             <input type="number" class="form-control" id="review-context-window" value="4" min="1" max="12">
-                            <button class="btn btn-outline-primary" id="btn-review-script-contextual" type="button" data-run-task="review" data-stop-label="停止复查">
+                            <button class="btn btn-secondary" id="btn-review-script-contextual" type="button" data-run-task="review" data-stop-label="停止复查">
                                 <i class="fas fa-crosshairs me-2"></i>Contextual Review (+/- N)
                             </button>
                         </div>
                         <small class="text-muted" id="review-context-estimate">Contextual review runs in batched LLM calls and will show an estimate after you start it.</small>
                         <small class="text-muted">Reviews each dialog with N entries before and after to fix missed segmentation and wrong speaker labels in difficult author styles.</small>
-                        <button class="btn btn-outline-info btn-lg" id="btn-show-parsed" type="button">
+                        <button class="btn btn-secondary btn-lg" id="btn-show-parsed" type="button">
                             <i class="fas fa-table-list me-2"></i>查看解析结果
                         </button>
                         <small class="text-muted">查看当前脚本的逐条解析：说话人、文本、表演指令；支持搜索、筛选和下载 JSON。</small>
@@ -3122,7 +3123,7 @@
                         <span class="vh-range-label">章节范围</span>
                         <select class="form-select form-select-sm vh-chapter-picker" id="vh-chapter-picker-4"
                                 style="max-width:260px;" onchange="vhChapterPickerChange(this, 4)"></select>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
                         <span class="vh-range-info" id="vh-range-info-4"></span>
                     </div>
                     <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
@@ -3625,13 +3626,13 @@
                              <option value="selected">已选章节</option>
                              <option value="all">全部章节</option>
                          </select>
-                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(5)">选择章节…</button>
+                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(5)">选择章节…</button>
                          <span id="editor-scope-info" class="small text-muted"></span>
                          <span id="editor-page-info" class="vh-range-info ms-auto"></span>
                          <div class="d-flex gap-1">
-                             <button type="button" class="btn btn-sm btn-outline-secondary" id="editor-prev"
+                             <button type="button" class="btn btn-sm btn-secondary" id="editor-prev"
                                      onclick="vhEditorPage(-1)">上一章</button>
-                             <button type="button" class="btn btn-sm btn-outline-secondary" id="editor-next"
+                             <button type="button" class="btn btn-sm btn-secondary" id="editor-next"
                                      onclick="vhEditorPage(1)">下一章</button>
                          </div>
                      </div>
@@ -3673,7 +3674,7 @@
                             <option value="selected">已选章节</option>
                             <option value="all">全部章节</option>
                         </select>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
                         <span class="vh-range-info" id="vh-merge-scope-info"></span>
                     </div>
                     <span id="vh-merge-settings-origin" class="d-none">
@@ -10282,9 +10283,9 @@
         <div class="offcanvas-body">
             <div id="vh-cd-summary" class="vh-drawer-summary"></div>
             <div class="vh-drawer-toolbar">
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdSelectAll(false)">全选</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdSelectAll(true)">全选已完成</button>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdSelectNone()">全不选</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="vhCdSelectAll(false)">全选</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="vhCdSelectAll(true)">全选已完成</button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="vhCdSelectNone()">全不选</button>
                 <input type="search" class="form-control form-control-sm ms-auto" id="vh-cd-search"
                        placeholder="搜索章节标题" style="max-width:240px;" oninput="vhCdSearch(this.value)">
             </div>
@@ -10448,8 +10449,8 @@
             <div class="d-flex justify-content-between align-items-center mt-2">
                 <span id="parsed-page-info" class="small text-muted"></span>
                 <div>
-                    <button id="parsed-prev" class="btn btn-sm btn-outline-secondary" type="button">上一章</button>
-                    <button id="parsed-next" class="btn btn-sm btn-outline-secondary" type="button">下一章</button>
+                    <button id="parsed-prev" class="btn btn-sm btn-secondary" type="button">上一章</button>
+                    <button id="parsed-next" class="btn btn-sm btn-secondary" type="button">下一章</button>
                 </div>
             </div>
         </div>
