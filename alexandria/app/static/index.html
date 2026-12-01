@@ -9592,8 +9592,12 @@
             const line = typeof entry === 'string' ? entry : entry.line;
             const task = typeof entry === 'string' ? '' : entry.task;
             let level = '';
-            if (/失败|错误|异常|error|failed|exception/i.test(line)) level = ' is-error';
-            else if (/警告|warning|超时|cancel|取消/i.test(line)) level = ' is-warn';
+            // “0 failed / 0 失败”只是进度统计，不算错误；失败数非 0 时才会保留红色。
+            const scan = line
+                .replace(/\b0\s*failed\b/gi, '')
+                .replace(/(?<!\d)0\s*失败/g, '');
+            if (/失败|错误|异常|error|failed|exception/i.test(scan)) level = ' is-error';
+            else if (/警告|warning|超时|cancel|取消/i.test(scan)) level = ' is-warn';
             let tag = '';
             if (showType && task) {
                 const kind = LOG_TASK_CATEGORY[task] || 'sys';
