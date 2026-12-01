@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.0.79"
+APP_VERSION = "0.0.80"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -225,7 +225,7 @@ def _novel_phase(novel_id):
     step_done = [
         os.path.isfile(os.path.join(d, "config.json")),
         bool(chapter_count and selected_indices),
-        bool(script_total and script_done >= script_total and entries),
+        bool(entries),
         bool(voice_total and voice_done >= voice_total),
         bool(chunk_total and chunk_done >= chunk_total),
         bool(merged),

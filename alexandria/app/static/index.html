@@ -5975,6 +5975,8 @@
 
                     if (!status.running) {
                         clearInterval(interval);
+                        // 任务结束后刷新小说步骤完成状态，避免仍显示“当前步骤/待进行”
+                        if (typeof vhLoadNovels === 'function') vhLoadNovels();
                         if (taskName === 'audio' && status.logs.some(l => l.includes("complete"))) {
                             // Load audio player
                             const audio = document.getElementById('main-audio');
@@ -7392,12 +7394,56 @@
         // ── 解析结果查看 ──────────────────────────────────────────
         let parsedAll = [];
         let parsedRows = [];
+        let parsedGroups = [];
         let parsedPage = 0;
-        const PARSED_PAGE_SIZE = 100;
+
+        function parsedChapterTitle(entry) {
+            if (entry && entry.chapter_title) return entry.chapter_title;
+            const raw = entry ? entry.chapter : null;
+            if (raw !== null && raw !== undefined && raw !== '') return '第 ' + raw + ' 章';
+            return '未分章';
+        }
+
+        function parsedBuildGroups() {
+            const map = new Map();
+            parsedRows.forEach(({entry, idx}) => {
+                const raw = entry.chapter;
+                const key = (raw === null || raw === undefined || raw === '') ? '__none__' : String(raw);
+                let group = map.get(key);
+                if (!group) {
+                    const num = Number(raw);
+                    group = {
+                        key,
+                        order: Number.isFinite(num) ? num : Number.MAX_SAFE_INTEGER,
+                        title: parsedChapterTitle(entry),
+                        rows: []
+                    };
+                    map.set(key, group);
+                }
+                group.rows.push({entry, idx});
+            });
+            parsedGroups = [...map.values()].sort((a, b) =>
+                a.order - b.order || a.title.localeCompare(b.title));
+        }
+
+        function parsedUpdateChapterSelect() {
+            const sel = document.getElementById('parsed-chapter');
+            if (!sel) return;
+            sel.innerHTML = parsedGroups.length
+                ? parsedGroups.map(g =>
+                    '<option value="' + escapeHtml(g.key) + '">' +
+                    escapeHtml(g.title) + '（' + g.rows.length + '）</option>').join('')
+                : '<option value="">没有匹配的章节</option>';
+            sel.disabled = !parsedGroups.length;
+            const group = parsedGroups[parsedPage];
+            if (group) sel.value = group.key;
+        }
 
         function parsedApplyFilter() {
             const spk = document.getElementById('parsed-speaker').value;
             const q = document.getElementById('parsed-search').value.trim().toLowerCase();
+            const previous = parsedGroups[parsedPage];
+            const previousKey = previous ? previous.key : '';
             parsedRows = [];
             parsedAll.forEach((entry, idx) => {
                 const speaker = entry.speaker || entry.type || '未知';
@@ -7409,23 +7455,28 @@
                 }
                 parsedRows.push({entry, idx});
             });
-            parsedPage = 0;
+            parsedBuildGroups();
+            let nextPage = parsedGroups.findIndex(g => g.key === previousKey);
+            if (nextPage < 0) nextPage = 0;
+            parsedPage = Math.min(Math.max(nextPage, 0), Math.max(parsedGroups.length - 1, 0));
+            parsedUpdateChapterSelect();
             parsedRender();
         }
 
         function parsedRender() {
-            const pages = Math.max(1, Math.ceil(parsedRows.length / PARSED_PAGE_SIZE));
+            const pages = Math.max(1, parsedGroups.length);
             if (parsedPage >= pages) parsedPage = pages - 1;
-            const start = parsedPage * PARSED_PAGE_SIZE;
-            const slice = parsedRows.slice(start, start + PARSED_PAGE_SIZE);
+            if (parsedPage < 0) parsedPage = 0;
+            const group = parsedGroups[parsedPage] || null;
+            const rows = group ? group.rows : [];
             const body = document.getElementById('parsed-body');
-            if (!slice.length) {
+            if (!rows.length) {
                 body.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">没有匹配的条目</td></tr>';
             } else {
-                body.innerHTML = slice.map(({entry, idx}) => {
+                body.innerHTML = rows.map(({entry, idx}, i) => {
                     const speaker = entry.speaker || entry.type || '未知';
                     return '<tr>' +
-                        '<td class="text-muted small">' + (idx + 1) + '</td>' +
+                        '<td class="text-muted small" title="全局第 ' + (idx + 1) + ' 条">' + (i + 1) + '</td>' +
                         '<td><span class="badge bg-secondary">' + escapeHtml(speaker) + '</span></td>' +
                         '<td style="white-space:pre-wrap;">' + escapeHtml(entry.text || '') + '</td>' +
                         '<td class="small text-muted" style="white-space:pre-wrap;">' +
@@ -7437,11 +7488,18 @@
                         '</tr>';
                 }).join('');
             }
-            document.getElementById('parsed-page-info').textContent =
-                '第 ' + (parsedPage + 1) + '/' + pages + ' 页 · 筛选后 ' +
-                parsedRows.length + ' 条 · 全部 ' + parsedAll.length + ' 条';
-            document.getElementById('parsed-prev').disabled = parsedPage <= 0;
-            document.getElementById('parsed-next').disabled = parsedPage >= pages - 1;
+            const info = document.getElementById('parsed-page-info');
+            if (group) {
+                info.textContent = '第 ' + (parsedPage + 1) + '/' + pages + ' 章 · ' +
+                    group.title + ' · 本章 ' + group.rows.length + ' 条 · 筛选后 ' +
+                    parsedRows.length + ' 条 · 全部 ' + parsedAll.length + ' 条';
+            } else {
+                info.textContent = '没有匹配的条目 · 全部 ' + parsedAll.length + ' 条';
+            }
+            document.getElementById('parsed-prev').disabled = !group || parsedPage <= 0;
+            document.getElementById('parsed-next').disabled = !group || parsedPage >= pages - 1;
+            const chapterSel = document.getElementById('parsed-chapter');
+            if (chapterSel && group) chapterSel.value = group.key;
         }
 
         async function showParsedResult(e) {
@@ -7458,17 +7516,20 @@
                 parsedAll = Array.isArray(data) ? data : [];
             } catch (err) {
                 parsedAll = [];
+                parsedRows = [];
+                parsedGroups = [];
+                parsedPage = 0;
                 document.getElementById('parsed-summary').innerHTML =
                     '<span class="text-danger">还没有解析结果，请先点“生成标注脚本”。</span>';
-                parsedRows = [];
-                parsedPage = 0;
-                parsedRender();
+                parsedApplyFilter();
                 return;
             }
             const counts = {};
+            const chapterKeys = new Set();
             parsedAll.forEach(entry => {
                 const speaker = entry.speaker || entry.type || '未知';
                 counts[speaker] = (counts[speaker] || 0) + 1;
+                chapterKeys.add(entry.chapter === null || entry.chapter === undefined ? '__none__' : String(entry.chapter));
             });
             const names = Object.keys(counts).sort();
             document.getElementById('parsed-speaker').innerHTML =
@@ -7476,7 +7537,7 @@
                     '<option value="' + escapeHtml(name) + '">' +
                     escapeHtml(name) + '（' + counts[name] + '）</option>').join('');
             document.getElementById('parsed-summary').textContent =
-                '共 ' + parsedAll.length + ' 条 · ' + names.length + ' 个说话人';
+                '共 ' + parsedAll.length + ' 条 · ' + chapterKeys.size + ' 章 · ' + names.length + ' 个说话人';
             const dl = document.getElementById('parsed-download');
             if (dl._url) URL.revokeObjectURL(dl._url);
             dl._url = URL.createObjectURL(new Blob(
@@ -7561,8 +7622,11 @@
                         '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) +
                         '（' + counts[n] + '）</option>').join('');
                 if (current && counts[current]) sel.value = current;
+                const chapterKeys = new Set(parsedAll.map(e =>
+                    e.chapter === null || e.chapter === undefined ? '__none__' : String(e.chapter)));
                 document.getElementById('parsed-summary').textContent =
-                    '共 ' + parsedAll.length + ' 条 · ' + Object.keys(counts).length + ' 个说话人';
+                    '共 ' + parsedAll.length + ' 条 · ' + chapterKeys.size + ' 章 · ' +
+                    Object.keys(counts).length + ' 个说话人';
                 parsedApplyFilter();
             } catch (e) {
                 showToast('刷新解析结果失败：' + e.message, 'error');
@@ -7609,6 +7673,13 @@
             });
             document.getElementById('parsed-speaker').addEventListener(
                 'change', parsedApplyFilter);
+            document.getElementById('parsed-chapter').addEventListener('change', (e) => {
+                const index = parsedGroups.findIndex(g => g.key === e.target.value);
+                if (index >= 0) {
+                    parsedPage = index;
+                    parsedRender();
+                }
+            });
             document.getElementById('parsed-search').addEventListener('input', () => {
                 clearTimeout(window._parsedSearchTimer);
                 window._parsedSearchTimer = setTimeout(parsedApplyFilter, 200);
@@ -7617,7 +7688,7 @@
                 if (parsedPage > 0) { parsedPage--; parsedRender(); }
             });
             document.getElementById('parsed-next').addEventListener('click', () => {
-                parsedPage++; parsedRender();
+                if (parsedPage < parsedGroups.length - 1) { parsedPage++; parsedRender(); }
             });
         }
         if (document.readyState === 'loading') {
@@ -10024,14 +10095,19 @@
             </div>
             <div class="row g-2 mb-2">
                 <div class="col-md-3">
+                    <select id="parsed-chapter" class="form-select form-select-sm" title="按章节查看解析结果">
+                        <option value="">全部章节</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
                     <select id="parsed-speaker" class="form-select form-select-sm">
                         <option value="">全部说话人</option>
                     </select>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <input id="parsed-search" class="form-control form-control-sm" placeholder="搜索文本 / 说话人 / 表演指令">
                 </div>
-                <div class="col-md-3 text-md-end">
+                <div class="col-md-2 text-md-end">
                     <a id="parsed-download" class="btn btn-sm btn-outline-secondary" download="annotated_script.json">
                         <i class="fas fa-download me-1"></i>下载 JSON
                     </a>
@@ -10054,8 +10130,8 @@
             <div class="d-flex justify-content-between align-items-center mt-2">
                 <span id="parsed-page-info" class="small text-muted"></span>
                 <div>
-                    <button id="parsed-prev" class="btn btn-sm btn-outline-secondary" type="button">上一页</button>
-                    <button id="parsed-next" class="btn btn-sm btn-outline-secondary" type="button">下一页</button>
+                    <button id="parsed-prev" class="btn btn-sm btn-outline-secondary" type="button">上一章</button>
+                    <button id="parsed-next" class="btn btn-sm btn-outline-secondary" type="button">下一章</button>
                 </div>
             </div>
         </div>
