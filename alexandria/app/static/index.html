@@ -2756,7 +2756,23 @@
             <div class="card">
                 <div class="card-body">
                     <form id="config-form">
-                        <h5 class="mb-3">LLM Settings (Script Generation)</h5>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                            <h5 class="mb-0">LLM Settings (Script Generation)</h5>
+                            <div class="d-flex align-items-center gap-2">
+                                <select class="form-select form-select-sm" id="llm-profile-select"
+                                        style="max-width:220px;" title="切换当前使用的模型配置"
+                                        onchange="vhLlmSelectProfile(this.value)"></select>
+                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                        id="btn-llm-profile-add" title="新增模型配置"
+                                        onclick="vhLlmAddProfile()"><i class="fas fa-plus"></i></button>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">配置名称</label>
+                            <input type="text" class="form-control" id="llm-profile-name"
+                                   placeholder="例如：DeepSeek / 本地 Ollama"
+                                   oninput="vhLlmSyncProfileName()">
+                        </div>
                         <div class="mb-3">
                             <label class="form-label">Base URL</label>
                             <input type="text" class="form-control" id="llm-url" placeholder="http://localhost:1234/v1">
@@ -4034,6 +4050,26 @@
                 document.getElementById('llm-url').value = config.llm.base_url;
                 document.getElementById('llm-key').value = config.llm.api_key;
                 document.getElementById('llm-model').value = config.llm.model_name;
+                VH_LLM_PROFILES = Array.isArray(config.llm_profiles) && config.llm_profiles.length
+                    ? config.llm_profiles.map((p, i) => ({
+                        id: p.id || ('profile-' + (i + 1)),
+                        name: p.name || p.model_name || ('配置 ' + (i + 1)),
+                        base_url: p.base_url || '',
+                        api_key: p.api_key || '',
+                        model_name: p.model_name || ''
+                    }))
+                    : [{
+                        id: 'default',
+                        name: config.llm.model_name || '默认配置',
+                        base_url: config.llm.base_url || '',
+                        api_key: config.llm.api_key || '',
+                        model_name: config.llm.model_name || ''
+                    }];
+                VH_LLM_ACTIVE = config.llm_active_id
+                    && VH_LLM_PROFILES.some(p => p.id === config.llm_active_id)
+                    ? config.llm_active_id : VH_LLM_PROFILES[0].id;
+                vhLlmRenderProfiles();
+                vhLlmSelectProfile(VH_LLM_ACTIVE, true);
                 document.getElementById('tts-mode').value = config.tts.mode || 'external';
                 document.getElementById('tts-url').value = config.tts.url || 'http://127.0.0.1:7860';
                 document.getElementById('tts-device').value = config.tts.device || 'auto';
@@ -4197,6 +4233,71 @@
             document.getElementById('prompt-chevron').classList.replace('fa-chevron-down', 'fa-chevron-right');
         });
 
+        let VH_LLM_PROFILES = [];
+        let VH_LLM_ACTIVE = '';
+
+        function vhLlmCaptureActive() {
+            const p = VH_LLM_PROFILES.find(x => x.id === VH_LLM_ACTIVE);
+            if (!p) return;
+            p.name = document.getElementById('llm-profile-name').value.trim();
+            p.base_url = document.getElementById('llm-url').value;
+            p.api_key = document.getElementById('llm-key').value;
+            p.model_name = document.getElementById('llm-model').value;
+        }
+
+        function vhLlmRenderProfiles() {
+            const sel = document.getElementById('llm-profile-select');
+            if (!sel) return;
+            sel.innerHTML = VH_LLM_PROFILES.map(p =>
+                '<option value="' + escapeHtml(p.id) + '">' +
+                escapeHtml(p.name || p.model_name || '未命名配置') + '</option>').join('');
+            if (VH_LLM_ACTIVE) sel.value = VH_LLM_ACTIVE;
+        }
+
+        function vhLlmSyncProfileName() {
+            const p = VH_LLM_PROFILES.find(x => x.id === VH_LLM_ACTIVE);
+            if (!p) return;
+            p.name = document.getElementById('llm-profile-name').value.trim();
+            const sel = document.getElementById('llm-profile-select');
+            if (!sel) return;
+            Array.from(sel.options).forEach(opt => {
+                if (opt.value === p.id) {
+                    opt.textContent = p.name || p.model_name || '未命名配置';
+                }
+            });
+        }
+
+        function vhLlmSelectProfile(id, silent) {
+            if (!silent) vhLlmCaptureActive();
+            const p = VH_LLM_PROFILES.find(x => x.id === id);
+            if (!p) return;
+            VH_LLM_ACTIVE = id;
+            document.getElementById('llm-profile-name').value = p.name || '';
+            document.getElementById('llm-url').value = p.base_url || '';
+            document.getElementById('llm-key').value = p.api_key || '';
+            document.getElementById('llm-model').value = p.model_name || '';
+            document.getElementById('llm-model-list').innerHTML = '';
+            const sel = document.getElementById('llm-profile-select');
+            if (sel) sel.value = id;
+        }
+
+        function vhLlmAddProfile() {
+            vhLlmCaptureActive();
+            const idx = VH_LLM_PROFILES.length + 1;
+            const id = 'llm-' + Date.now().toString(36) + '-' + idx;
+            VH_LLM_PROFILES.push({
+                id,
+                name: '配置 ' + idx,
+                base_url: '',
+                api_key: 'local',
+                model_name: ''
+            });
+            vhLlmRenderProfiles();
+            vhLlmSelectProfile(id, true);
+            const nameEl = document.getElementById('llm-profile-name');
+            if (nameEl) { nameEl.focus(); nameEl.select(); }
+        }
+
         function llmProbePayload() {
             return {
                 base_url: document.getElementById('llm-url').value.trim(),
@@ -4261,12 +4362,26 @@
             parallelWorkers = Math.min(ttsMode === 'imagehub' ? 2 : 16, parallelWorkers);
             document.getElementById('parallel-workers').value = parallelWorkers;
 
+            vhLlmCaptureActive();
+            const llmActive = VH_LLM_PROFILES.find(p => p.id === VH_LLM_ACTIVE) || VH_LLM_PROFILES[0];
             const config = {
-                llm: {
+                llm: llmActive ? {
+                    base_url: llmActive.base_url,
+                    api_key: llmActive.api_key,
+                    model_name: llmActive.model_name
+                } : {
                     base_url: document.getElementById('llm-url').value,
                     api_key: document.getElementById('llm-key').value,
                     model_name: document.getElementById('llm-model').value
                 },
+                llm_profiles: VH_LLM_PROFILES.map(p => ({
+                    id: p.id,
+                    name: p.name,
+                    base_url: p.base_url,
+                    api_key: p.api_key,
+                    model_name: p.model_name
+                })),
+                llm_active_id: llmActive ? llmActive.id : '',
                 tts: {
                     mode: document.getElementById('tts-mode').value,
                     url: document.getElementById('tts-url').value,

@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.14"
+APP_VERSION = "0.1.15"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1045,6 +1045,13 @@ class LLMConfig(BaseModel):
     api_key: str
     model_name: str
 
+class LLMProfile(BaseModel):
+    id: str
+    name: str = ""
+    base_url: str = ""
+    api_key: str = ""
+    model_name: str = ""
+
 class TTSConfig(BaseModel):
     mode: str = "local"  # "local" or "external"
     url: str = "http://127.0.0.1:7860"  # external mode only
@@ -1087,6 +1094,8 @@ class AppConfig(BaseModel):
     tts: TTSConfig
     prompts: Optional[PromptConfig] = None
     generation: Optional[GenerationConfig] = None
+    llm_profiles: Optional[List[LLMProfile]] = None
+    llm_active_id: Optional[str] = None
 
 class VoiceConfigItem(BaseModel):
     type: str = "custom"
@@ -2016,9 +2025,37 @@ async def get_config():
         except (json.JSONDecodeError, ValueError):
             pass
 
+    # 兼容旧配置：没有配置列表时，用当前 llm 生成一个默认配置
+    profiles = config.get("llm_profiles")
+    if not isinstance(profiles, list) or not profiles:
+        llm = config.get("llm") or {}
+        profiles = [{
+            "id": "default",
+            "name": llm.get("model_name") or "默认配置",
+            "base_url": llm.get("base_url") or "",
+            "api_key": llm.get("api_key") or "",
+            "model_name": llm.get("model_name") or "",
+        }]
+        config["llm_profiles"] = profiles
+        config["llm_active_id"] = "default"
+    else:
+        for i, profile in enumerate(profiles):
+            if not isinstance(profile, dict):
+                continue
+            if not profile.get("id"):
+                profile["id"] = f"profile-{i + 1}"
+            if not profile.get("name"):
+                profile["name"] = profile.get("model_name") or f"配置 {i + 1}"
+        active_id = config.get("llm_active_id")
+        if not any(p.get("id") == active_id for p in profiles):
+            config["llm_active_id"] = profiles[0].get("id")
+
     # 不把 LLM 密钥回传给浏览器；保存时若仍是 *** 则保留服务端原值
     if isinstance(config.get("llm"), dict) and config["llm"].get("api_key"):
         config["llm"]["api_key"] = "***"
+    for profile in config.get("llm_profiles") or []:
+        if isinstance(profile, dict) and profile.get("api_key"):
+            profile["api_key"] = "***"
 
     return config
 
@@ -2048,11 +2085,52 @@ async def get_default_prompts():
 async def save_config(config: AppConfig):
     os.makedirs(os.path.dirname(CONFIG_PATH) or ".", exist_ok=True)
     data = config.model_dump()
-    incoming_key = ((data.get("llm") or {}).get("api_key") or "").strip()
-    if incoming_key in ("", "***"):
-        try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                old = json.load(f)
+    old = {}
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            old = json.load(f)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        old = {}
+
+    profiles = data.get("llm_profiles")
+    if profiles:
+        old_profiles = {
+            p.get("id"): p for p in (old.get("llm_profiles") or [])
+            if isinstance(p, dict) and p.get("id")
+        }
+        old_llm = old.get("llm") or {}
+        for i, profile in enumerate(profiles):
+            if not profile.get("id"):
+                profile["id"] = f"profile-{i + 1}"
+            if not profile.get("name"):
+                profile["name"] = profile.get("model_name") or f"配置 {i + 1}"
+            incoming_key = (profile.get("api_key") or "").strip()
+            if incoming_key not in ("", "***"):
+                continue
+            previous = old_profiles.get(profile.get("id")) or {}
+            previous_key = previous.get("api_key") or ""
+            previous_url = (previous.get("base_url") or "").strip()
+            if not previous and not old_profiles:
+                # 从旧的单配置迁移：base_url 相同才沿用旧 key
+                previous_key = old_llm.get("api_key") or ""
+                previous_url = (old_llm.get("base_url") or "").strip()
+            new_url = (profile.get("base_url") or "").strip()
+            profile["api_key"] = previous_key if (previous_key and previous_url == new_url) else ""
+        active_id = data.get("llm_active_id")
+        if not any(p.get("id") == active_id for p in profiles):
+            active_id = profiles[0].get("id")
+        data["llm_active_id"] = active_id
+        active = next(p for p in profiles if p.get("id") == active_id)
+        data["llm"] = {
+            "base_url": active.get("base_url") or "",
+            "api_key": active.get("api_key") or "",
+            "model_name": active.get("model_name") or "",
+        }
+    else:
+        data.pop("llm_profiles", None)
+        data.pop("llm_active_id", None)
+        incoming_key = ((data.get("llm") or {}).get("api_key") or "").strip()
+        if incoming_key in ("", "***"):
             old_key = ((old.get("llm") or {}).get("api_key") or "")
             old_url = ((old.get("llm") or {}).get("base_url") or "").strip()
             new_url = ((data.get("llm") or {}).get("base_url") or "").strip()
@@ -2061,8 +2139,7 @@ async def save_config(config: AppConfig):
             else:
                 # base_url 变了：不把旧 key 带到新端点
                 data.setdefault("llm", {})["api_key"] = ""
-        except (OSError, json.JSONDecodeError, TypeError, ValueError):
-            pass
+
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
     # Reset engine so it picks up new TTS settings on next use
