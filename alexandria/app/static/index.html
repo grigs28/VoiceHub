@@ -2702,6 +2702,8 @@
                 <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)"><i class="fas fa-house me-1"></i>首页</button>
                 <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()"><i class="fas fa-arrow-left me-1"></i>上一步</button>
                 <button type="button" class="btn btn-primary" id="vh-step-next" onclick="vhStepNext()">下一步<i class="fas fa-arrow-right ms-1"></i></button>
+                <button type="button" class="btn btn-danger" id="vh-global-stop" onclick="vhGlobalStop()" disabled
+                        title="停止当前播放、渲染或合并任务"><i class="fas fa-stop me-1"></i>停止</button>
             </div>
         </section>
 
@@ -5584,9 +5586,13 @@
 
         window.cancelRender = async (skipApi = false) => {
             isRenderingAll = false;
-            document.getElementById('btn-batch-fast').style.display = 'inline-block';
-            document.getElementById('btn-regen-all').style.display = 'inline-block';
-            document.getElementById('btn-cancel-render').style.display = 'none';
+            const batchBtn = document.getElementById('btn-batch-fast');
+            const regenBtn = document.getElementById('btn-regen-all');
+            const cancelBtn = document.getElementById('btn-cancel-render');
+            if (batchBtn) batchBtn.style.display = 'inline-block';
+            if (regenBtn) regenBtn.style.display = 'inline-block';
+            if (cancelBtn) cancelBtn.style.display = 'none';
+            if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
             if (!skipApi) {
                 try {
                     await API.post('/api/cancel_audio', {});
@@ -5686,76 +5692,72 @@
         };
 
         window.renderBatchFast = async (regenerateAll = false) => {
+            if (isRenderingAll) return;
             isRenderingAll = true;
             document.getElementById('btn-batch-fast').style.display = 'none';
             document.getElementById('btn-regen-all').style.display = 'none';
             document.getElementById('btn-cancel-render').style.display = 'inline-block';
+            if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
 
             try {
                 const chunks = filterEditorChunks(await API.get('/api/chunks'));
                 const toProcess = (regenerateAll ? chunks : chunks.filter(c => c.status !== 'done'))
                     .filter(c => c.text && c.text.trim());
-
                 if (toProcess.length === 0) {
-                    showToast("No non-empty chunks to render!", 'warning');
-                    cancelRender(true);
+                    showToast('没有需要渲染的非空分段', 'warning');
+                    return;
+                }
+                if (regenerateAll && !await showConfirm(
+                        '重新生成全部 ' + toProcess.length + ' 个分段？已有音频会被替换。')) {
                     return;
                 }
 
-                // Mark all chunks as generating in UI
-                const indices = toProcess.map(c => c.id);
-                for (const id of indices) {
-                    const tr = document.querySelector(`tr[data-id="${id}"]`);
-                    if (tr) {
-                        tr.classList.add('table-info');
-                        const badge = tr.querySelector('.badge');
-                        if (badge) {
-                            badge.className = 'badge bg-warning';
-                            badge.innerText = 'generating';
-                        }
-                    }
-                }
+                const groups = vhBuildEditorGroups(toProcess);
+                for (const group of groups) {
+                    if (!isRenderingAll) break;
+                    const label = group.chapter == null ? '未分章' : ('第 ' + group.chapter + ' 章');
+                    const ids = group.chunks.map(c => c.id);
+                    showToast(label + '开始渲染：' + ids.length + ' 个分段', 'info', 4000);
+                    await API.post('/api/generate_batch_fast', { indices: ids });
 
-                // Call fast batch endpoint (requires custom Qwen3-TTS)
-                const response = await API.post('/api/generate_batch_fast', { indices });
-                console.log(`Fast batch started: ${response.total_chunks} chunks (batch_size=${response.batch_size}, seed=${response.batch_seed})`);
-
-                // Poll for completion
-                const pollInterval = setInterval(async () => {
-                    if (!isRenderingAll) {
-                        clearInterval(pollInterval);
-                        return;
-                    }
-
-                    try {
-                        await loadChunks(false);
-                        const updated = await API.get('/api/chunks');
-                        const stillGenerating = updated.filter(c =>
-                            indices.includes(c.id) && c.status === 'generating'
-                        );
-
-                        if (stillGenerating.length === 0) {
-                            clearInterval(pollInterval);
-                            if (typeof vhLoadNovels === 'function') vhLoadNovels();
-                            document.querySelectorAll('tr').forEach(r => r.classList.remove('table-info'));
-                            cancelRender(true);
-                            await loadChunks(false);
-
-                            const completed = updated.filter(c => indices.includes(c.id) && c.status === 'done').length;
-                            const failed = updated.filter(c => indices.includes(c.id) && c.status === 'error').length;
-                            if (failed > 0) {
-                                showToast(`Batch complete: ${completed} succeeded, ${failed} failed`, 'warning');
+                    let waited = 0;
+                    while (true) {
+                        await vhSleep(1500);
+                        waited += 1.5;
+                        if (!isRenderingAll) return;
+                        const status = await API.get('/api/status/audio');
+                        const latest = await API.get('/api/chunks');
+                        const current = latest.filter(c => ids.includes(c.id));
+                        const pending = current.filter(c =>
+                            c.status === 'generating' || c.status === 'pending');
+                        if (!status.running && pending.length === 0) {
+                            const failed = current.filter(c => c.status === 'error');
+                            if (failed.length) {
+                                showToast(label + '完成，' + failed.length +
+                                    ' 个分段失败，继续下一章', 'warning', 6000);
+                            } else {
+                                showToast(label + '渲染完成', 'success', 4000);
                             }
+                            break;
                         }
-                    } catch (e) {
-                        console.error("Polling error", e);
+                        if (waited > 1800) {
+                            showToast(label + '渲染超时，跳过本章', 'warning', 6000);
+                            break;
+                        }
                     }
-                }, 2000);
-
+                    await loadChunks(false);
+                }
+                if (isRenderingAll) {
+                    await loadChunks(true);
+                    if (typeof vhLoadNovels === 'function') vhLoadNovels();
+                }
             } catch (e) {
-                console.error("Batch Fast error:", e);
-                showToast("Error during batch rendering: " + e.message, 'error');
+                console.error('Batch Fast error:', e);
+                showToast('批量渲染失败：' + e.message, 'error');
+            } finally {
+                isRenderingAll = false;
                 cancelRender(true);
+                if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
             }
         };
 
@@ -5811,7 +5813,7 @@
             return new Promise(resolve => setTimeout(resolve, ms));
         }
 
-        async function vhEnsureChunksRendered(indices) {
+        async function vhEnsureChunksRendered(indices, cancelCheck) {
             const all = await API.get('/api/chunks');
             const wanted = indices ? new Set(indices.map(Number)) : null;
             const missing = all.filter(c =>
@@ -5845,6 +5847,7 @@
             });
 
             for (const [key, items] of ordered) {
+                if (cancelCheck && cancelCheck()) return false;
                 const label = key === '__none__' ? '未分章' : ('第 ' + key + ' 章');
                 const ids = items.map(c => c.id);
                 const idSet = new Set(ids);
@@ -5855,6 +5858,7 @@
                 while (true) {
                     await vhSleep(2000);
                     waited += 2;
+                    if (cancelCheck && cancelCheck()) return false;
                     status = await API.get('/api/status/audio');
                     const latest = await API.get('/api/chunks');
                     const current = latest.filter(c => idSet.has(c.id));
@@ -5880,15 +5884,111 @@
             return true;
         }
 
+        let VH_PLAY_RUNNING = false;
+        let VH_PLAY_STOP = false;
+        let VH_PLAY_RESOLVER = null;
+
+        function vhSetPlayButton(running) {
+            const btn = document.getElementById('btn-play-seq');
+            if (!btn) return;
+            if (running) {
+                if (!btn.dataset.idleHtml) {
+                    btn.dataset.idleHtml = btn.innerHTML;
+                    btn.dataset.idleClass = btn.className;
+                }
+                btn.className = 'btn btn-danger';
+                btn.innerHTML = '<i class="fas fa-stop me-1"></i>停止播放';
+            } else if (btn.dataset.idleHtml) {
+                btn.className = btn.dataset.idleClass || 'btn btn-primary';
+                btn.innerHTML = btn.dataset.idleHtml;
+            }
+            if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
+        }
+
+        function vhStopPlayback() {
+            VH_PLAY_STOP = true;
+            document.querySelectorAll('audio').forEach(a => {
+                try { a.pause(); } catch (e) {}
+            });
+            if (VH_PLAY_RESOLVER) {
+                const resolve = VH_PLAY_RESOLVER;
+                VH_PLAY_RESOLVER = null;
+                resolve();
+            }
+            if (LOG_STATE.audio && LOG_STATE.audio.running) {
+                API.post('/api/cancel_audio', {}).catch(() => {});
+            }
+            VH_PLAY_RUNNING = false;
+            vhSetPlayButton(false);
+        }
+
+        function vhPlayChapterAudio() {
+            return new Promise(resolve => {
+                const audios = Array.from(document.querySelectorAll('.chunk-audio'))
+                    .filter(a => a.getAttribute('src'));
+                if (!audios.length) { resolve(); return; }
+                let index = 0;
+                VH_PLAY_RESOLVER = resolve;
+                const finish = () => {
+                    if (VH_PLAY_RESOLVER === resolve) VH_PLAY_RESOLVER = null;
+                    resolve();
+                };
+                const next = () => {
+                    if (VH_PLAY_STOP) { finish(); return; }
+                    while (index < audios.length && !audios[index].getAttribute('src')) index++;
+                    if (index >= audios.length) { finish(); return; }
+                    const audio = audios[index++];
+                    audio.onended = next;
+                    audio.onerror = next;
+                    try {
+                        const p = audio.play();
+                        if (p && p.catch) p.catch(next);
+                    } catch (e) {
+                        next();
+                    }
+                };
+                next();
+            });
+        }
+
         window.vhPlayWithAutoRender = async () => {
+            if (VH_PLAY_RUNNING) {
+                vhStopPlayback();
+                return;
+            }
+            if (!editorPageGroups.length) return;
+            const keys = editorPageGroups.slice(editorPage).map(g => g.key);
+            if (!keys.length) return;
+            VH_PLAY_RUNNING = true;
+            VH_PLAY_STOP = false;
+            vhSetPlayButton(true);
             try {
-                const group = editorPageGroups[editorPage];
-                const indices = group ? group.chunks.map(c => c.id) : null;
-                if (!await vhEnsureChunksRendered(indices)) return;
-                await loadChunks(true);
-                setTimeout(() => playSequence(), 100);
+                for (const key of keys) {
+                    if (VH_PLAY_STOP) break;
+                    let index = editorPageGroups.findIndex(g => g.key === key);
+                    if (index < 0) continue;
+                    const group = editorPageGroups[index];
+                    const ok = await vhEnsureChunksRendered(
+                        group.chunks.map(c => c.id), () => VH_PLAY_STOP);
+                    if (VH_PLAY_STOP) break;
+                    if (!ok) {
+                        showToast('第 ' + key + ' 章补渲染失败，跳过本章', 'warning', 5000);
+                        continue;
+                    }
+                    index = editorPageGroups.findIndex(g => g.key === key);
+                    if (index < 0) continue;
+                    editorPage = index;
+                    await loadChunks(true);
+                    if (VH_PLAY_STOP) break;
+                    await vhPlayChapterAudio();
+                }
             } catch (e) {
-                showToast('播放准备失败：' + e.message, 'error');
+                showToast('播放失败：' + e.message, 'error');
+            } finally {
+                VH_PLAY_RUNNING = false;
+                VH_PLAY_STOP = false;
+                VH_PLAY_RESOLVER = null;
+                vhSetPlayButton(false);
             }
         };
 
@@ -5897,10 +5997,13 @@
             await startMerge();
         };
 
+        let VH_MERGE_STOP = false;
+
         async function startMerge() {
             const btn = document.getElementById('merge-start');
             const out = document.getElementById('merge-result');
             const chapters = mergeScopeChapters();
+            VH_MERGE_STOP = false;
             if (Array.isArray(chapters) && chapters.length === 0) {
                 showToast('没有选中章节', 'warning');
                 return;
@@ -5914,7 +6017,8 @@
                     (c.text || '').trim() && c.status !== 'done');
                 if (missing.length) {
                     out.textContent = '补渲染 ' + missing.length + ' 个缺失分段...';
-                    const ok = await vhEnsureChunksRendered(missing.map(c => c.id));
+                    const ok = await vhEnsureChunksRendered(
+                        missing.map(c => c.id), () => VH_MERGE_STOP);
                     if (!ok) {
                         btn.disabled = false;
                         out.innerHTML = '<span class="text-danger">补渲染未完成，已取消合并</span>';
@@ -8553,6 +8657,7 @@
                 if (LOG_STATE[task].running) anyRunning = true;
                 applyRunButtonState(task, LOG_STATE[task].running);
             });
+            if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
             const dot = document.getElementById('log-running-dot');
             if (dot) dot.classList.toggle('show', anyRunning);
             updateTabLogWindows();
@@ -8576,6 +8681,10 @@
         }
 
         async function stopTask(task) {
+            if (task === 'audio') {
+                isRenderingAll = false;
+                VH_MERGE_STOP = true;
+            }
             const isRunning = (LOG_STATE[task] && LOG_STATE[task].running)
                 || (task === 'pipeline' && VH_PIPELINE.running);
             if (isRunning) vhMarkJobStopping(task);
@@ -8837,6 +8946,34 @@
                     card.classList.add('script-gen-only');
                 }
             });
+        }
+
+        function vhUpdateGlobalStop() {
+            const btn = document.getElementById('vh-global-stop');
+            if (!btn) return;
+            const playing = typeof VH_PLAY_RUNNING !== 'undefined' && VH_PLAY_RUNNING;
+            const rendering = typeof isRenderingAll !== 'undefined' && isRenderingAll;
+            const running = Object.values(LOG_STATE || {}).some(s => s && s.running);
+            btn.disabled = !(playing || rendering || running);
+        }
+
+        async function vhGlobalStop() {
+            if (typeof VH_PLAY_RUNNING !== 'undefined' && VH_PLAY_RUNNING) {
+                vhStopPlayback();
+                return;
+            }
+            if (typeof isRenderingAll !== 'undefined' && isRenderingAll) {
+                await cancelRender();
+                return;
+            }
+            const running = Object.keys(LOG_STATE || {})
+                .filter(t => LOG_STATE[t] && LOG_STATE[t].running);
+            if (!running.length) {
+                showToast('没有正在运行的任务', 'info');
+                return;
+            }
+            const task = running.includes('audio') ? 'audio' : running[0];
+            await stopTask(task);
         }
 
         function vhStepPrev() {
@@ -9704,8 +9841,8 @@
                         '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项</button>' +
                         '<button class="btn btn-primary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
                         '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
-                        '<button class="btn btn-primary" id="btn-merge" onclick="vhOpenMergeSettings()" title="打开合并设置"><i class="fas fa-file-audio me-1"></i>合并</button>' +
-                        '<button class="btn btn-primary" id="btn-remerge" onclick="vhReMerge()" title="按当前合并设置重新合并，缺失音频会先补渲染"><i class="fas fa-rotate me-1"></i>重新合并</button>' +
+                        '<button class="btn btn-primary" id="btn-merge" onclick="vhOpenMergeSettings()" data-run-task="audio" data-stop-label="停止合并" title="打开合并设置"><i class="fas fa-file-audio me-1"></i>合并</button>' +
+                        '<button class="btn btn-primary" id="btn-remerge" onclick="vhReMerge()" data-run-task="audio" data-stop-label="停止合并" title="按当前合并设置重新合并，缺失音频会先补渲染"><i class="fas fa-rotate me-1"></i>重新合并</button>' +
                         '</div>';
                 } else if (VH_STEP === 6 && mergeSettingsBtn) {
                     extra.appendChild(mergeSettingsBtn);
