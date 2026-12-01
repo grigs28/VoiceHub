@@ -2457,6 +2457,15 @@
             border-color: var(--teal);
             background: var(--surface-alt);
         }
+        .vh-drawer-save {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: var(--fs-small);
+            box-shadow: none;
+        }
         #promptDrawer .offcanvas-title { font-size: 18px; }
         #promptDrawer #prompt-drawer-body { font-size: 15.5px; line-height: 1.7; }
         #promptDrawer #prompt-drawer-body h6 {
@@ -9400,7 +9409,7 @@
                 setValue('persona-advanced-prompt', p.persona_advanced_prompt || '');
                 bootstrap.Modal.getOrCreateInstance(
                     document.getElementById('promptCopyModal')).hide();
-                showToast('已从《' + sourceName + '》复制，点击「保存配置」生效',
+                showToast('已从《' + sourceName + '》复制，点击右上角「保存」生效',
                     'success', 6000);
             } catch (e) {
                 showToast('复制失败：' + e.message, 'error');
@@ -9726,6 +9735,12 @@
                         onclick="vhOpenPromptCopy()">
                     <i class="fas fa-copy"></i><span>复制</span>
                 </button>
+                <button type="button" class="btn btn-primary btn-sm vh-drawer-save"
+                        id="prompt-save-btn" title="保存提示词和高级设置"
+                        aria-label="保存提示词和高级设置"
+                        onclick="document.getElementById('config-form').requestSubmit()">
+                    <i class="fas fa-save"></i><span>保存</span>
+                </button>
                 <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
             </div>
         </div>
@@ -9751,7 +9766,7 @@
                     <div class="form-text mt-1" id="prompt-copy-count"></div>
                     <div class="form-text mt-2">
                         会复制：生成设置、LLM 采样参数、禁用 Token、旁白合并设置，以及系统、用户、复查、角色音色提示词。
-                        复制只填入当前表单，点击「保存配置」后才会生效。
+                        复制只填入当前表单，点击右上角「保存」后才会生效。
                     </div>
                 </div>
                 <div class="modal-footer">
