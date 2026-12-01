@@ -8125,6 +8125,7 @@
             const ctrl = new AbortController();
             VH_PARSE_CTRL = ctrl;
             vhSetParseButtons(true);
+            const startedAt = Date.now();
             try {
                 const data = await API.post('/api/chapters/parse', {
                     keyword: keyword,
@@ -8148,8 +8149,15 @@
                 showToast('解析章节失败：' + e.message, 'error');
             } finally {
                 if (VH_PARSE_CTRL === ctrl) {
-                    VH_PARSE_CTRL = null;
-                    vhSetParseButtons(false);
+                    const finish = () => {
+                        if (VH_PARSE_CTRL !== ctrl) return;
+                        VH_PARSE_CTRL = null;
+                        vhSetParseButtons(false);
+                    };
+                    // 解析很快时也至少展示 800ms 运行态，避免按钮一闪而过。
+                    const remain = 800 - (Date.now() - startedAt);
+                    if (remain > 0) setTimeout(finish, remain);
+                    else finish();
                 }
             }
         }
