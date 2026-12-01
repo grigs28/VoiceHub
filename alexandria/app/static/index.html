@@ -2719,8 +2719,8 @@
                 <div class="vh-step-extra" id="vh-step-extra"></div>
             </section>
             <div class="vh-step-actions" id="vh-step-actions" aria-label="步骤导航">
-                <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)">首页</button>
-                <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()">上一步</button>
+                <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)"><i class="fas fa-house me-1"></i>首页</button>
+                <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()"><i class="fas fa-arrow-left me-1"></i>上一步</button>
                 <button type="button" class="btn btn-primary" id="vh-step-next" onclick="vhStepNext()">下一步</button>
             </div>
         </section>
@@ -5275,7 +5275,7 @@
                         `<div class="progress" style="width: 100px; height: 20px;">
                             <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
                          </div>` :
-                        `<button class="btn btn-sm btn-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> Gen</button>`;
+                        `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> Gen</button>`;
 
                     return `
                         <tr data-id="${chunk.id}" class="chunk-row">
