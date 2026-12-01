@@ -9310,6 +9310,37 @@
                 document.getElementById('promptDrawer')).show();
         }
 
+        let VH_PROMPT_COPY_SOURCES = [];
+
+        function vhRenderPromptCopySources() {
+            const sel = document.getElementById('prompt-copy-source');
+            const search = document.getElementById('prompt-copy-search');
+            const count = document.getElementById('prompt-copy-count');
+            if (!sel) return;
+            const q = (search ? search.value : '').trim().toLowerCase();
+            const prev = sel.value;
+            const list = VH_PROMPT_COPY_SOURCES.filter(n => {
+                if (!q) return true;
+                const name = (n.name || '').toLowerCase();
+                const id = (n.id || '').toLowerCase();
+                return name.includes(q) || id.includes(q);
+            });
+            sel.innerHTML = list.length
+                ? list.map(n => '<option value="' + escapeHtml(n.id) + '">' +
+                    escapeHtml(n.name || n.id) + '</option>').join('')
+                : '<option value="">没有匹配的小说</option>';
+            if (list.some(n => n.id === prev)) sel.value = prev;
+            sel.disabled = !list.length;
+            if (count) {
+                count.textContent = q
+                    ? '匹配 ' + list.length + ' / ' + VH_PROMPT_COPY_SOURCES.length + ' 本'
+                    : '共 ' + VH_PROMPT_COPY_SOURCES.length + ' 本';
+            }
+            const applyBtn = document.querySelector(
+                '#promptCopyModal .modal-footer .btn-primary');
+            if (applyBtn) applyBtn.disabled = !list.length;
+        }
+
         async function vhOpenPromptCopy() {
             try {
                 const data = await API.get('/api/novels');
@@ -9319,12 +9350,13 @@
                     showToast('没有其他小说可以复制', 'warning');
                     return;
                 }
-                const sel = document.getElementById('prompt-copy-source');
-                sel.innerHTML = others.map(n =>
-                    '<option value="' + escapeHtml(n.id) + '">' +
-                    escapeHtml(n.name || n.id) + '</option>').join('');
+                VH_PROMPT_COPY_SOURCES = others;
+                const search = document.getElementById('prompt-copy-search');
+                if (search) search.value = '';
+                vhRenderPromptCopySources();
                 bootstrap.Modal.getOrCreateInstance(
                     document.getElementById('promptCopyModal')).show();
+                setTimeout(() => { if (search) search.focus(); }, 250);
             } catch (e) {
                 showToast('加载小说列表失败：' + e.message, 'error');
             }
@@ -9333,7 +9365,10 @@
         async function vhApplyPromptCopy() {
             const sel = document.getElementById('prompt-copy-source');
             const id = sel.value;
-            if (!id) return;
+            if (!id) {
+                showToast('请先选择要复制的小说', 'warning');
+                return;
+            }
             const sourceName = sel.options[sel.selectedIndex]
                 ? sel.options[sel.selectedIndex].textContent : id;
             try {
@@ -9704,8 +9739,16 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body">
+                    <label class="form-label" for="prompt-copy-search">搜索小说</label>
+                    <div class="input-group mb-2">
+                        <span class="input-group-text"><i class="fas fa-search"></i></span>
+                        <input type="search" class="form-control" id="prompt-copy-search"
+                               placeholder="输入小说名或目录 ID"
+                               oninput="vhRenderPromptCopySources()">
+                    </div>
                     <label class="form-label" for="prompt-copy-source">从其他小说复制</label>
                     <select class="form-select" id="prompt-copy-source"></select>
+                    <div class="form-text mt-1" id="prompt-copy-count"></div>
                     <div class="form-text mt-2">
                         会复制：生成设置、LLM 采样参数、禁用 Token、旁白合并设置，以及系统、用户、复查、角色音色提示词。
                         复制只填入当前表单，点击「保存配置」后才会生效。
