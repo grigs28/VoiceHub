@@ -219,6 +219,22 @@ def review_batch(client, model_name, batch_entries, batch_num, total_batches,
     return None
 
 
+def _build_review_batches(entries, batch_size):
+    """按 scene_id 分批，禁止一个批次跨场景，避免复查把整场并进相邻场。"""
+    batches = []
+    current = []
+    for entry in entries:
+        if current:
+            same_scene = entry.get("scene_id") == current[-1].get("scene_id")
+            if len(current) >= batch_size or not same_scene:
+                batches.append(current)
+                current = []
+        current.append(entry)
+    if current:
+        batches.append(current)
+    return batches
+
+
 def normalize_text(text):
     """Normalize text for comparison: lowercase, collapse whitespace, strip punctuation."""
     text = text.lower()
@@ -443,10 +459,8 @@ def main():
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
     else:
-        # Split entries into batches
-        batches = []
-        for i in range(0, len(entries), batch_size):
-            batches.append(entries[i:i + batch_size])
+        # Split entries into batches，按场景分批，避免跨场合并
+        batches = _build_review_batches(entries, batch_size)
 
         total_batches = len(batches)
         print(f"Split into {total_batches} batches of ~{batch_size} entries")
