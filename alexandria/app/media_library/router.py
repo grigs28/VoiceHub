@@ -32,7 +32,7 @@ def create_media_router(combined_path: Callable[[], str],
     @router.get("/api/merged_audio")
     async def list_merged_audio():
         """返回整本合并音频与按章合并文件，供播放抽匣使用。"""
-        combined = _file_info(combined_path(), "/api/audio")
+        combined = _file_info(combined_path(), "/api/audiobook")
         cdir = chapter_audio_dir()
         manifest_path = os.path.join(cdir, "manifest.json")
         chapters = []
