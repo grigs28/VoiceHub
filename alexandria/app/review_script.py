@@ -227,34 +227,30 @@ def normalize_text(text):
     return text
 
 
+def _char_count(text):
+    """按中文字符数统计，避免把“条目数”误当成“词数”。"""
+    return len(re.sub(r"\s+", "", normalize_text(text or "")))
+
+
 def check_text_loss(original_entries, corrected_entries, threshold=0.95, upper_bound=None):
     """Check if corrected entries lost or gained significant text.
 
-    Returns (passed, original_text, corrected_text, ratio).
-    passed is True if the corrected word count ratio falls within
-    [threshold, upper_bound]. If upper_bound is None, it defaults to
-    1.0 + (1.0 - threshold), i.e. symmetric around 1.0.
+    中文剧本不能按空格分词：模型合并条目时，字符数不变但条目数会下降。
+    这里按字符数比较，避免把合法合并误判为丢文本。
+
+    Returns (passed, original_chars, corrected_chars, ratio).
     """
-    orig_words = []
-    for e in original_entries:
-        orig_words.extend(normalize_text(e.get("text", "")).split())
+    orig_chars = sum(_char_count(e.get("text", "")) for e in original_entries)
+    corr_chars = sum(_char_count(e.get("text", "")) for e in corrected_entries)
 
-    corr_words = []
-    for e in corrected_entries:
-        corr_words.extend(normalize_text(e.get("text", "")).split())
+    if not orig_chars:
+        return True, 0, 0, 1.0
 
-    if not orig_words:
-        return True, "", "", 1.0
-
-    orig_joined = " ".join(orig_words)
-    corr_joined = " ".join(corr_words)
-
-    ratio = len(corr_words) / len(orig_words) if orig_words else 1.0
-
+    ratio = corr_chars / orig_chars
     if upper_bound is None:
         upper_bound = 1.0 + (1.0 - threshold)
     passed = threshold <= ratio <= upper_bound
-    return passed, orig_joined, corr_joined, ratio
+    return passed, orig_chars, corr_chars, ratio
 
 
 def diff_entries(original, corrected):
@@ -412,7 +408,7 @@ def main():
             passed, orig_text, corr_text, ratio = check_text_loss(batch, corrected, threshold=0.95, upper_bound=1.15)
             if not passed:
                 print(f"  WARNING: Text length mismatch (loss or gain)! Word ratio: {ratio:.2f} (acceptable range: 0.95-1.15)")
-                print(f"  Original words: {len(orig_text.split())}, Corrected words: {len(corr_text.split())}")
+                print(f"  Original chars: {orig_text}, Corrected chars: {corr_text}")
                 print(f"  Keeping original entries for batch {batch_index} to prevent data corruption.")
                 all_corrected.extend(batch)
                 total_stats["batches_failed"] += 1
@@ -486,7 +482,7 @@ def main():
             passed, orig_text, corr_text, ratio = check_text_loss(batch, corrected)
             if not passed:
                 print(f"  WARNING: Text length mismatch (loss or gain)! Word ratio: {ratio:.2f} (acceptable range: 0.95-1.05)")
-                print(f"  Original words: {len(orig_text.split())}, Corrected words: {len(corr_text.split())}")
+                print(f"  Original chars: {orig_text}, Corrected chars: {corr_text}")
                 print(f"  Keeping original entries for batch {i} to prevent data corruption.")
                 all_corrected.extend(batch)
                 total_stats["batches_failed"] += 1
