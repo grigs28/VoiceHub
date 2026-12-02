@@ -2743,7 +2743,9 @@
                 <div class="vh-step-extra" id="vh-step-extra"></div>
             </section>
             <div class="vh-step-actions" id="vh-step-actions" aria-label="步骤导航">
-                <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)"><i class="fas fa-house me-1"></i>首页</button>
+                <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)"><i class="fas fa-1 me-1"></i>第一步</button>
+                <button type="button" class="btn btn-secondary" id="vh-scroll-top" onclick="vhScrollPageTop()" title="到达页顶"><i class="fas fa-angles-up me-1"></i>页顶</button>
+                <button type="button" class="btn btn-secondary" id="vh-scroll-bottom" onclick="vhScrollPageBottom()" title="到达页底"><i class="fas fa-angles-down me-1"></i>页底</button>
                 <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()"><i class="fas fa-arrow-left me-1"></i>上一步</button>
                 <button type="button" class="btn btn-primary" id="vh-step-next" onclick="vhStepNext()">下一步<i class="fas fa-arrow-right ms-1"></i></button>
                 <button type="button" class="btn btn-danger" id="vh-global-stop" onclick="vhGlobalStop()" disabled
@@ -9272,6 +9274,17 @@
         function vhHideTabs() {
             document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
         }
+
+        window.vhScrollPageTop = () => {
+            window.scrollTo({top: 0, behavior: 'smooth'});
+        };
+
+        window.vhScrollPageBottom = () => {
+            const height = Math.max(
+                document.documentElement.scrollHeight,
+                document.body ? document.body.scrollHeight : 0);
+            window.scrollTo({top: height, behavior: 'smooth'});
+        };
 
         function vhShowLibrary() {
             VH_VIEW = 'library';
