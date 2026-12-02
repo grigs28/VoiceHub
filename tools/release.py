@@ -150,8 +150,13 @@ def deploy(ver):
     if not mount.is_dir():
         sys.exit(f"NFS 未挂载：{mount}；请先把 50:{PROD_RELEASES} 挂载到该目录")
     tar = mount / f"{IMAGE}-{ver}.tar.gz"
+    tmp_name = None
     try:
-        with open(tar, "wb") as f:
+        # 不在共享目录直接 open 目标路径：先写带随机名的临时文件，再原子替换，
+        # 避免共享目录里的符号链接/预置文件把写入引到别处。
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{IMAGE}-{ver}-", suffix=".tar.gz", dir=str(mount))
+        with os.fdopen(fd, "wb") as f:
             p = subprocess.Popen(["docker", "save", f"{IMAGE}:{ver}"],
                                  stdout=subprocess.PIPE, cwd=str(ROOT))
             gz = gzip.GzipFile(fileobj=f, mode="wb")
@@ -159,6 +164,9 @@ def deploy(ver):
             gz.close()
             if p.wait() != 0:
                 sys.exit("docker save 失败")
+        os.chmod(tmp_name, 0o644)
+        os.replace(tmp_name, tar)
+        tmp_name = None
         remote = (
             f"test -f {PROD_RELEASES}/{tar.name} || "
             f"{{ echo '镜像未出现在 {PROD_RELEASES}'; exit 4; }}; "
@@ -169,7 +177,11 @@ def deploy(ver):
         run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
              f"{PROD_USER}@{PROD_HOST}", remote], env=env)
     finally:
-        pass
+        if tmp_name and os.path.exists(tmp_name):
+            try:
+                os.remove(tmp_name)
+            except OSError:
+                pass
 
 
 def main():
