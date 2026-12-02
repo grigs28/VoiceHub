@@ -171,6 +171,9 @@ def generate_scene_cards(client, model_name, text, chapter_idx, chapter_title,
     context = "\n".join(context_parts)
     user_prompt = SCENE_USER_PROMPT.format(context=context, chunk=text)
 
+    # deepseek-flash 等推理模型的 reasoning 会占用 completion 额度；
+    # 场景卡输出较长，4096 经常在 reasoning 阶段就被截断，正文为空。
+    scene_max_tokens = max(16384, min(int(max_tokens or 32768), 32768))
     for attempt in range(3):
         try:
             response = client.chat.completions.create(
@@ -182,7 +185,7 @@ def generate_scene_cards(client, model_name, text, chapter_idx, chapter_title,
                 temperature=max(0.1, temperature - 0.2 * attempt),
                 top_p=top_p,
                 presence_penalty=presence_penalty,
-                max_tokens=min(max_tokens, 4096),
+                max_tokens=scene_max_tokens,
                 extra_body={
                     k: v for k, v in {
                         "top_k": top_k if top_k else None,
@@ -191,8 +194,18 @@ def generate_scene_cards(client, model_name, text, chapter_idx, chapter_title,
                     }.items() if v is not None
                 },
             )
-            raw = (response.choices[0].message.content or "").strip()
-            write_scene_log(f"cards {chapter_title} attempt {attempt + 1}", raw)
+            choice = response.choices[0]
+            raw = (choice.message.content or "").strip()
+            finish_reason = getattr(choice, "finish_reason", "?")
+            reasoning = getattr(choice.message, "reasoning_content", None) or ""
+            write_scene_log(
+                f"cards {chapter_title} attempt {attempt + 1} "
+                f"finish={finish_reason} content={len(raw)} reasoning={len(reasoning)}",
+                raw)
+            if not raw:
+                print(f"  场景卡响应为空（finish={finish_reason}，"
+                      f"reasoning={len(reasoning)} 字，max_tokens={scene_max_tokens}）")
+                continue
             data = repair_json_object(clean_json_object(raw))
             if not data:
                 print(f"  场景卡 JSON 解析失败（第 {attempt + 1} 次）")
