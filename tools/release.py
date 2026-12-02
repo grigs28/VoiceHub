@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""VoiceHub 发布脚本：版本升级 + CHANGELOG + 构建 + push + 部署 50。
+"""VoiceHub 发布脚本：版本升级 + CHANGELOG + 本机构建 + push + NFS 部署 50。
 
 用法：
   VOICEHUB_SSH_PASS='<50 root 密码>' python3 tools/release.py --message "修复 xxx"
@@ -29,7 +29,8 @@ PROD_USER = os.environ.get("VOICEHUB_PROD_USER", "root")
 PROD_DIR = os.environ.get("VOICEHUB_PROD_DIR", "/opt/voicehub")
 PROD_DATA = os.environ.get("VOICEHUB_PROD_DATA", "/mnt/HDD/voicehub")
 TLS_DIR = os.environ.get("VOICEHUB_PROD_TLS", "/opt/voicehub/tls")
-NFS_SRC = os.environ.get("VOICEHUB_NFS_SRC", "/mnt/voicehub-src")
+PROD_RELEASES = os.environ.get("VOICEHUB_PROD_RELEASES", "/opt/voicehub/releases")
+RELEASES_MOUNT = os.environ.get("VOICEHUB_RELEASES_MOUNT", "/mnt/voicehub-releases")
 
 
 def run(cmd, **kw):
@@ -88,22 +89,6 @@ def build(ver):
          "-t", f"{IMAGE}:{ver}", "alexandria"])
 
 
-def build_remote(ver):
-    """在 50 上通过 NFS 源码就地构建，避免上传镜像。"""
-    password = os.environ.get("VOICEHUB_SSH_PASS")
-    if not password:
-        sys.exit("远程构建需要 VOICEHUB_SSH_PASS（50 root 密码）")
-    env = dict(os.environ, SSHPASS=password)
-    remote = (
-        f"test -d {NFS_SRC}/alexandria || "
-        f"{{ echo 'NFS 源码未挂载: {NFS_SRC}'; exit 3; }}; "
-        f"docker build -f {NFS_SRC}/alexandria/Dockerfile.web "
-        f"-t {IMAGE}:{ver} {NFS_SRC}/alexandria"
-    )
-    run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
-         f"{PROD_USER}@{PROD_HOST}", remote], env=env)
-
-
 def _push_with_token():
     """从 origin URL 取 token，用 GIT_ASKPASS 推送（避免重定向丢凭据）。"""
     url = subprocess.check_output(
@@ -155,18 +140,16 @@ def _restart_container(ver, releases):
     )
 
 
-def deploy(ver, remote_build=False):
+def deploy(ver):
+    """本机构建后，把镜像 tar 写入 50 共享的 /opt/voicehub/releases，再让 50 就地 load。"""
     password = os.environ.get("VOICEHUB_SSH_PASS")
     if not password:
         sys.exit("部署需要 VOICEHUB_SSH_PASS（50 root 密码）")
     env = dict(os.environ, SSHPASS=password)
-    releases = f"{PROD_DATA}/releases"
-    if remote_build:
-        run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
-             f"{PROD_USER}@{PROD_HOST}", _restart_container(ver, releases)], env=env)
-        return
-    tmp = Path(tempfile.mkdtemp(prefix="voicehub-release-"))
-    tar = tmp / f"{IMAGE}-{ver}.tar.gz"
+    mount = Path(RELEASES_MOUNT)
+    if not mount.is_dir():
+        sys.exit(f"NFS 未挂载：{mount}；请先把 50:{PROD_RELEASES} 挂载到该目录")
+    tar = mount / f"{IMAGE}-{ver}.tar.gz"
     try:
         with open(tar, "wb") as f:
             p = subprocess.Popen(["docker", "save", f"{IMAGE}:{ver}"],
@@ -176,19 +159,17 @@ def deploy(ver, remote_build=False):
             gz.close()
             if p.wait() != 0:
                 sys.exit("docker save 失败")
-        run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
-             f"{PROD_USER}@{PROD_HOST}", f"mkdir -p {releases}"], env=env)
-        run(["sshpass", "-e", "scp", "-o", "StrictHostKeyChecking=no",
-             str(tar), f"{PROD_USER}@{PROD_HOST}:{releases}/"], env=env)
         remote = (
-            f"docker load -i {releases}/{tar.name}; "
-            f"ls -t {releases}/{IMAGE}-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f; "
-            + _restart_container(ver, releases)
+            f"test -f {PROD_RELEASES}/{tar.name} || "
+            f"{{ echo '镜像未出现在 {PROD_RELEASES}'; exit 4; }}; "
+            f"docker load -i {PROD_RELEASES}/{tar.name}; "
+            f"ls -t {PROD_RELEASES}/{IMAGE}-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f; "
+            + _restart_container(ver, PROD_RELEASES)
         )
         run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
              f"{PROD_USER}@{PROD_HOST}", remote], env=env)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        pass
 
 
 def main():
@@ -197,8 +178,6 @@ def main():
     ap.add_argument("--set-version", help="强制使用指定版本（首次发布用）")
     ap.add_argument("--no-push", action="store_true")
     ap.add_argument("--no-deploy", action="store_true")
-    ap.add_argument("--local-build", action="store_true",
-                    help="使用旧流程：本机构建并上传镜像；默认在 50 通过 NFS 构建")
     args = ap.parse_args()
 
     old = current_version()
@@ -207,15 +186,10 @@ def main():
     set_version(ver)
     update_changelog(ver, args.message)
     run([sys.executable, "-m", "py_compile", str(APP)])
-    use_remote = not args.local_build
-    if use_remote:
-        print(f"远程构建：{PROD_HOST}:{NFS_SRC}")
-        build_remote(ver)
-    else:
-        build(ver)
+    build(ver)
     git_release(ver, args.message, not args.no_push)
     if not args.no_deploy:
-        deploy(ver, remote_build=use_remote)
+        deploy(ver)
     print(f"完成：{ver}")
 
 
