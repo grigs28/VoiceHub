@@ -16,3 +16,6 @@ samples/御兽从零分开始.txt
 .agents/
 .claude/
 skills-lock.json
+
+# 个人工作说明，不入库
+CLAUDE.md
