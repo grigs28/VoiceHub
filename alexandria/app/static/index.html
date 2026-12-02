@@ -3717,9 +3717,9 @@
                                      onclick="vhEditorPage(1)">下一章</button>
                          </div>
                      </div>
-                     <!-- Full Progress Bar -->
-                     <div class="progress mb-3" style="height: 25px;">
-                         <div id="full-progress-bar" class="progress-bar progress-bar-striped bg-success" role="progressbar" style="width: 0%">0%</div>
+                     <!-- Full Progress Bar（沿用原位置，高度使用全局进度条 6px） -->
+                     <div class="progress mb-3">
+                         <div id="full-progress-bar" class="progress-bar progress-bar-striped bg-success" role="progressbar" style="width: 0%; font-size: 0;" title="0%"></div>
                      </div>
 
                      <div class="table-responsive">
@@ -5370,7 +5370,9 @@
             const el = document.getElementById('editor-scope-info');
             if (!el) return;
             const done = visibleChunks.filter(c => c.status === 'done').length;
-            el.textContent = `当前范围：${visibleChunks.length} 个分段，已完成 ${done}`;
+            const pct = visibleChunks.length
+                ? Math.round(done / visibleChunks.length * 100) : 0;
+            el.textContent = `当前范围：${visibleChunks.length} 个分段，已完成 ${done}（${pct}%）`;
         }
 
         function populateEditorChapterOptions(allChunks) {
@@ -5463,7 +5465,8 @@
             const progressBar = document.getElementById('full-progress-bar');
             if (progressBar) {
                 progressBar.style.width = `${percentage}%`;
-                progressBar.innerText = `${percentage}% (${completed}/${total})`;
+                progressBar.title = `${percentage}% (${completed}/${total})`;
+                progressBar.innerText = '';
             }
             vhUpdateEditorPageInfo(total);
 
