@@ -1,0 +1,18 @@
+/* 音效库 */
+.sfx-drawer { --bs-offcanvas-width: min(720px, 96vw); }
+.sfx-toolbar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+.sfx-toolbar input[type=search] { flex:1 1 220px; }
+.sfx-toolbar select { max-width:160px; }
+.sfx-list { display:flex; flex-direction:column; gap:6px; overflow:auto; flex:1 1 auto; min-height:0; }
+.sfx-row { display:flex; align-items:center; gap:10px; padding:7px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); }
+.sfx-row.active { border-color:var(--teal); background:color-mix(in srgb, var(--teal) 8%, var(--surface)); }
+.sfx-play { flex:0 0 auto; width:30px; height:30px; border-radius:50%; border:1px solid var(--border-strong); background:var(--surface-alt); color:var(--ink); display:inline-flex; align-items:center; justify-content:center; }
+.sfx-play:hover { border-color:var(--teal); color:var(--teal); }
+.sfx-main { flex:1 1 auto; min-width:0; }
+.sfx-name { font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sfx-meta { color:var(--muted); font-size:11.5px; display:flex; gap:8px; flex-wrap:wrap; }
+.sfx-license { font-size:10.5px; padding:0 6px; border-radius:999px; border:1px solid var(--border); color:var(--muted); }
+.sfx-license.cc0 { color:#2f7d32; border-color:rgba(47,125,50,.4); }
+.sfx-license.by { color:#8a5a1f; border-color:rgba(194,135,43,.45); }
+.sfx-actions { flex:0 0 auto; display:flex; gap:6px; align-items:center; }
+.sfx-empty { padding:24px 12px; text-align:center; color:var(--muted); }

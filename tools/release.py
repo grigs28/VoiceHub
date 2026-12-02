@@ -32,6 +32,7 @@ PROD_DATA = os.environ.get("VOICEHUB_PROD_DATA", "/mnt/HDD/voicehub")
 TLS_DIR = os.environ.get("VOICEHUB_PROD_TLS", "/opt/voicehub/tls")
 LOCAL_RELEASES = Path(os.environ.get("VOICEHUB_RELEASES_DIR", "/opt/VoiceHub/releases"))
 REMOTE_RELEASES = os.environ.get("VOICEHUB_REMOTE_RELEASES", "/mnt/voicehub-src/releases")
+SFX_HOST_DIR = os.environ.get("VOICEHUB_SFX_HOST_DIR", "/mnt/79-bak/setup/VoiceHub/sfx")
 
 
 def run(cmd, **kw):
@@ -151,7 +152,7 @@ def _restart_container(ver, releases):
         f"docker rm -f voicehub-web >/dev/null 2>&1 || true; "
         f"docker run -d --name voicehub-web --restart unless-stopped "
         f"-p 5555:5555 -v {PROD_DATA}:/app/data -v /opt:/hostopt:ro "
-        f"-v {TLS_DIR}:/tls:ro "
+        f"-v {TLS_DIR}:/tls:ro -v {SFX_HOST_DIR}:/app/sfx:ro "
         f"-e VOICEHUB_HOST_ROOT_PROBE=/hostopt "
         f"-e VOICEHUB_HOST_DOCKER_DIR=/opt/docker "
         f"-e VOICEHUB_HOST_RELEASES_DIR={releases} "

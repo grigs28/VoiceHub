@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/static/css/bgm.css">
     <link rel="stylesheet" href="/static/css/merged-audio.css">
     <link rel="stylesheet" href="/static/css/chunk-volume.css">
+    <link rel="stylesheet" href="/static/css/sfx-library.css">
 </head>
 <body>
     <aside class="vh-sidebar" id="vhSidebar">
@@ -1137,6 +1138,10 @@
                                  title="只播放已合并的章节/整本音频，不会重新合并">
                              <i class="fas fa-headphones me-1"></i>成品试听
                          </button>
+                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenSfxLibrary()"
+                                 title="浏览和试听共享音效库">
+                             <i class="fas fa-music me-1"></i>音效库
+                         </button>
                          <div class="d-flex gap-1">
                              <button type="button" class="btn btn-sm btn-secondary" id="editor-prev"
                                      onclick="vhEditorPage(-1)">上一章</button>
@@ -1231,6 +1236,10 @@
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenMergedAudio()"
                                 title="只播放已合并的章节/整本音频，不会重新合并">
                             <i class="fas fa-headphones me-1"></i>成品试听
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenSfxLibrary()"
+                                title="浏览和试听共享音效库">
+                            <i class="fas fa-music me-1"></i>音效库
                         </button>
                     </div>
                     <div id="audio-player-container" class="text-center" style="display:none;">
@@ -1360,6 +1369,7 @@
     <script src="/static/js/scenes.js"></script>
     <script src="/static/js/merged-audio.js"></script>
     <script src="/static/js/chunk-volume.js"></script>
+    <script src="/static/js/sfx-library.js"></script>
     <div class="modal fade" id="mergeModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content">
@@ -1791,6 +1801,24 @@
         </div>
     </div>
 
+    <div class="offcanvas offcanvas-end sfx-drawer" tabindex="-1" id="sfxDrawer"
+         aria-labelledby="sfxDrawerTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="sfxDrawerTitle">音效库</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body d-flex flex-column h-100">
+            <div class="sfx-toolbar">
+                <input type="search" class="form-control form-control-sm" id="sfx-search" placeholder="搜索名称 / 标签 / 路径">
+                <select class="form-select form-select-sm" id="sfx-category">
+                    <option value="">全部分类</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenSfxLibrary()">刷新</button>
+            </div>
+            <div class="sfx-list" id="sfx-list"></div>
+            <audio id="sfx-audio" controls class="w-100 mt-3"></audio>
+        </div>
+    </div>
     <div class="offcanvas offcanvas-end merged-audio-drawer" tabindex="-1" id="mergedAudioDrawer"
          aria-labelledby="mergedAudioDrawerTitle">
         <div class="offcanvas-header">
