@@ -167,8 +167,14 @@
             document.getElementById('tts-url-group').style.display = mode === 'external' ? '' : 'none';
             document.getElementById('tts-device-group').style.display = mode === 'local' ? '' : 'none';
             document.getElementById('tts-local-options').style.display = mode === 'local' ? '' : 'none';
+            const gwUrl = document.getElementById('tts-gateway-url-group');
+            const gwModel = document.getElementById('tts-gateway-model-group');
+            if (gwUrl) gwUrl.style.display = mode === 'gateway' ? '' : 'none';
+            if (gwModel) gwModel.style.display = mode === 'gateway' ? '' : 'none';
             const note = document.getElementById('tts-imagehub-note');
             if (note) note.style.display = mode === 'imagehub' ? '' : 'none';
+            const gwNote = document.getElementById('tts-gateway-note');
+            if (gwNote) gwNote.style.display = mode === 'gateway' ? '' : 'none';
 
             const workers = document.getElementById('parallel-workers');
             const workerHelp = document.getElementById('parallel-workers-help');
@@ -182,6 +188,13 @@
                 if (workerGroup) workerGroup.style.display = 'none';
                 if (batchItemsGroup) batchItemsGroup.style.display = '';
                 seedHelp.textContent = '相同种子可复现；留空或 -1 = 随机。ImageHub 远程模式暂不传递种子。';
+            } else if (mode === 'gateway') {
+                workers.max = 1;
+                workers.value = 1;
+                workerHelp.textContent = '网关单模型串行生成';
+                if (workerGroup) workerGroup.style.display = 'none';
+                if (batchItemsGroup) batchItemsGroup.style.display = 'none';
+                seedHelp.textContent = '网关模式暂不使用批量种子。';
             } else {
                 workers.max = 16;
                 workerHelp.textContent = '并发 TTS 请求数';
@@ -222,6 +235,10 @@
                 vhLlmSelectProfile(VH_LLM_ACTIVE, true);
                 document.getElementById('tts-mode').value = config.tts.mode || 'external';
                 document.getElementById('tts-url').value = config.tts.url || 'http://127.0.0.1:7860';
+                const gwUrlEl = document.getElementById('tts-gateway-url');
+                if (gwUrlEl) gwUrlEl.value = config.tts.gateway_url || 'http://192.168.0.70:5576';
+                const gwModelEl = document.getElementById('tts-gateway-model');
+                if (gwModelEl) gwModelEl.value = config.tts.model || 'cosyvoice3';
                 document.getElementById('tts-device').value = config.tts.device || 'auto';
                 document.getElementById('tts-language').value = config.tts.language || 'English';
                 document.getElementById('parallel-workers').value = config.tts.parallel_workers || 2;
@@ -535,6 +552,8 @@
                 tts: {
                     mode: document.getElementById('tts-mode').value,
                     url: document.getElementById('tts-url').value,
+                    gateway_url: (document.getElementById('tts-gateway-url') || {}).value || 'http://192.168.0.70:5576',
+                    model: (document.getElementById('tts-gateway-model') || {}).value || 'cosyvoice3',
                     device: document.getElementById('tts-device').value,
                     language: document.getElementById('tts-language').value,
                     parallel_workers: parallelWorkers,

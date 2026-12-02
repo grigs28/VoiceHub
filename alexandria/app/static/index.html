@@ -233,7 +233,8 @@
                                 <select class="form-select" id="tts-mode" onchange="toggleTTSMode()">
                                     <option value="external">External Server</option>
                                     <option value="local">Local Model</option>
-                                    <option value="imagehub">ImageHub 远程（50 → 70）</option>
+                                    <option value="imagehub">Qwen3-TTS · ImageHub（50 → 70）</option>
+                                    <option value="gateway">多模型网关 · 70:5576</option>
                                 </select>
                                 <div class="form-text">Local loads model in-process; External connects to a Gradio TTS server</div>
                             </div>
@@ -251,6 +252,20 @@
                                     <option value="cpu">CPU</option>
                                 </select>
                                 <div class="form-text">Device for local model inference</div>
+                            </div>
+                            <div class="col-md-4" id="tts-gateway-url-group" style="display:none;">
+                                <label class="form-label">TTS Gateway URL</label>
+                                <input type="text" class="form-control" id="tts-gateway-url" value="http://192.168.0.70:5576">
+                                <div class="form-text">CosyVoice3 / IndexTTS2 / MOSS 统一网关</div>
+                            </div>
+                            <div class="col-md-3" id="tts-gateway-model-group" style="display:none;">
+                                <label class="form-label">TTS Model</label>
+                                <select class="form-select" id="tts-gateway-model">
+                                    <option value="cosyvoice3">CosyVoice3 0.5B</option>
+                                    <option value="indextts2">IndexTTS2 1.5B</option>
+                                    <option value="moss">MOSS-TTS 1.7B</option>
+                                </select>
+                                <div class="form-text">同一时间只驻留一个模型</div>
                             </div>
                             <div class="col-md-3" id="tts-language-group">
                                 <label class="form-label">TTS Language</label>
@@ -284,6 +299,9 @@
                                 <input type="number" class="form-control" id="batch-seed" placeholder="-1 (random)">
                                 <div class="form-text" id="batch-seed-help">Same seed = reproducible; empty / -1 = random</div>
                             </div>
+                        </div>
+                        <div class="form-text" id="tts-gateway-note" style="display:none;">
+                            网关于 70:5576，支持 CosyVoice3 / IndexTTS2 / MOSS-TTS；首次合成按模型加载，单卡同时只驻留一个模型。
                         </div>
                         <div class="form-text" id="tts-imagehub-note" style="display:none;">
                             由服务端环境变量 VOICEHUB_IMAGEHUB_URL / KEY 配置；50 调用 70 的 ImageHub 批量接口。

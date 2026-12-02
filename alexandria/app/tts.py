@@ -122,6 +122,19 @@ class TTSEngine:
         self._imagehub_max_items = int(
             os.environ.get("VOICEHUB_IMAGEHUB_MAX_ITEMS", "3"))
 
+        # 多模型网关（CosyVoice3 / IndexTTS2 / MOSS）：70:5576
+        self._gateway_url = (
+            tts_config.get("gateway_url")
+            or os.environ.get("VOICEHUB_TTS_GATEWAY_URL", "http://192.168.0.70:5576")
+        ).rstrip("/")
+        self._gateway_model = (tts_config.get("model") or "cosyvoice3").strip()
+        self._gateway_verify = self._parse_verify(
+            os.environ.get("VOICEHUB_TTS_GATEWAY_VERIFY", ""))
+        self._gateway_loaded = None
+        self._gateway_voice_ids = {}
+        self._gateway_timeout = int(
+            os.environ.get("VOICEHUB_TTS_GATEWAY_TIMEOUT", "7200"))
+
         # Language setting (passed to Qwen3-TTS)
         self._language = tts_config.get("language", "English")
 
@@ -972,6 +985,13 @@ class TTSEngine:
 
     def generate_custom_voice(self, text, instruct_text, speaker, voice_config, output_path):
         """Generate audio using CustomVoice model. Returns True on success."""
+        if self._mode == "gateway":
+            try:
+                return self._gateway_speak(
+                    text, instruct_text, speaker, voice_config.get(speaker, {}), output_path)
+            except Exception as e:
+                print(f"Gateway custom 失败: {e}")
+                return False
         if self._mode == "imagehub":
             return self._imagehub_generate_custom(
                 text, instruct_text, speaker, voice_config, output_path)
@@ -983,6 +1003,13 @@ class TTSEngine:
     def generate_clone_voice(self, text, speaker, voice_config, output_path,
                              instruct_text=""):
         """Generate audio using voice cloning. Returns True on success."""
+        if self._mode == "gateway":
+            try:
+                return self._gateway_speak(
+                    text, instruct_text, speaker, voice_config.get(speaker, {}), output_path)
+            except Exception as e:
+                print(f"Gateway clone 失败: {e}")
+                return False
         if self._mode == "imagehub":
             return self._imagehub_generate_clone(
                 text, speaker, voice_config, output_path, instruct_text)
@@ -992,6 +1019,161 @@ class TTSEngine:
         else:
             return self._external_generate_clone(
                 text, speaker, voice_config, output_path, instruct_text)
+
+    # ── 多模型网关（70:5576）─────────────────────────────────────
+
+    def _gateway_post(self, path, payload=None, timeout=None, files=None):
+        return requests.post(
+            self._gateway_url + path,
+            json=payload if files is None else None,
+            data=payload if files is not None else None,
+            files=files,
+            timeout=timeout or self._gateway_timeout,
+            verify=self._gateway_verify,
+        )
+
+    def _gateway_language(self, language=None):
+        lang = (language or self._language or "auto").strip().lower()
+        if lang in ("auto", "detect"):
+            return "auto"
+        if lang in ("chinese", "zh", "中文"):
+            return "chinese"
+        return lang
+
+    def _gateway_ensure_model(self):
+        if self._gateway_loaded == self._gateway_model:
+            return
+        print(f"TTS gateway: loading model {self._gateway_model} ...")
+        r = self._gateway_post("/api/load", {"model": self._gateway_model},
+                               timeout=900)
+        if r.status_code != 200:
+            raise RuntimeError(f"网关加载模型失败: {r.status_code} {r.text[:300]}")
+        self._gateway_loaded = self._gateway_model
+
+    def _gateway_register_clone(self, speaker, voice_data):
+        ref = self._imagehub_ref_path(voice_data.get("ref_audio"))
+        ref_text = (voice_data.get("ref_text") or "").strip()
+        if not ref:
+            raise RuntimeError(f"克隆音色 '{speaker}' 缺少参考音频")
+        if not ref_text:
+            raise RuntimeError(f"克隆音色 '{speaker}' 缺少 ref_text")
+        import hashlib
+        with open(ref, "rb") as f:
+            raw = f.read()
+        key = hashlib.sha256(raw).hexdigest()
+        cached = self._gateway_voice_ids.get(key)
+        if cached:
+            return cached
+        self._gateway_ensure_model()
+        files = {"file": (os.path.basename(ref), raw, "audio/wav")}
+        r = self._gateway_post(
+            "/api/voices/clone",
+            {"model": self._gateway_model, "name": speaker, "ref_text": ref_text},
+            files=files, timeout=300)
+        if r.status_code != 200:
+            raise RuntimeError(f"网关注册克隆音色失败: {r.status_code} {r.text[:300]}")
+        voice_id = (r.json() or {}).get("id")
+        if not voice_id:
+            raise RuntimeError("网关没有返回 voice_id")
+        self._gateway_voice_ids[key] = voice_id
+        return voice_id
+
+    def _gateway_speak(self, text, instruct_text, speaker, voice_data, output_path):
+        self._gateway_ensure_model()
+        payload = {
+            "model": self._gateway_model,
+            "text": text,
+            "language": self._gateway_language(),
+        }
+        instruct = (instruct_text or voice_data.get("default_style")
+                    or voice_data.get("character_style") or "").strip()
+        if voice_data.get("type") == "clone":
+            payload["voice_id"] = self._gateway_register_clone(speaker, voice_data)
+        elif voice_data.get("type") == "design":
+            payload["voice_id"] = self._gateway_register_design(speaker, voice_data)
+        if instruct:
+            payload["instruct"] = instruct
+        r = self._gateway_post("/api/speak", payload)
+        if r.status_code != 200:
+            raise RuntimeError(f"网关合成失败: {r.status_code} {r.text[:300]}")
+        with open(output_path, "wb") as f:
+            f.write(r.content)
+        return True
+
+    def _gateway_register_design(self, speaker, voice_data):
+        key = "design:" + speaker + ":" + (voice_data.get("description") or "")
+        cached = self._gateway_voice_ids.get(key)
+        if cached:
+            return cached
+        self._gateway_ensure_model()
+        description = (voice_data.get("description") or "").strip()
+        if not description:
+            raise RuntimeError(f"设计音色 '{speaker}' 缺少描述")
+        r = self._gateway_post("/api/voices/design", {
+            "model": self._gateway_model,
+            "description": description,
+            "text": voice_data.get("ref_text") or "你好。",
+            "name": speaker,
+        }, timeout=1800)
+        if r.status_code != 200:
+            raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
+        voice_id = (r.json() or {}).get("id")
+        if not voice_id:
+            raise RuntimeError("网关没有返回设计音色 ID")
+        self._gateway_voice_ids[key] = voice_id
+        return voice_id
+
+    def _gateway_batch(self, chunks, voice_config, output_dir, batch_seed=-1):
+        results = {"completed": [], "failed": []}
+        for chunk in chunks:
+            idx = chunk.get("index")
+            speaker = chunk.get("speaker")
+            text = chunk.get("text") or ""
+            if not str(text).strip():
+                continue
+            out = os.path.join(output_dir, f"temp_batch_{idx}.wav")
+            try:
+                self._gateway_speak(
+                    text, chunk.get("instruct", ""), speaker,
+                    voice_config.get(speaker, {}), out)
+                results["completed"].append(idx)
+            except Exception as e:
+                print(f"Gateway chunk {idx} failed: {e}")
+                results["failed"].append((idx, str(e)))
+        return results
+
+    def _gateway_generate_design(self, description, sample_text, language=None, seed=-1):
+        self._gateway_ensure_model()
+        r = self._gateway_post("/api/voices/design", {
+            "model": self._gateway_model,
+            "description": description,
+            "text": sample_text,
+        }, timeout=1800)
+        if r.status_code != 200:
+            raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
+        voice_id = (r.json() or {}).get("id")
+        if not voice_id:
+            raise RuntimeError("网关没有返回设计音色 ID")
+        r = self._gateway_post("/api/speak", {
+            "model": self._gateway_model,
+            "text": sample_text,
+            "language": self._gateway_language(language),
+            "voice_id": voice_id,
+        })
+        if r.status_code != 200:
+            raise RuntimeError(f"网关试听合成失败: {r.status_code} {r.text[:300]}")
+        import time
+        previews_dir = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)), "designed_voices", "previews")
+        os.makedirs(previews_dir, exist_ok=True)
+        path = os.path.join(previews_dir, f"preview_{int(time.time() * 1000)}.wav")
+        with open(path, "wb") as f:
+            f.write(r.content)
+        try:
+            sr = int(r.headers.get("X-Sample-Rate") or 24000)
+        except ValueError:
+            sr = 24000
+        return path, sr
 
     def generate_voice(self, text, instruct_text, speaker, voice_config, output_path):
         """Generate audio using the appropriate method based on voice type config."""
@@ -1029,6 +1211,9 @@ class TTSEngine:
         Raises:
             RuntimeError: If generation fails
         """
+        if self._mode == "gateway":
+            return self._gateway_generate_design(
+                description, sample_text, language=language, seed=seed)
         if self._mode == "imagehub":
             return self._imagehub_generate_design(
                 description, sample_text, language=language, seed=seed)
@@ -1241,6 +1426,9 @@ class TTSEngine:
         if not chunks:
             return results
 
+        if self._mode == "gateway":
+            return self._gateway_batch(
+                chunks, voice_config, output_dir, batch_seed)
         if self._mode == "imagehub":
             return self._imagehub_batch(
                 chunks, voice_config, output_dir, batch_seed)

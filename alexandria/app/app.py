@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.48"
+APP_VERSION = "0.1.49"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1135,8 +1135,10 @@ class LLMProfile(BaseModel):
     model_name: str = ""
 
 class TTSConfig(BaseModel):
-    mode: str = "local"  # "local" or "external"
+    mode: str = "local"  # local / external / imagehub / gateway
     url: str = "http://127.0.0.1:7860"  # external mode only
+    gateway_url: str = "http://192.168.0.70:5576"
+    model: str = "cosyvoice3"
     device: str = "auto"  # local mode: "auto", "cuda:0", "cpu", etc.
     language: str = "English"  # TTS language
     parallel_workers: int = 2  # concurrent TTS workers
