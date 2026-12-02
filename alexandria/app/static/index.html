@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/static/css/app.css">
     <link rel="stylesheet" href="/static/css/scenes.css">
     <link rel="stylesheet" href="/static/css/bgm.css">
+    <link rel="stylesheet" href="/static/css/merged-audio.css">
 </head>
 <body>
     <aside class="vh-sidebar" id="vhSidebar">
@@ -1221,6 +1222,11 @@
             </div>
             <div class="card" id="vh-audio-player-card">
                 <div class="card-body">
+                    <div class="text-end mb-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenMergedAudio()">
+                            <i class="fas fa-list me-1"></i>合并音频列表
+                        </button>
+                    </div>
                     <div id="audio-player-container" class="text-center" style="display:none;">
                         <h5>Your Audiobook</h5>
                         <audio id="main-audio" controls class="w-100 mt-2">
@@ -1346,6 +1352,7 @@
     <script src="/static/js/app.js"></script>
     <script src="/static/js/bgm.js"></script>
     <script src="/static/js/scenes.js"></script>
+    <script src="/static/js/merged-audio.js"></script>
     <div class="modal fade" id="mergeModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content">
@@ -1777,6 +1784,30 @@
         </div>
     </div>
 
+    <div class="offcanvas offcanvas-end merged-audio-drawer" tabindex="-1" id="mergedAudioDrawer"
+         aria-labelledby="mergedAudioDrawerTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="mergedAudioDrawerTitle">合并音频</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body d-flex flex-column h-100">
+            <div class="merged-audio-speed">
+                <span class="small text-muted">倍速</span>
+                <select class="form-select form-select-sm" id="merged-audio-rate" title="播放速度，保持音调">
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                </select>
+                <span class="small text-muted">浏览器原生变速，默认保持音调</span>
+            </div>
+            <div class="merged-audio-now" id="merged-audio-now"></div>
+            <div class="merged-audio-list" id="merged-audio-list"></div>
+            <audio id="merged-audio-element" controls class="w-100 mt-3"></audio>
+        </div>
+    </div>
     <div class="offcanvas offcanvas-end parsed-drawer" tabindex="-1" id="parsedDrawer"
          aria-labelledby="parsedDrawerTitle">
         <div class="offcanvas-header">

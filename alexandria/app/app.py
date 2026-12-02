@@ -28,6 +28,7 @@ import aiofiles
 import requests
 from utils import atomic_json_write
 from scenes.router import create_scenes_router
+from media_library.router import create_media_router
 from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
 from math import ceil
@@ -43,7 +44,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.37"
+APP_VERSION = "0.1.38"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -109,6 +110,8 @@ def _scene_mode_active() -> bool:
 # 场景卡接口独立在 scenes/router.py；这里只注入当前小说的存储路径。
 app.include_router(create_scenes_router(
     _active_scenes_path, lambda *args: _log_event(*args)))
+app.include_router(create_media_router(
+    lambda: AUDIOBOOK_PATH, lambda: project_manager.chapter_audio_dir))
 
 
 def _ensure_novel_config(novel_id: str):
