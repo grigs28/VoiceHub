@@ -1,0 +1,8 @@
+/* 广播剧配乐 */
+        .vh-bgm-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .vh-bgm-row input[type="range"] { width: 180px; }

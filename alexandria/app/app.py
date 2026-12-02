@@ -27,6 +27,7 @@ import subprocess
 import aiofiles
 import requests
 from utils import atomic_json_write
+from scenes.router import create_scenes_router
 from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
 from math import ceil
@@ -42,7 +43,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.29"
+APP_VERSION = "0.1.30"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -71,6 +72,7 @@ NOVEL_TYPE_DEFAULT = "multi"
 
 NOVEL_ITEMS = [
     "chapters.json", "chapter_progress.json", "annotated_script.json",
+    "script_scenes.json",
     "chunks.json", "voice_config.json", "state.json", "config.json",
     "cloned_audiobook.mp3", "audiobook.m4b",
     "script_parts", "uploads", "voicelines", "designed_voices",
@@ -82,6 +84,31 @@ NOVEL_ITEMS = [
 
 def _novel_dir(novel_id: str) -> str:
     return os.path.join(NOVELS_ROOT, novel_id)
+
+
+def _active_novel_record():
+    index = _novels_index()
+    active = index.get("active") or ""
+    if not active:
+        return None
+    return next((n for n in index.get("novels", []) if n.get("id") == active), None)
+
+
+def _active_scenes_path() -> str:
+    novel = _active_novel_record()
+    if novel:
+        return os.path.join(_novel_dir(novel["id"]), "script_scenes.json")
+    return SCENES_PATH
+
+
+def _scene_mode_active() -> bool:
+    novel = _active_novel_record()
+    return bool(novel and novel.get("type") == "radio_drama")
+
+
+# 场景卡接口独立在 scenes/router.py；这里只注入当前小说的存储路径。
+app.include_router(create_scenes_router(
+    _active_scenes_path, lambda *args: _log_event(*args)))
 
 
 def _ensure_novel_config(novel_id: str):
@@ -367,6 +394,7 @@ def _update_active_novel(**fields):
     _save_novels_index(index)
 VOICE_CONFIG_PATH = os.path.join(ROOT_DIR, "voice_config.json")
 SCRIPT_PATH = os.path.join(ROOT_DIR, "annotated_script.json")
+SCENES_PATH = os.path.join(DATA_DIR, "script_scenes.json")
 AUDIOBOOK_PATH = os.path.join(ROOT_DIR, "cloned_audiobook.mp3")
 M4B_PATH = os.path.join(ROOT_DIR, "audiobook.m4b")
 UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
@@ -1547,6 +1575,10 @@ def _pipeline_script_stage(doc, selected):
            "--progress-file", CHAPTER_PROGRESS_PATH,
            "--parts-dir", SCRIPT_PARTS_DIR,
            "--chapter-indices", ",".join(str(i) for i in targets)]
+    if _scene_mode_active():
+        cmd += ["--scene-mode",
+                "--scenes-file", _active_scenes_path(),
+                "--scene-parts-dir", os.path.join(SCRIPT_PARTS_DIR, "scenes")]
     if doc.get("include_chapter_title"):
         cmd.append("--include-chapter-title")
     run_process(cmd, "script")
@@ -2720,6 +2752,7 @@ class GenerateScriptRequest(BaseModel):
     chapters: Optional[List[int]] = None
     include_chapter_title: bool = False
     resume: bool = True
+    scene_mode: Optional[bool] = None
 
 @app.get("/api/chapters")
 async def list_chapters():
@@ -3005,6 +3038,12 @@ async def generate_script(background_tasks: BackgroundTasks, request: GenerateSc
                "--progress-file", CHAPTER_PROGRESS_PATH,
                "--parts-dir", SCRIPT_PARTS_DIR,
                "--chapter-indices", ",".join(str(i) for i in indices)]
+        use_scene = (request.scene_mode if request.scene_mode is not None
+                     else _scene_mode_active())
+        if use_scene:
+            cmd += ["--scene-mode",
+                    "--scenes-file", _active_scenes_path(),
+                    "--scene-parts-dir", os.path.join(SCRIPT_PARTS_DIR, "scenes")]
         if request.include_chapter_title:
             cmd.append("--include-chapter-title")
         if not request.resume:
@@ -3086,6 +3125,10 @@ class ScriptEntryUpdate(BaseModel):
     instruct: Optional[str] = None
     chapter: Optional[int] = None
     chapter_title: Optional[str] = None
+    scene_id: Optional[str] = None
+    mode: Optional[str] = None
+    rate: Optional[float] = None
+    pause_after: Optional[int] = None
 
 
 def _load_script_entries():
@@ -3143,6 +3186,14 @@ async def update_script_entry(index: int, request: ScriptEntryUpdate):
         entry["chapter"] = request.chapter
     if request.chapter_title is not None:
         entry["chapter_title"] = request.chapter_title
+    if request.scene_id is not None:
+        entry["scene_id"] = request.scene_id
+    if request.mode is not None:
+        entry["mode"] = request.mode
+    if request.rate is not None:
+        entry["rate"] = request.rate
+    if request.pause_after is not None:
+        entry["pause_after"] = request.pause_after
     atomic_json_write(data, SCRIPT_PATH)
     snippet = str(entry.get("text", ""))[:24]
     _log_event("script_edit", f"编辑脚本条目 #{index}：{entry.get('speaker', '')}「{snippet}」")
@@ -3161,16 +3212,25 @@ async def delete_script_entry(index: int):
             "chunks_stale": True}
 
 
-@app.post("/api/annotated_script/append")
-async def append_script_entry(request: ScriptEntryUpdate):
-    data = _load_script_entries()
-    data.append({
+def _script_entry_payload(request: ScriptEntryUpdate) -> dict:
+    entry = {
         "speaker": (request.speaker or "NARRATOR").strip() or "NARRATOR",
         "text": request.text or "",
         "instruct": request.instruct or "",
         "chapter": request.chapter,
         "chapter_title": request.chapter_title or "",
-    })
+    }
+    for key in ("scene_id", "mode", "rate", "pause_after"):
+        value = getattr(request, key)
+        if value is not None:
+            entry[key] = value
+    return entry
+
+
+@app.post("/api/annotated_script/append")
+async def append_script_entry(request: ScriptEntryUpdate):
+    data = _load_script_entries()
+    data.append(_script_entry_payload(request))
     atomic_json_write(data, SCRIPT_PATH)
     _log_event("script_edit", f"追加脚本条目：{data[-1].get('speaker', '')}")
     return {"status": "ok", "total": len(data), "chunks_stale": True}
@@ -3181,13 +3241,7 @@ async def insert_script_entry(index: int, request: ScriptEntryUpdate):
     data = _load_script_entries()
     if not (0 <= index < len(data)):
         raise HTTPException(status_code=404, detail="条目不存在")
-    data.insert(index + 1, {
-        "speaker": (request.speaker or "NARRATOR").strip() or "NARRATOR",
-        "text": request.text or "",
-        "instruct": request.instruct or "",
-        "chapter": request.chapter,
-        "chapter_title": request.chapter_title or "",
-    })
+    data.insert(index + 1, _script_entry_payload(request))
     atomic_json_write(data, SCRIPT_PATH)
     _log_event("script_edit", f"插入脚本条目 #{index + 1}：{data[index + 1].get('speaker', '')}")
     return {"status": "ok", "total": len(data), "chunks_stale": True}

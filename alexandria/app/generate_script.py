@@ -6,6 +6,8 @@ import argparse
 import time
 from openai import OpenAI
 from default_prompts import DEFAULT_SYSTEM_PROMPT, DEFAULT_USER_PROMPT
+from scenes.generator import (generate_scene_cards, generate_scene_lines,
+                               public_scene, scene_part_path)
 
 # Cap for single-speaker mode: entries at this size pass through
 # group_into_chunks (MAX_CHUNK_CHARS=500) as-is without further splitting.
@@ -533,6 +535,10 @@ def run_chapter_mode(args, config):
     source = (doc or {}).get("source", "")
 
     os.makedirs(args.parts_dir, exist_ok=True)
+    scene_parts_dir = (getattr(args, "scene_parts_dir", None)
+                       or os.path.join(args.parts_dir, "scenes"))
+    if args.scene_mode:
+        os.makedirs(scene_parts_dir, exist_ok=True)
 
     if not args.resume:
         for ch in targets:
@@ -541,6 +547,9 @@ def run_chapter_mode(args, config):
             part = _part_path(args.parts_dir, idx)
             if os.path.exists(part):
                 os.remove(part)
+            scene_part = scene_part_path(scene_parts_dir, idx)
+            if os.path.exists(scene_part):
+                os.remove(scene_part)
 
     # 已完成的章节条目作为后续章节的上下文
     global_entries = []
@@ -590,28 +599,79 @@ def run_chapter_mode(args, config):
                                 "instruct": "平稳叙述章节标题",
                                 "chapter": idx, "chapter_title": title})
 
-            generated = 0
-            print(f"  整章送模型解析（{len(text)} 字符）...")
-            got = process_chunk(
-                client, model_name, text, 1, 1,
-                previous_entries=global_entries or None,
-                system_prompt=system_prompt,
-                user_prompt_template=user_prompt_template,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                top_p=top_p,
-                top_k=top_k,
-                min_p=min_p,
-                presence_penalty=presence_penalty,
-                banned_tokens=banned_tokens,
-                context_label=f"(Current chapter: {title})",
-            )
+            scene_part = scene_part_path(scene_parts_dir, idx)
+            got = []
+            scene_ok = False
+            if args.scene_mode:
+                cast_names = sorted(set(
+                    str(e.get("speaker", "")).strip()
+                    for e in global_entries
+                    if e.get("speaker") and e.get("speaker") != "NARRATOR"
+                ))
+                print(f"  第一遍：拆场景卡（{len(text)} 字符）...")
+                scenes = generate_scene_cards(
+                    client, model_name, text, idx, title, cast_names,
+                    list(global_entries[-6:]),
+                    max_tokens, temperature, top_p, top_k, min_p,
+                    presence_penalty, banned_tokens,
+                )
+                if scenes:
+                    _save_json(scene_part, {"version": 1, "scenes": [
+                        public_scene(sc) for sc in scenes]})
+                    print(f"  拆出 {len(scenes)} 场，开始逐场生成台词...")
+                    scene_ok = True
+                    scene_entries = []
+                    for sc in scenes:
+                        print(f"    第 {sc.get('no')} 场 {sc.get('title')}"
+                              f"（{len(sc.get('_source', ''))} 字）...")
+                        lines = generate_scene_lines(
+                            process_chunk, client, model_name, sc, title,
+                            (list(global_entries) + scene_entries) or None,
+                            system_prompt, user_prompt_template,
+                            max_tokens, temperature, top_p, top_k, min_p,
+                            presence_penalty, banned_tokens,
+                        )
+                        if not lines:
+                            print(f"    第 {sc.get('no')} 场未生成台词，回退整章生成")
+                            scene_ok = False
+                            break
+                        scene_entries.extend(lines)
+                    if scene_ok and scene_entries:
+                        got = scene_entries
+                        print(f"  场景模式完成：{len(scenes)} 场 / {len(got)} 条")
+                    else:
+                        scene_ok = False
+                else:
+                    print("  场景卡生成失败，回退整章生成")
+
+            if not scene_ok:
+                try:
+                    if os.path.exists(scene_part):
+                        os.remove(scene_part)
+                except OSError:
+                    pass
+                print(f"  整章送模型解析（{len(text)} 字符）...")
+                got = process_chunk(
+                    client, model_name, text, 1, 1,
+                    previous_entries=global_entries or None,
+                    system_prompt=system_prompt,
+                    user_prompt_template=user_prompt_template,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    top_p=top_p,
+                    top_k=top_k,
+                    min_p=min_p,
+                    presence_penalty=presence_penalty,
+                    banned_tokens=banned_tokens,
+                    context_label=f"(Current chapter: {title})",
+                )
+
             for entry in got:
                 entry["chapter"] = idx
                 entry["chapter_title"] = title
             entries.extend(got)
             global_entries.extend(got)
-            generated += len(got)
+            generated = len(got)
 
             if generated == 0:
                 raise RuntimeError("未生成任何条目")
@@ -630,11 +690,21 @@ def run_chapter_mode(args, config):
 
     # 按章节顺序拼装最终脚本
     all_entries = []
+    all_scenes = []
     for ch in chapters:
         idx = int(ch.get("index", 0))
         part = _part_path(args.parts_dir, idx)
         if os.path.exists(part):
             all_entries.extend(_load_json(part, []))
+        scene_part = scene_part_path(scene_parts_dir, idx)
+        if os.path.exists(scene_part):
+            scene_doc = _load_json(scene_part, {}) or {}
+            scenes = scene_doc.get("scenes") if isinstance(scene_doc, dict) else None
+            if isinstance(scenes, list):
+                all_scenes.extend(scenes)
+
+    if getattr(args, "scenes_file", None):
+        _save_json(args.scenes_file, {"version": 1, "scenes": all_scenes})
 
     if not all_entries:
         print("Error: 没有生成任何脚本条目")
@@ -663,6 +733,11 @@ def main():
     parser.add_argument("--chapters-file", help="chapters.json path for chapter mode.")
     parser.add_argument("--progress-file", help="chapter_progress.json path.")
     parser.add_argument("--parts-dir", help="Directory for per-chapter script parts.")
+    parser.add_argument("--scene-mode", action="store_true",
+                        help="先拆场景卡，再逐场生成台词（广播剧）。")
+    parser.add_argument("--scenes-file", help="Path for assembled script_scenes.json.")
+    parser.add_argument("--scene-parts-dir",
+                        help="Directory for per-chapter scene card parts.")
     parser.add_argument("--chapter-indices", help="Comma-separated chapter indices.")
     parser.add_argument("--include-chapter-title", action="store_true",
                         help="Add the chapter title as a NARRATOR entry.")

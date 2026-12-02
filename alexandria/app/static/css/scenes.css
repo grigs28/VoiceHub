@@ -1,0 +1,50 @@
+/* 广播剧场景卡视图 */
+.parsed-scene-view {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: auto;
+        }
+        .parsed-scene-card {
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: var(--surface);
+            margin-bottom: 12px;
+            overflow: hidden;
+        }
+        .parsed-scene-head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border);
+            background: var(--surface-alt);
+        }
+        .parsed-scene-head h6 { margin: 0; font-weight: 700; }
+        .parsed-scene-meta {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding: 8px 12px;
+            font-size: 12px;
+            color: var(--muted);
+            border-bottom: 1px dashed var(--border);
+        }
+        .parsed-scene-chip {
+            display: inline-flex;
+            align-items: center;
+            padding: 0 7px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            font-size: 11.5px;
+            line-height: 20px;
+            color: var(--muted);
+        }
+        .parsed-scene-chip.drama { color: #8a5a1f; border-color: rgba(194, 135, 43, 0.45); background: rgba(194, 135, 43, 0.1); }
+        .parsed-scene-chip.bridge { color: var(--teal); border-color: rgba(13, 115, 119, 0.35); background: rgba(13, 115, 119, 0.08); }
+        .parsed-scene-lines .table td { vertical-align: top; }
+        .parsed-sfx-row td {
+            background: rgba(194, 135, 43, 0.07);
+            color: var(--muted);
+            font-size: 12px;
+        }
