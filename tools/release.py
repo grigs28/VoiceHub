@@ -134,7 +134,10 @@ def git_release(ver, message, do_push):
     run(["git", "commit", "-m",
          f"release: {ver} {message}\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>"])
     if do_push:
-        _push_with_token()
+        try:
+            _push_with_token()
+        except subprocess.CalledProcessError:
+            print("WARNING: git push 失败，继续部署；稍后手动 git push origin main")
 
 
 def _restart_container(ver, releases):
