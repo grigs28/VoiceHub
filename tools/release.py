@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""VoiceHub 发布脚本：版本升级 + CHANGELOG + 本机构建 + push + NFS 部署 50。
+"""VoiceHub 发布脚本：版本升级 + CHANGELOG + 本机构建 + push + NFS 只读部署 50。
 
 用法：
   VOICEHUB_SSH_PASS='<50 root 密码>' python3 tools/release.py --message "修复 xxx"
@@ -29,8 +29,8 @@ PROD_USER = os.environ.get("VOICEHUB_PROD_USER", "root")
 PROD_DIR = os.environ.get("VOICEHUB_PROD_DIR", "/opt/voicehub")
 PROD_DATA = os.environ.get("VOICEHUB_PROD_DATA", "/mnt/HDD/voicehub")
 TLS_DIR = os.environ.get("VOICEHUB_PROD_TLS", "/opt/voicehub/tls")
-PROD_RELEASES = os.environ.get("VOICEHUB_PROD_RELEASES", "/opt/voicehub/releases")
-RELEASES_MOUNT = os.environ.get("VOICEHUB_RELEASES_MOUNT", "/mnt/voicehub-releases")
+LOCAL_RELEASES = Path(os.environ.get("VOICEHUB_RELEASES_DIR", "/opt/VoiceHub/releases"))
+REMOTE_RELEASES = os.environ.get("VOICEHUB_REMOTE_RELEASES", "/mnt/voicehub-src/releases")
 
 
 def run(cmd, **kw):
@@ -141,21 +141,18 @@ def _restart_container(ver, releases):
 
 
 def deploy(ver):
-    """本机构建后，把镜像 tar 写入 50 共享的 /opt/voicehub/releases，再让 50 就地 load。"""
+    """本机构建并写入本地 releases；50 只读通过 NFS 读取该 tar 并 docker load。"""
     password = os.environ.get("VOICEHUB_SSH_PASS")
     if not password:
         sys.exit("部署需要 VOICEHUB_SSH_PASS（50 root 密码）")
     env = dict(os.environ, SSHPASS=password)
-    mount = Path(RELEASES_MOUNT)
-    if not mount.is_dir():
-        sys.exit(f"NFS 未挂载：{mount}；请先把 50:{PROD_RELEASES} 挂载到该目录")
-    tar = mount / f"{IMAGE}-{ver}.tar.gz"
+    LOCAL_RELEASES.mkdir(parents=True, exist_ok=True)
+    tar = LOCAL_RELEASES / f"{IMAGE}-{ver}.tar.gz"
     tmp_name = None
     try:
-        # 不在共享目录直接 open 目标路径：先写带随机名的临时文件，再原子替换，
-        # 避免共享目录里的符号链接/预置文件把写入引到别处。
+        # 先写随机临时文件再原子替换，避免共享/可写目录里的预置符号链接。
         fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{IMAGE}-{ver}-", suffix=".tar.gz", dir=str(mount))
+            prefix=f".{IMAGE}-{ver}-", suffix=".tar.gz", dir=str(LOCAL_RELEASES))
         with os.fdopen(fd, "wb") as f:
             p = subprocess.Popen(["docker", "save", f"{IMAGE}:{ver}"],
                                  stdout=subprocess.PIPE, cwd=str(ROOT))
@@ -168,14 +165,21 @@ def deploy(ver):
         os.replace(tmp_name, tar)
         tmp_name = None
         remote = (
-            f"test -f {PROD_RELEASES}/{tar.name} || "
-            f"{{ echo '镜像未出现在 {PROD_RELEASES}'; exit 4; }}; "
-            f"docker load -i {PROD_RELEASES}/{tar.name}; "
-            f"ls -t {PROD_RELEASES}/{IMAGE}-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f; "
-            + _restart_container(ver, PROD_RELEASES)
+            f"test -f {REMOTE_RELEASES}/{tar.name} || "
+            f"{{ echo '镜像未出现在 {REMOTE_RELEASES}'; exit 4; }}; "
+            f"docker load -i {REMOTE_RELEASES}/{tar.name}; "
+            + _restart_container(ver, REMOTE_RELEASES)
         )
         run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
              f"{PROD_USER}@{PROD_HOST}", remote], env=env)
+        # 本地保留最近 5 个镜像包
+        tars = sorted(LOCAL_RELEASES.glob(f"{IMAGE}-*.tar.gz"),
+                      key=lambda path: path.stat().st_mtime, reverse=True)
+        for old in tars[5:]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
     finally:
         if tmp_name and os.path.exists(tmp_name):
             try:

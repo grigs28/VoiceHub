@@ -19,3 +19,6 @@ skills-lock.json
 
 # 个人工作说明，不入库
 CLAUDE.md
+
+# 本地发布镜像包，不入库
+releases/
