@@ -161,6 +161,49 @@ def _restart_container(ver, releases):
     )
 
 
+def _save_compressed(image, target_file):
+    """docker save | pigz -1（无 pigz 时回退 gzip）。"""
+    save = subprocess.Popen(["docker", "save", image],
+                            stdout=subprocess.PIPE, cwd=str(ROOT))
+    if shutil.which("pigz"):
+        comp = subprocess.Popen(["pigz", "-1", "-c"],
+                                stdin=save.stdout, stdout=target_file)
+        save.stdout.close()
+        rc_comp = comp.wait()
+        rc_save = save.wait()
+        return rc_save == 0 and rc_comp == 0
+    gz = gzip.GzipFile(fileobj=target_file, mode="wb")
+    shutil.copyfileobj(save.stdout, gz)
+    gz.close()
+    return save.wait() == 0
+
+
+def _prune_local_images(keep=3):
+    try:
+        out = subprocess.check_output(
+            ["docker", "images", "voicehub-web",
+             "--format", "{{.CreatedAt}}|{{.Tag}}"],
+            text=True, cwd=str(ROOT))
+    except subprocess.CalledProcessError:
+        return
+    rows = [line.split("|", 1) for line in out.splitlines() if "|" in line]
+    rows.sort(reverse=True)
+    for _created, tag in rows[keep:]:
+        if tag and tag != "<none>":
+            subprocess.run(["docker", "rmi", f"voicehub-web:{tag}"],
+                           cwd=str(ROOT), stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+
+
+def _prune_remote_images_cmd(keep=3):
+    return (
+        f"docker images voicehub-web --format '{{{{.CreatedAt}}}}|{{{{.Tag}}}}' "
+        f"| sort -r | tail -n +{keep + 1} | cut -d'|' -f2 "
+        f'| while read t; do [ -n "$t" ] && [ "$t" != "<none>" ] '
+        f'&& docker rmi "voicehub-web:$t" >/dev/null 2>&1 || true; done'
+    )
+
+
 def _sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -183,13 +226,8 @@ def deploy(ver):
         fd, tmp_name = tempfile.mkstemp(
             prefix=f".{IMAGE}-{ver}-", suffix=".tar.gz", dir=str(LOCAL_RELEASES))
         with os.fdopen(fd, "wb") as f:
-            p = subprocess.Popen(["docker", "save", f"{IMAGE}:{ver}"],
-                                 stdout=subprocess.PIPE, cwd=str(ROOT))
-            gz = gzip.GzipFile(fileobj=f, mode="wb")
-            shutil.copyfileobj(p.stdout, gz)
-            gz.close()
-            if p.wait() != 0:
-                sys.exit("docker save 失败")
+            if not _save_compressed(f"{IMAGE}:{ver}", f):
+                sys.exit("docker save / pigz 失败")
         os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, tar)
         tmp_name = None
@@ -199,18 +237,20 @@ def deploy(ver):
             f"{{ echo '镜像未出现在 {REMOTE_RELEASES}'; exit 4; }}; "
             f"echo '{digest}  {REMOTE_RELEASES}/{tar.name}' | sha256sum -c - || exit 5; "
             f"docker load -i {REMOTE_RELEASES}/{tar.name}; "
-            + _restart_container(ver, REMOTE_RELEASES)
+            + _restart_container(ver, REMOTE_RELEASES) + "; "
+            + _prune_remote_images_cmd(3)
         )
         run(["sshpass", "-e", "ssh", "-o", "StrictHostKeyChecking=no",
              f"{PROD_USER}@{PROD_HOST}", remote], env=env)
         # 本地保留最近 5 个镜像包
         tars = sorted(LOCAL_RELEASES.glob(f"{IMAGE}-*.tar.gz"),
                       key=lambda path: path.stat().st_mtime, reverse=True)
-        for old in tars[5:]:
+        for old in tars[3:]:
             try:
                 old.unlink()
             except OSError:
                 pass
+        _prune_local_images(3)
     finally:
         if tmp_name and os.path.exists(tmp_name):
             try:
