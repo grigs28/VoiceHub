@@ -142,12 +142,43 @@ def normalize_scene_cards(data, chapter_idx, chapter_title, text):
         cursor = end
     if not scenes:
         return None
+    _fill_scene_gaps(scenes, text)
     # 至少覆盖整章的大部分内容，避免模型只拆出开头几场
     covered = sum(len(s["_source"]) for s in scenes)
     if len(text) > 200 and covered < len(text) * 0.5:
         print(f"  场景卡覆盖原文不足（{covered}/{len(text)} 字），回退整章生成")
         return None
     return scenes
+
+
+def _fill_scene_gaps(scenes, text):
+    """把场景锚点之间的漏段并入相邻场景，避免逐场生成时丢原文。"""
+    if not scenes:
+        return
+    cursor = 0
+    for idx, scene in enumerate(scenes):
+        start = scene["source_start_offset"]
+        end = scene["source_end_offset"]
+        if start > cursor:
+            gap = text[cursor:start]
+            if gap.strip():
+                if idx == 0:
+                    scene["_source"] = gap + scene["_source"]
+                    scene["source_start_offset"] = cursor
+                    scene["source_start"] = gap.strip()[:20]
+                else:
+                    prev = scenes[idx - 1]
+                    prev["_source"] = prev["_source"] + gap
+                    prev["source_end_offset"] = start
+                    prev["source_end"] = gap.strip()[-20:]
+        cursor = max(cursor, end)
+    if cursor < len(text):
+        tail = text[cursor:]
+        if tail.strip():
+            last = scenes[-1]
+            last["_source"] = last["_source"] + tail
+            last["source_end_offset"] = len(text)
+            last["source_end"] = tail.strip()[-20:]
 
 
 def public_scene(scene):
