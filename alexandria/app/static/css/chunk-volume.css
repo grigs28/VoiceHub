@@ -1,0 +1,27 @@
+/* STEP 05 分段音量 */
+.chunk-volume {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.chunk-volume input[type="range"] {
+    width: 88px;
+    height: 14px;
+}
+
+.chunk-volume .chunk-volume-label {
+    min-width: 44px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.chunk-volume .btn {
+    padding: 1px 6px;
+    font-size: 11px;
+    line-height: 1.5;
+}

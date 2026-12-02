@@ -29,6 +29,7 @@ import requests
 from utils import atomic_json_write
 from scenes.router import create_scenes_router
 from media_library.router import create_media_router
+from media_library.volume import create_volume_router
 from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
 from math import ceil
@@ -44,7 +45,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.41"
+APP_VERSION = "0.1.42"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -449,6 +450,7 @@ app.mount("/dataset_builder", StaticFiles(directory=DATASET_BUILDER_DIR), name="
 
 # Initialize Project Manager
 project_manager = ProjectManager(ROOT_DIR)
+app.include_router(create_volume_router(project_manager))
 
 # Reset any chunks stuck in "generating" from a prior interrupted session
 _startup_chunks = project_manager.load_chunks()

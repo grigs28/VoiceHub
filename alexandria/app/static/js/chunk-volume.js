@@ -1,0 +1,72 @@
+/* STEP 05 分段音量：试听走临时副本，保存才替换原音频 */
+(function () {
+    function slider(id) {
+        return document.querySelector('.chunk-volume input[data-chunk-volume-id="' + id + '"]');
+    }
+
+    function value(id) {
+        const el = slider(id);
+        return el ? parseFloat(el.value) || 0 : 0;
+    }
+
+    function label(id, db) {
+        const el = document.querySelector('.chunk-volume-label[data-chunk-volume-label="' + id + '"]');
+        if (!el) return;
+        const n = Number(db) || 0;
+        el.textContent = (n > 0 ? '+' : '') + n + ' dB';
+    }
+
+    window.chunkVolumeHtml = function (chunk) {
+        const id = chunk.id;
+        const db = Number(chunk.volume_db || 0);
+        const disabled = chunk.audio_path ? '' : ' disabled';
+        return '<div class="chunk-volume">' +
+            '<input type="range" class="form-range" min="-24" max="12" step="1" value="' + db + '"' +
+                ' data-chunk-volume-id="' + id + '"' + disabled +
+                ' oninput="chunkVolumeInput(' + id + ', this.value)">' +
+            '<span class="chunk-volume-label" data-chunk-volume-label="' + id + '">' +
+                (db > 0 ? '+' : '') + db + ' dB</span>' +
+            '<button type="button" class="btn btn-outline-secondary" onclick="previewChunkVolume(' + id + ')"' + disabled + '>试听</button>' +
+            '<button type="button" class="btn btn-outline-primary" onclick="saveChunkVolume(' + id + ')"' + disabled + '>保存</button>' +
+        '</div>';
+    };
+
+    window.chunkVolumeInput = function (id, db) {
+        label(id, db);
+    };
+
+    window.previewChunkVolume = async function (id) {
+        const db = value(id);
+        try {
+            const res = await API.post('/api/chunks/' + id + '/volume/preview', {volume_db: db});
+            let player = document.getElementById('chunk-volume-preview-player');
+            if (!player) {
+                player = document.createElement('audio');
+                player.id = 'chunk-volume-preview-player';
+                player.style.display = 'none';
+                document.body.appendChild(player);
+            }
+            player.src = res.url;
+            player.play().catch(() => {});
+            showToast('试听临时副本：' + (db > 0 ? '+' : '') + db + ' dB', 'success');
+        } catch (e) {
+            showToast('音量试听失败：' + (e.message || e), 'error');
+        }
+    };
+
+    window.saveChunkVolume = async function (id) {
+        const db = value(id);
+        if (Math.abs(db) < 0.05) {
+            showToast('音量是 0 dB，不需要保存', 'warning');
+            return;
+        }
+        if (!await showConfirm('保存会用调整后的音量替换原音频（保留 .bak 备份），继续？')) return;
+        try {
+            await API.post('/api/chunks/' + id + '/volume/save', {volume_db: db});
+            showToast('已保存音量：' + (db > 0 ? '+' : '') + db + ' dB', 'success');
+            if (typeof loadChunks === 'function') await loadChunks(true);
+        } catch (e) {
+            showToast('保存音量失败：' + (e.message || e), 'error');
+        }
+    };
+})();

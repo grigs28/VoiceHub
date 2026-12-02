@@ -1622,6 +1622,7 @@
                                     ${actionArea}
                                     ${audioPlayer}
                                 </div>
+                                ${typeof chunkVolumeHtml === 'function' ? chunkVolumeHtml(chunk) : ''}
                             </td>
                         </tr>
                     `;
