@@ -12,6 +12,7 @@
 import argparse
 import datetime as _dt
 import gzip
+import hashlib
 import os
 import re
 import shutil
@@ -89,16 +90,36 @@ def build(ver):
          "-t", f"{IMAGE}:{ver}", "alexandria"])
 
 
+def _github_token():
+    """优先环境变量，其次本机 ~/.git-credentials；不把 token 写进仓库配置。"""
+    token = os.environ.get("VOICEHUB_GIT_TOKEN", "").strip()
+    if token:
+        return token
+    try:
+        with open(os.path.expanduser("~/.git-credentials"), "r", encoding="utf-8") as f:
+            for line in f:
+                m = re.match(r"https://([^:@/\s]+)@github\.com", line.strip())
+                if m:
+                    return m.group(1)
+    except OSError:
+        pass
+    return ""
+
+
 def _push_with_token():
-    """从 origin URL 取 token，用 GIT_ASKPASS 推送（避免重定向丢凭据）。"""
+    """用 GIT_ASKPASS 推送（避免重定向丢凭据），token 不落到仓库配置。"""
     url = subprocess.check_output(
         ["git", "remote", "get-url", "origin"], cwd=str(ROOT),
         text=True).strip()
     m = re.match(r"https://([^@]+)@(.+)$", url)
-    if not m:
+    if m:
+        token, canonical = m.group(1), m.group(2)
+    else:
+        token = _github_token()
+        canonical = re.sub(r"^https://", "", url)
+    if not token:
         run(["git", "push", "origin", "main"])
         return
-    token, canonical = m.group(1), m.group(2)
     tmp = Path(tempfile.mkdtemp(prefix="voicehub-push-"))
     askpass = tmp / "askpass.sh"
     askpass.write_text(
@@ -140,6 +161,14 @@ def _restart_container(ver, releases):
     )
 
 
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def deploy(ver):
     """本机构建并写入本地 releases；50 只读通过 NFS 读取该 tar 并 docker load。"""
     password = os.environ.get("VOICEHUB_SSH_PASS")
@@ -164,9 +193,11 @@ def deploy(ver):
         os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, tar)
         tmp_name = None
+        digest = _sha256_file(tar)
         remote = (
             f"test -f {REMOTE_RELEASES}/{tar.name} || "
             f"{{ echo '镜像未出现在 {REMOTE_RELEASES}'; exit 4; }}; "
+            f"echo '{digest}  {REMOTE_RELEASES}/{tar.name}' | sha256sum -c - || exit 5; "
             f"docker load -i {REMOTE_RELEASES}/{tar.name}; "
             + _restart_container(ver, REMOTE_RELEASES)
         )
