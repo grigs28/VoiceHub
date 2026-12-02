@@ -551,13 +551,20 @@ def run_chapter_mode(args, config):
             if os.path.exists(scene_part):
                 os.remove(scene_part)
 
-    # 已完成的章节条目作为后续章节的上下文
+    # 已完成的章节条目/场景卡作为后续章节的上下文
     global_entries = []
+    global_scenes = []
     for ch in chapters:
         idx = int(ch.get("index", 0))
         part = _part_path(args.parts_dir, idx)
         if os.path.exists(part):
             global_entries.extend(_load_json(part, []))
+        scene_part = scene_part_path(scene_parts_dir, idx)
+        if os.path.exists(scene_part):
+            scene_doc = _load_json(scene_part, {}) or {}
+            scenes = scene_doc.get("scenes") if isinstance(scene_doc, dict) else None
+            if isinstance(scenes, list):
+                global_scenes.extend(scenes)
 
     print(f"Connecting to: {base_url}")
     print(f"Using model: {model_name}")
@@ -611,7 +618,7 @@ def run_chapter_mode(args, config):
                 print(f"  第一遍：拆场景卡（{len(text)} 字符）...")
                 scenes = generate_scene_cards(
                     client, model_name, text, idx, title, cast_names,
-                    list(global_entries[-6:]),
+                    list(global_scenes[-6:]),
                     max_tokens, temperature, top_p, top_k, min_p,
                     presence_penalty, banned_tokens,
                 )
@@ -638,6 +645,7 @@ def run_chapter_mode(args, config):
                         scene_entries.extend(lines)
                     if scene_ok and scene_entries:
                         got = scene_entries
+                        global_scenes.extend(public_scene(sc) for sc in scenes)
                         print(f"  场景模式完成：{len(scenes)} 场 / {len(got)} 条")
                     else:
                         scene_ok = False

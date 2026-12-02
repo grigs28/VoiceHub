@@ -99,30 +99,30 @@ def normalize_scene_cards(data, chapter_idx, chapter_title, text):
     for pos, raw in enumerate(raw_scenes, 1):
         if not isinstance(raw, dict):
             continue
-        no = str(raw.get("no") or pos).strip()
-        no = re.sub(r'[^0-9A-Za-z_-]+', '', no) or str(pos)
+        raw_no = str(raw.get("no") or pos).strip()
+        safe_no = re.sub(r'[^0-9A-Za-z_-]+', '', raw_no) or str(pos)
         start_anchor = str(raw.get("source_start") or "").strip()
         end_anchor = str(raw.get("source_end") or "").strip()
         if not start_anchor or not end_anchor:
-            print(f"  场景卡缺少原文锚点，回退整章生成：第 {no} 场")
+            print(f"  场景卡缺少原文锚点，回退整章生成：第 {raw_no} 场")
             return None
         start = text.find(start_anchor, cursor)
         if start < 0 and len(start_anchor) > 6:
             start = text.find(start_anchor[:8], cursor)
         end_at = text.find(end_anchor, start if start >= 0 else cursor)
         if start < 0 or end_at < 0:
-            print(f"  场景卡锚点无法定位，回退整章生成：第 {no} 场")
+            print(f"  场景卡锚点无法定位，回退整章生成：第 {raw_no} 场")
             return None
         end = end_at + len(end_anchor)
         if end <= start:
-            print(f"  场景范围无效，回退整章生成：第 {no} 场")
+            print(f"  场景范围无效，回退整章生成：第 {raw_no} 场")
             return None
         scene = {
-            "id": f"ch{chapter_idx:03d}-s{no.zfill(2)}",
+            "id": f"ch{chapter_idx:03d}-s{safe_no.zfill(2)}",
             "chapter": chapter_idx,
             "chapter_title": chapter_title,
-            "no": str(pos),
-            "title": str(raw.get("title") or f"第 {no} 场").strip(),
+            "no": raw_no,
+            "title": str(raw.get("title") or f"第 {raw_no} 场").strip(),
             "location": str(raw.get("location") or "").strip(),
             "time": str(raw.get("time") or "").strip(),
             "type": "桥" if str(raw.get("type") or "").strip() == "桥" else "戏",
