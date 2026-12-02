@@ -19,7 +19,7 @@
     }
     function row(item) {
         const tags = (item.tags || []).join(' / ');
-        const meta = [item.category, tags, fmtDur(item.duration), fmtSize(item.size)].filter(Boolean).join(' · ');
+        const meta = [item.site, item.category, tags, fmtDur(item.duration), fmtSize(item.size)].filter(Boolean).join(' · ');
         return '<div class="sfx-row" data-id="' + item.id + '" data-url="' + escapeHtml(item.url) + '">' +
             '<button type="button" class="sfx-play" data-play="1" title="播放/暂停"><i class="fas fa-play"></i></button>' +
             '<div class="sfx-main">' +
@@ -38,7 +38,9 @@
         if (!list) return;
         const q = (document.getElementById('sfx-search').value || '').trim().toLowerCase();
         const cat = document.getElementById('sfx-category').value;
+        const site = document.getElementById('sfx-site').value;
         const items = all.filter(item => {
+            if (site && item.site !== site) return false;
             if (cat && item.category !== cat) return false;
             if (!q) return true;
             return ((item.name || '') + ' ' + (item.tags || []).join(' ') + ' ' + (item.path || '')).toLowerCase().includes(q);
@@ -69,6 +71,13 @@
                     (data.categories || []).map(c => '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>').join('');
                 sel.value = cur;
             }
+            const siteSel = document.getElementById('sfx-site');
+            if (siteSel) {
+                const cur = siteSel.value;
+                siteSel.innerHTML = '<option value="">全部站点</option>' +
+                    (data.sites || []).map(c => '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>').join('');
+                siteSel.value = cur;
+            }
             render();
         } catch (e) {
             all = [];
@@ -97,9 +106,11 @@
         const list = document.getElementById('sfx-list');
         const q = document.getElementById('sfx-search');
         const cat = document.getElementById('sfx-category');
+        const site = document.getElementById('sfx-site');
         const audio = document.getElementById('sfx-audio');
         if (q) q.addEventListener('input', render);
         if (cat) cat.addEventListener('change', render);
+        if (site) site.addEventListener('change', render);
         if (audio) {
             audio.addEventListener('play', highlight);
             audio.addEventListener('pause', highlight);

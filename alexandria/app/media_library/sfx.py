@@ -69,10 +69,14 @@ def _scan():
             rel = os.path.relpath(full, root).replace(os.sep, "/")
             meta = manifest.get(os.path.normpath(rel), {})
             sid = hashlib.sha1(rel.encode("utf-8")).hexdigest()[:16]
-            category = meta.get("category") or (rel.split("/")[0] if "/" in rel else "未分类")
+            parts = rel.split("/")
+            site = meta.get("site") or (parts[0] if len(parts) > 1 else "")
+            fallback_category = parts[1] if len(parts) > 2 else "未分类"
+            category = meta.get("category") or fallback_category
             items.append({
                 "id": sid,
                 "path": rel,
+                "site": site,
                 "name": meta.get("name") or os.path.splitext(filename)[0],
                 "category": category,
                 "tags": meta.get("tags") or [],
@@ -93,10 +97,13 @@ def create_sfx_router() -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/sfx")
-    async def list_sfx(q: Optional[str] = None, category: Optional[str] = None):
+    async def list_sfx(q: Optional[str] = None, category: Optional[str] = None,
+                       site: Optional[str] = None):
         root = _root()
         exists = os.path.isdir(root)
         items = _scan() if exists else []
+        if site:
+            items = [item for item in items if item.get("site") == site]
         if category:
             items = [item for item in items if item.get("category") == category]
         if q:
@@ -105,11 +112,13 @@ def create_sfx_router() -> APIRouter:
                 (item.get("name") or "") + " " + " ".join(item.get("tags") or []) + " " +
                 (item.get("path") or "")).lower()]
         categories = sorted({item.get("category") for item in items if item.get("category")})
+        sites = sorted({item.get("site") for item in items if item.get("site")})
         return {
             "root": root,
             "exists": exists,
             "count": len(items),
             "categories": categories,
+            "sites": sites,
             "items": items,
         }
 
