@@ -6846,7 +6846,7 @@
             // 同时带 tool 和 step 时以 step 为准，避免回到工作台后刷新又被工具页抢走。
             if (wanted && wanted === VH_ACTIVE && step >= 1 && step <= 6) {
                 VH_STEP = step;
-                vhShowStep(VH_STEP, false);
+                vhShowStep(VH_STEP, true);
             } else if (tool && validTools.includes(tool) && wanted === VH_ACTIVE) {
                 vhShowTool(tool);
             } else if (wanted && wanted === VH_ACTIVE) {
