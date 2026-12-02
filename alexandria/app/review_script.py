@@ -4,6 +4,14 @@ import json
 import re
 import argparse
 from openai import OpenAI
+
+META_KEYS = ("chapter", "chapter_title", "scene_id", "mode", "rate", "pause_after")
+
+
+def _copy_meta(dst, src):
+    for key in META_KEYS:
+        if src.get(key) is not None:
+            dst[key] = src.get(key)
 from review_prompts import REVIEW_SYSTEM_PROMPT, REVIEW_USER_PROMPT
 from generate_script import clean_json_string, repair_json_array, salvage_json_entries
 
@@ -52,6 +60,9 @@ def merge_consecutive_narrators(entries, max_merged_length=800):
                 break
             if next_entry.get("instruct", "") != instruct:
                 break
+            # 不跨场景合并，否则场景视图的 scene_id 会被抹掉
+            if next_entry.get("scene_id") != entry.get("scene_id"):
+                break
             if _is_section_break(next_entry.get("text", "")):
                 break
             candidate = combined_text + " " + next_entry["text"]
@@ -66,9 +77,7 @@ def merge_consecutive_narrators(entries, max_merged_length=800):
             "text": combined_text,
             "instruct": instruct
         }
-        if entry.get("chapter") is not None:
-            merged_entry["chapter"] = entry.get("chapter")
-            merged_entry["chapter_title"] = entry.get("chapter_title")
+        _copy_meta(merged_entry, entry)
         merged.append(merged_entry)
         if run_count > 1:
             merges += run_count - 1
@@ -78,28 +87,21 @@ def merge_consecutive_narrators(entries, max_merged_length=800):
 
 
 def apply_chapter_meta(corrected, originals):
-    """把原条目的 chapter / chapter_title 带回复查后的条目。"""
+    """把原条目的 chapter / scene_id 等元数据带回复查后的条目。"""
     if not corrected or not originals:
         return corrected
-    meta = [(o.get("chapter"), o.get("chapter_title")) for o in originals]
     if len(corrected) == len(originals):
-        for entry, (idx, title) in zip(corrected, meta):
-            if idx is not None:
-                entry["chapter"] = idx
-                entry["chapter_title"] = title
+        for entry, original in zip(corrected, originals):
+            _copy_meta(entry, original)
         return corrected
 
-    by_text = {(o.get("text") or "").strip(): (o.get("chapter"), o.get("chapter_title"))
-               for o in originals}
-    last = meta[0]
+    by_text = {(o.get("text") or "").strip(): o for o in originals}
+    last = originals[0]
     for entry in corrected:
         found = by_text.get((entry.get("text") or "").strip())
         if found:
             last = found
-        idx, title = last
-        if idx is not None:
-            entry["chapter"] = idx
-            entry["chapter_title"] = title
+        _copy_meta(entry, last)
     return corrected
 
 
