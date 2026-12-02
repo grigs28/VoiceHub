@@ -180,6 +180,7 @@
             text-rendering: optimizeLegibility;
         }
         ::selection { background: rgba(166, 64, 47, 0.22); }
+        [hidden] { display: none !important; }
         a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
         :focus-visible {
             outline: 2px solid var(--brass);
@@ -1404,12 +1405,26 @@
             font-size: var(--fs-small);
         }
         .vh-back:hover { border-color: var(--teal); color: var(--teal); }
+        .vh-workspace-title-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
         .vh-novel-title {
             margin: 0;
             font-family: var(--font-body);
             font-size: var(--fs-subsection);
             font-weight: 600;
         }
+        /* 广播剧配乐 */
+        .vh-bgm-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .vh-bgm-row input[type="range"] { width: 180px; }
         .vh-novel-sub { color: var(--muted); font-size: var(--fs-small); }
 
         /* 阶段条 */
@@ -2797,7 +2812,10 @@
             <div class="vh-workspace-head">
                 <button class="vh-back" onclick="vhShowLibrary()"><i class="fas fa-arrow-left me-1"></i>我的小说</button>
                 <div>
-                    <h2 class="vh-novel-title" id="vh-workspace-title">—</h2>
+                    <div class="vh-workspace-title-row">
+                        <h2 class="vh-novel-title" id="vh-workspace-title">—</h2>
+                        <span class="vh-type-chip" id="vh-workspace-type" hidden></span>
+                    </div>
                     <div class="vh-novel-sub" id="vh-workspace-sub">—</div>
                 </div>
                 <div class="ms-auto small text-muted" id="vh-workspace-stats"></div>
@@ -3821,7 +3839,38 @@
                     </span>
                 </div>
             </div>
-            <div class="card">
+            <div class="card" id="vh-bgm-card" style="display:none;">
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <h6 class="mb-0"><i class="fas fa-music me-1"></i>广播剧配乐</h6>
+                        <span class="small text-muted">上传一段 BGM，循环铺在已合并音频下方；建议 -18 ~ -24 dB。</span>
+                    </div>
+                    <div class="vh-bgm-row">
+                        <input type="file" class="form-control form-control-sm" id="vh-bgm-file"
+                               accept="audio/mpeg,audio/wav,audio/mp4,audio/ogg,audio/flac,.mp3,.wav,.m4a,.ogg,.flac"
+                               style="max-width:320px;" onchange="vhUploadBgm(this)">
+                        <span class="small text-muted" id="vh-bgm-status">未上传配乐</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="vh-bgm-delete"
+                                onclick="vhDeleteBgm()" hidden>移除配乐</button>
+                    </div>
+                    <div class="vh-bgm-row mt-3" id="vh-bgm-controls" hidden>
+                        <span class="small text-muted">音量</span>
+                        <input type="range" class="form-range" id="vh-bgm-volume" min="-36" max="0" step="1" value="-20">
+                        <span class="small text-muted" id="vh-bgm-volume-label">-20 dB</span>
+                        <label class="form-check d-inline-flex align-items-center mb-0">
+                            <input class="form-check-input me-1" type="checkbox" id="vh-bgm-loop" checked>
+                            <span class="small">循环铺满</span>
+                        </label>
+                        <button type="button" class="btn btn-sm btn-primary" id="vh-bgm-mix"
+                                onclick="vhMixBgm()">生成配乐版</button>
+                        <a class="btn btn-sm btn-outline-secondary" id="vh-bgm-download" hidden>
+                            <i class="fas fa-download me-1"></i>下载配乐版
+                        </a>
+                    </div>
+                    <audio id="vh-bgm-player" controls class="w-100 mt-3" style="display:none;"></audio>
+                </div>
+            </div>
+            <div class="card" id="vh-audio-player-card">
                 <div class="card-body">
                     <div id="audio-player-container" class="text-center" style="display:none;">
                         <h5>Your Audiobook</h5>
@@ -9374,15 +9423,157 @@
             if (t) t.textContent = n.name || '未命名小说';
             if (sub) sub.textContent = (n.source_file ? '源文件：' + n.source_file + ' · ' : '') + (n.chapter_count || 0) + ' 章';
             if (stats) stats.textContent = '脚本 ' + (n.script_entries || 0) + ' 条 · 分段 ' + (n.chunk_done || 0) + '/' + (n.chunk_total || 0);
+            const type = n.type || 'multi';
+            const typeEl = document.getElementById('vh-workspace-type');
+            if (typeEl) {
+                typeEl.textContent = VH_TYPE_LABELS[type] || '多播';
+                typeEl.className = 'vh-type-chip vh-type-' + type;
+                typeEl.hidden = false;
+            }
+            const radio = type === 'radio_drama';
+            const labels = Object.assign({}, VH_STEP_LABELS,
+                radio ? {4: '角色配音', 6: '多轨导出'} : {});
             document.querySelectorAll('.vh-phase-step').forEach(btn => {
                 const i = parseInt(btn.dataset.step, 10);
                 const done = Array.isArray(n.step_done) && n.step_done[i - 1] === true;
                 const current = i === VH_STEP;
                 btn.classList.toggle('done', done && !current);
                 btn.classList.toggle('current', current);
+                const label = btn.querySelector('.t');
+                if (label) label.textContent = labels[i] || '';
                 const status = btn.querySelector('.vh-phase-status');
                 if (status) status.textContent = done ? '已到达' : (current ? '当前步骤' : '待进行');
             });
+            vhRefreshBgm();
+        }
+
+        function vhBgmNovelId() {
+            const n = vhActiveNovel();
+            return (n && n.type === 'radio_drama') ? n.id : '';
+        }
+
+        function vhSetBgmPlayer(url, show) {
+            const player = document.getElementById('vh-bgm-player');
+            if (!player) return;
+            if (url) player.src = url;
+            player.style.display = show ? '' : 'none';
+        }
+
+        async function vhRefreshBgm() {
+            const card = document.getElementById('vh-bgm-card');
+            if (!card) return;
+            const novelId = vhBgmNovelId();
+            card.style.display = novelId ? '' : 'none';
+            if (!novelId) return;
+            const status = document.getElementById('vh-bgm-status');
+            const controls = document.getElementById('vh-bgm-controls');
+            const del = document.getElementById('vh-bgm-delete');
+            const download = document.getElementById('vh-bgm-download');
+            const vol = document.getElementById('vh-bgm-volume');
+            if (vol && !vol.dataset.bound) {
+                vol.dataset.bound = '1';
+                vol.addEventListener('input', () => {
+                    const label = document.getElementById('vh-bgm-volume-label');
+                    if (label) label.textContent = vol.value + ' dB';
+                });
+            }
+            try {
+                const info = await API.get('/api/novels/' + novelId + '/bgm');
+                if (info.exists) {
+                    if (status) status.textContent = '已上传：' + info.filename;
+                    if (controls) controls.hidden = false;
+                    if (del) del.hidden = false;
+                    vhSetBgmPlayer('/api/novels/' + novelId + '/bgm/audio?v=' + info.mtime, true);
+                } else {
+                    if (status) status.textContent = '未上传配乐';
+                    if (controls) controls.hidden = true;
+                    if (del) del.hidden = true;
+                    vhSetBgmPlayer('', false);
+                }
+                if (download) {
+                    download.hidden = !info.mixed_exists;
+                    if (info.mixed_exists) {
+                        download.href = '/api/novels/' + novelId + '/bgm/mixed?v=' + info.mtime;
+                    }
+                }
+                if (!info.exists && info.mixed_exists) {
+                    vhSetBgmPlayer('/api/novels/' + novelId + '/bgm/mixed?v=' + info.mtime, true);
+                }
+            } catch (e) {
+                if (status) status.textContent = '读取配乐失败：' + (e.message || e);
+            }
+        }
+
+        async function vhUploadBgm(input) {
+            const novelId = vhBgmNovelId();
+            const file = input && input.files && input.files[0];
+            if (!novelId || !file) return;
+            const status = document.getElementById('vh-bgm-status');
+            if (status) status.textContent = '上传中…';
+            const fd = new FormData();
+            fd.append('file', file);
+            try {
+                const r = await fetch('/api/novels/' + novelId + '/bgm', {method: 'POST', body: fd});
+                if (!r.ok) {
+                    let detail = '上传失败';
+                    try { const d = await r.json(); detail = d.detail || detail; } catch (e) {}
+                    throw new Error(detail);
+                }
+                showToast('配乐已上传', 'success');
+                await vhRefreshBgm();
+            } catch (e) {
+                if (status) status.textContent = '上传失败：' + (e.message || e);
+                showToast('配乐上传失败：' + (e.message || e), 'error');
+            } finally {
+                input.value = '';
+            }
+        }
+
+        async function vhDeleteBgm() {
+            const novelId = vhBgmNovelId();
+            if (!novelId) return;
+            if (!await showConfirm('移除本作品的配乐和已生成的配乐版？')) return;
+            try {
+                const r = await fetch('/api/novels/' + novelId + '/bgm', {method: 'DELETE'});
+                if (!r.ok) throw new Error('移除失败');
+                showToast('已移除配乐', 'success');
+                const download = document.getElementById('vh-bgm-download');
+                if (download) download.hidden = true;
+                await vhRefreshBgm();
+            } catch (e) {
+                showToast('移除配乐失败：' + (e.message || e), 'error');
+            }
+        }
+
+        async function vhMixBgm() {
+            const novelId = vhBgmNovelId();
+            if (!novelId) return;
+            const btn = document.getElementById('vh-bgm-mix');
+            const vol = document.getElementById('vh-bgm-volume');
+            const loop = document.getElementById('vh-bgm-loop');
+            const label = document.getElementById('vh-bgm-volume-label');
+            if (label && vol) label.textContent = vol.value + ' dB';
+            if (btn) btn.disabled = true;
+            const previous = btn ? btn.textContent : '';
+            if (btn) btn.textContent = '生成中…';
+            try {
+                await API.post('/api/novels/' + novelId + '/bgm/mix', {
+                    volume_db: vol ? Number(vol.value) : -20,
+                    loop: loop ? !!loop.checked : true
+                });
+                const url = '/api/novels/' + novelId + '/bgm/mixed?v=' + Date.now();
+                const download = document.getElementById('vh-bgm-download');
+                if (download) {
+                    download.hidden = false;
+                    download.href = url;
+                }
+                vhSetBgmPlayer(url, true);
+                showToast('已生成配乐版', 'success');
+            } catch (e) {
+                showToast('生成配乐版失败：' + (e.message || e), 'error');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = previous; }
+            }
         }
 
         function vhPrepareScriptSplit() {
@@ -10598,15 +10789,23 @@
             5: '按章节范围渲染音频、试听与合并。',
             6: '合并全书、按章输出、片头片尾与下载。'
         };
+        const VH_STEP_DESC_RADIO = Object.assign({}, VH_STEP_DESC, {
+            4: '为每个角色生成并试听音色，广播剧建议逐角色确认。',
+            5: '按章节范围渲染角色对白，试听后可单独重渲染。',
+            6: '广播剧：合并后加配乐，或导出每个角色一轨的 Audacity 工程做音效与混音。'
+        });
 
         function vhUpdateStepHead() {
             const kicker = document.getElementById('vh-step-kicker');
             const title = document.getElementById('vh-step-title');
             const desc = document.getElementById('vh-step-desc');
+            const active = typeof vhActiveNovel === 'function' ? vhActiveNovel() : null;
+            const radio = !!(active && active.type === 'radio_drama');
+            const labels = radio ? Object.assign({}, VH_STEP_LABELS, {4: '角色配音', 6: '多轨导出'}) : VH_STEP_LABELS;
             if (kicker) kicker.textContent = 'STEP ' + String(VH_STEP).padStart(2, '0');
-            if (title) title.textContent = VH_STEP_LABELS[VH_STEP] || '';
+            if (title) title.textContent = labels[VH_STEP] || '';
             if (desc) {
-                desc.textContent = VH_STEP_DESC[VH_STEP] || '';
+                desc.textContent = (radio ? VH_STEP_DESC_RADIO : VH_STEP_DESC)[VH_STEP] || '';
                 desc.style.display = '';
             }
             const extra = document.getElementById('vh-step-extra');

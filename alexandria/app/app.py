@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.28"
+APP_VERSION = "0.1.29"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2532,6 +2532,157 @@ async def upload_novel_sources(novel_id: str, files: List[UploadFile] = File(...
         _save_novels_index(index)
     _log_event("novel", f"上传源文件：{novel.get('name', novel_id)}（{len(saved)} 个）")
     return {"status": "ok", "sources": sources}
+
+
+# ── 广播剧配乐：每本小说一段 BGM，循环混入合并音频 ──
+BGM_EXTS = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
+BGM_MAX_BYTES = 200 * 1024 * 1024
+BGM_MEDIA_TYPES = {
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg", ".flac": "audio/flac",
+}
+_BGM_MIX_LOCK = threading.Lock()
+
+
+def _novel_record(novel_id: str):
+    index = _novels_index()
+    novel = next((n for n in index["novels"] if n.get("id") == novel_id), None)
+    if not novel:
+        raise HTTPException(status_code=404, detail="小说不存在")
+    return index, novel, _novel_dir(novel_id)
+
+
+def _find_bgm(novel_dir: str):
+    try:
+        names = sorted(os.listdir(novel_dir))
+    except OSError:
+        return None
+    for name in names:
+        stem, ext = os.path.splitext(name)
+        if stem == "bgm" and ext.lower() in BGM_EXTS:
+            return os.path.join(novel_dir, name)
+    return None
+
+
+@app.get("/api/novels/{novel_id}/bgm")
+async def get_novel_bgm(novel_id: str):
+    _index, _novel, ndir = _novel_record(novel_id)
+    path = _find_bgm(ndir)
+    if not path:
+        return {"exists": False, "filename": "", "size": 0, "mtime": 0}
+    stat = os.stat(path)
+    return {
+        "exists": True,
+        "filename": os.path.basename(path),
+        "size": stat.st_size,
+        "mtime": int(stat.st_mtime),
+        "mixed_exists": os.path.exists(os.path.join(ndir, "audiobook_bgm.mp3")),
+    }
+
+
+@app.post("/api/novels/{novel_id}/bgm")
+async def upload_novel_bgm(novel_id: str, file: UploadFile = File(...)):
+    _index, novel, ndir = _novel_record(novel_id)
+    original = os.path.basename(file.filename or "bgm.mp3")
+    ext = os.path.splitext(original)[1].lower()
+    if ext not in BGM_EXTS:
+        raise HTTPException(status_code=400,
+                            detail="配乐只支持 mp3 / wav / m4a / ogg / flac")
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="配乐文件为空")
+    if len(content) > BGM_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="配乐文件不能超过 200MB")
+    old = _find_bgm(ndir)
+    if old:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    target = os.path.join(ndir, "bgm" + ext)
+    with open(target, "wb") as out:
+        out.write(content)
+    for stale in ("audiobook_bgm.mp3",):
+        try:
+            os.remove(os.path.join(ndir, stale))
+        except OSError:
+            pass
+    _log_event("novel", f"上传广播剧配乐：{novel.get('name', novel_id)}（{original}）")
+    return {"status": "ok", "filename": os.path.basename(target),
+            "size": len(content)}
+
+
+@app.delete("/api/novels/{novel_id}/bgm")
+async def delete_novel_bgm(novel_id: str):
+    _index, _novel, ndir = _novel_record(novel_id)
+    removed = []
+    path = _find_bgm(ndir)
+    for target in ([path] if path else []) + [os.path.join(ndir, "audiobook_bgm.mp3")]:
+        try:
+            os.remove(target)
+            removed.append(os.path.basename(target))
+        except OSError:
+            pass
+    return {"status": "ok", "removed": removed}
+
+
+@app.get("/api/novels/{novel_id}/bgm/audio")
+async def get_novel_bgm_audio(novel_id: str):
+    _index, _novel, ndir = _novel_record(novel_id)
+    path = _find_bgm(ndir)
+    if not path:
+        raise HTTPException(status_code=404, detail="尚未上传配乐")
+    ext = os.path.splitext(path)[1].lower()
+    return FileResponse(path, media_type=BGM_MEDIA_TYPES.get(ext, "application/octet-stream"))
+
+
+@app.get("/api/novels/{novel_id}/bgm/mixed")
+async def get_novel_bgm_mixed(novel_id: str):
+    _index, _novel, ndir = _novel_record(novel_id)
+    path = os.path.join(ndir, "audiobook_bgm.mp3")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="尚未生成配乐版音频")
+    return FileResponse(path, filename="audiobook_bgm.mp3", media_type="audio/mpeg")
+
+
+class BgmMixRequest(BaseModel):
+    volume_db: float = -20.0
+    loop: bool = True
+
+
+@app.post("/api/novels/{novel_id}/bgm/mix")
+async def mix_novel_bgm(novel_id: str, payload: BgmMixRequest):
+    _index, novel, ndir = _novel_record(novel_id)
+    bgm_path = _find_bgm(ndir)
+    if not bgm_path:
+        raise HTTPException(status_code=400, detail="请先上传配乐")
+    voice_path = os.path.join(ndir, "cloned_audiobook.mp3")
+    if not os.path.exists(voice_path):
+        raise HTTPException(status_code=400, detail="还没有合并音频，请先在 STEP 06 合并")
+    if not _BGM_MIX_LOCK.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="配乐正在生成中，请稍候")
+    try:
+        db = max(-40.0, min(0.0, float(payload.volume_db)))
+        gain = 10 ** (db / 20.0)
+        out_path = os.path.join(ndir, "audiobook_bgm.mp3")
+        cmd = ["ffmpeg", "-y", "-i", voice_path]
+        if payload.loop:
+            cmd += ["-stream_loop", "-1"]
+        cmd += [
+            "-i", bgm_path,
+            "-filter_complex",
+            f"[1:a]volume={gain:.6f}[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]",
+            "-map", "[a]", "-c:a", "libmp3lame", "-q:a", "2", out_path,
+        ]
+        proc = subprocess.run(cmd, capture_output=True, timeout=1800)
+        if proc.returncode != 0:
+            tail = (proc.stderr or b"").decode("utf-8", "ignore")[-400:]
+            raise HTTPException(status_code=500, detail=f"配乐混合失败：{tail}")
+        _log_event("novel", f"生成广播剧配乐版：{novel.get('name', novel_id)}（{db:.0f} dB）")
+        return {"status": "ok", "url": f"/api/novels/{novel_id}/bgm/mixed",
+                "volume_db": db, "loop": bool(payload.loop)}
+    finally:
+        _BGM_MIX_LOCK.release()
 
 
 class ChapterParseRequest(BaseModel):
