@@ -1133,8 +1133,9 @@
                          <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(5)">选择章节…</button>
                          <span id="editor-scope-info" class="small text-muted"></span>
                          <span id="editor-page-info" class="vh-range-info ms-auto"></span>
-                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenMergedAudio()">
-                             <i class="fas fa-list me-1"></i>合并音频
+                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenMergedAudio()"
+                                 title="只播放已合并的章节/整本音频，不会重新合并">
+                             <i class="fas fa-headphones me-1"></i>成品试听
                          </button>
                          <div class="d-flex gap-1">
                              <button type="button" class="btn btn-sm btn-secondary" id="editor-prev"
@@ -1227,8 +1228,9 @@
             <div class="card" id="vh-audio-player-card">
                 <div class="card-body">
                     <div class="text-end mb-2">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenMergedAudio()">
-                            <i class="fas fa-list me-1"></i>合并音频列表
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenMergedAudio()"
+                                title="只播放已合并的章节/整本音频，不会重新合并">
+                            <i class="fas fa-headphones me-1"></i>成品试听
                         </button>
                     </div>
                     <div id="audio-player-container" class="text-center" style="display:none;">
@@ -1792,7 +1794,7 @@
     <div class="offcanvas offcanvas-end merged-audio-drawer" tabindex="-1" id="mergedAudioDrawer"
          aria-labelledby="mergedAudioDrawerTitle">
         <div class="offcanvas-header">
-            <h5 class="offcanvas-title" id="mergedAudioDrawerTitle">合并音频</h5>
+            <h5 class="offcanvas-title" id="mergedAudioDrawerTitle">已合并音频</h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
         </div>
         <div class="offcanvas-body d-flex flex-column h-100">
