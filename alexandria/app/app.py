@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.21"
+APP_VERSION = "0.1.22"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -3753,7 +3753,8 @@ def _split_chapters(text, keyword):
         m = re.search(r"第[一二三四五六七八九十百千万零〇两0-9]+[回章节]", title)
         if m and m.start() > 0:
             title = title[m.start():]
-        title = re.sub(r"^(第[一二三四五六七八九十百千万零〇两0-9]+[回章节])(?=\S)", r"\1 ", title)
+        # 只在“回/章”后紧跟文字时补空格，避免出现“第一回 ：”
+        title = re.sub(r"^(第[一二三四五六七八九十百千万零〇两0-9]+[回章节])(?=[\u4e00-\u9fffA-Za-z0-9])", r"\1 ", title)
         body = "\n".join(lines[start + 1:end]).strip()
         chapters.append({"title": title, "text": body})
 
