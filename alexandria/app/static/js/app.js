@@ -5474,7 +5474,7 @@
             vhSetNavActive('workspace');
             vhUpdateWorkspaceHeader();
             vhUpdateStepHead();
-            vhShowStep(VH_STEP, false);
+            vhShowStep(VH_STEP, true);
         }
 
         function vhUpdateWorkspaceHeader() {
@@ -5657,6 +5657,7 @@
                     const u = new URL(location.href);
                     u.searchParams.set('novel', VH_ACTIVE);
                     u.searchParams.set('step', String(VH_STEP));
+                    u.searchParams.delete('tool');
                     history.replaceState(null, '', u);
                 } catch (e) {}
             }
