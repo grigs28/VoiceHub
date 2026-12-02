@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.20"
+APP_VERSION = "0.1.21"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2513,6 +2513,42 @@ async def get_chapter_text(index: int):
     raise HTTPException(status_code=404, detail="章节不存在")
 
 
+class SourceTextUpdate(BaseModel):
+    text: str
+
+
+@app.get("/api/source_text")
+async def get_source_text():
+    state = _load_json_file(os.path.join(ROOT_DIR, "state.json"), {})
+    source = state.get("input_file_path") if isinstance(state, dict) else None
+    if not source or not os.path.exists(source):
+        raise HTTPException(status_code=400, detail="请先选择书籍文件")
+    text = _read_text_auto(source)
+    return {"path": source, "name": os.path.basename(source),
+            "chars": len(text), "text": text}
+
+
+@app.put("/api/source_text")
+async def update_source_text(request: SourceTextUpdate):
+    state = _load_json_file(os.path.join(ROOT_DIR, "state.json"), {})
+    source = state.get("input_file_path") if isinstance(state, dict) else None
+    if not source or not os.path.exists(source):
+        raise HTTPException(status_code=400, detail="请先选择书籍文件")
+    text = request.text or ""
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="原文不能为空")
+    backup = f"{source}.bak-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    try:
+        shutil.copy2(source, backup)
+    except OSError as e:
+        logger.warning(f"备份源文件失败: {e}")
+    with open(source, "w", encoding="utf-8") as f:
+        f.write(text)
+    _log_event("novel", f"编辑原文：{os.path.basename(source)}（{len(text)} 字）")
+    return {"status": "saved", "chars": len(text),
+            "backup": os.path.basename(backup)}
+
+
 @app.put("/api/chapters/{index}")
 async def update_chapter(index: int, request: ChapterUpdateRequest):
     doc = _chapter_doc()
@@ -3713,6 +3749,11 @@ def _split_chapters(text, keyword):
     for n, start in enumerate(starts):
         end = starts[n + 1] if n + 1 < len(starts) else len(lines)
         title = lines[start].strip()
+        # 标题行可能带扫描/网站前缀（如“一鸣扫描，雪儿第二回…”）：从“第X回/章”开始截取
+        m = re.search(r"第[一二三四五六七八九十百千万零〇两0-9]+[回章节]", title)
+        if m and m.start() > 0:
+            title = title[m.start():]
+        title = re.sub(r"^(第[一二三四五六七八九十百千万零〇两0-9]+[回章节])(?=\S)", r"\1 ", title)
         body = "\n".join(lines[start + 1:end]).strip()
         chapters.append({"title": title, "text": body})
 

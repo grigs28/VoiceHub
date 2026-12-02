@@ -3045,7 +3045,14 @@
                 <div class="card-body">
                     <div class="mb-4">
                         <label class="form-label">Select Book/Novel (Text, Markdown, or EPUB)</label>
-                        <input type="file" class="form-control" id="file-upload" accept=".txt,.md,.epub">
+                        <div class="d-flex flex-wrap gap-2 align-items-center">
+                            <input type="file" class="form-control" id="file-upload" accept=".txt,.md,.epub" style="flex:1 1 320px;">
+                            <button type="button" class="btn btn-secondary" id="btn-edit-source"
+                                    onclick="vhOpenSourceEditor()"
+                                    title="查看并编辑当前小说的原始文本，保存后需重新解析章节">
+                                <i class="fas fa-pen-to-square me-1"></i>查看/编辑原文
+                            </button>
+                        </div>
                         <div id="upload-status" class="mt-2"></div>
                     </div>
 
@@ -3908,7 +3915,18 @@
             return new Promise((resolve) => {
                 const body = document.getElementById('confirmModalBody');
                 body.textContent = message;
-                const modal = new bootstrap.Modal(document.getElementById('confirmModal'));
+                const confirmEl = document.getElementById('confirmModal');
+                // 在已有弹窗（如原文编辑器）里调用确认框时，保证确认框在其上方
+                const openCount = document.querySelectorAll('.modal.show').length;
+                const zBase = 1055 + openCount * 20;
+                confirmEl.style.zIndex = String(zBase);
+                const modal = new bootstrap.Modal(confirmEl);
+                setTimeout(() => {
+                    if (!openCount) return;
+                    const backs = document.querySelectorAll('.modal-backdrop');
+                    const last = backs[backs.length - 1];
+                    if (last) last.style.zIndex = String(zBase - 5);
+                }, 30);
                 const okBtn = document.getElementById('confirmModalOk');
                 const cancelBtn = document.getElementById('confirmModalCancel');
 
@@ -4009,6 +4027,15 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(data),
                     signal
+                });
+                await API._handleError(res);
+                return res.json();
+            },
+            put: async (url, data) => {
+                const res = await fetch(url, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
                 });
                 await API._handleError(res);
                 return res.json();
@@ -4444,6 +4471,41 @@
                 showToast('Error saving config: ' + e.message, 'error');
             }
         });
+
+        async function vhOpenSourceEditor() {
+            const modalEl = document.getElementById('sourceEditModal');
+            const area = document.getElementById('source-edit-text');
+            const info = document.getElementById('source-edit-info');
+            const count = document.getElementById('source-edit-count');
+            area.value = '';
+            info.textContent = '加载中…';
+            count.textContent = '';
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            try {
+                const data = await API.get('/api/source_text');
+                area.value = data.text || '';
+                info.textContent = (data.name || '原文') + ' · ' + (data.chars || area.value.length) + ' 字';
+                count.textContent = area.value.length + ' 字';
+            } catch (e) {
+                info.textContent = '读取失败：' + e.message;
+                showToast('读取原文失败：' + e.message, 'error');
+            }
+            area.oninput = () => { count.textContent = area.value.length + ' 字'; };
+        }
+
+        async function vhSaveSourceEditor() {
+            const area = document.getElementById('source-edit-text');
+            if (!await showConfirm('保存会覆盖当前小说的源文件（自动保留 .bak 备份）。现有章节、脚本和音频不会自动更新，保存后请重新解析章节。继续？')) return;
+            try {
+                await API.put('/api/source_text', { text: area.value });
+                showToast('原文已保存，请重新解析章节', 'success', 6000);
+                const statusEl = document.getElementById('upload-status');
+                if (statusEl) statusEl.innerHTML = '<span class="text-info">源文件已编辑，请重新解析章节</span>';
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('sourceEditModal')).hide();
+            } catch (e) {
+                showToast('保存原文失败：' + e.message, 'error');
+            }
+        }
 
         // --- Script Tab ---
         document.getElementById('file-upload').addEventListener('change', async () => {
@@ -10700,6 +10762,29 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
                     <button type="button" class="btn btn-warning" id="merge-start" data-run-task="audio" data-stop-label="停止合并">开始合并</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal fade" id="sourceEditModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">查看 / 编辑原文</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="small text-muted" id="source-edit-info">—</span>
+                        <span class="small text-muted" id="source-edit-count">—</span>
+                    </div>
+                    <textarea id="source-edit-text" class="form-control font-monospace" rows="22"
+                              spellcheck="false" style="font-size:0.85em;"></textarea>
+                    <div class="form-text">保存会覆盖当前小说的源文件，并自动保留 .bak 备份；现有章节、脚本和音频不会自动更新，保存后请重新解析章节。</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" onclick="vhSaveSourceEditor()">保存原文</button>
                 </div>
             </div>
         </div>
