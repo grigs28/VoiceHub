@@ -6843,10 +6843,14 @@
             const step = parseInt(params.get('step') || '0', 10);
             const tool = params.get('tool');
             const validTools = ['designer','dataset-builder','training','preparer','setup'];
-            if (tool && validTools.includes(tool) && wanted === VH_ACTIVE) {
+            // 同时带 tool 和 step 时以 step 为准，避免回到工作台后刷新又被工具页抢走。
+            if (wanted && wanted === VH_ACTIVE && step >= 1 && step <= 6) {
+                VH_STEP = step;
+                vhShowStep(VH_STEP, false);
+            } else if (tool && validTools.includes(tool) && wanted === VH_ACTIVE) {
                 vhShowTool(tool);
             } else if (wanted && wanted === VH_ACTIVE) {
-                VH_STEP = step >= 1 && step <= 6 ? step : vhChooseStep(vhActiveNovel());
+                VH_STEP = vhChooseStep(vhActiveNovel());
                 vhShowStep(VH_STEP, false);
             } else {
                 vhShowLibrary();
