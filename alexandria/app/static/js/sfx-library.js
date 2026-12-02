@@ -2,6 +2,16 @@
 (function () {
     let all = [];
     let activeUrl = '';
+    const SITE_LINKS = {
+        synthetic: {label: '本地合成', url: ''},
+        freesound: {label: 'Freesound', url: 'https://freesound.org/'},
+        ear0: {label: '耳聆网', url: 'https://www.ear0.com/'},
+        pixabay: {label: 'Pixabay', url: 'https://pixabay.com/sound-effects/'},
+        sonilo: {label: 'Sonilo', url: 'https://sonilo.com/'},
+        opengameart: {label: 'OpenGameArt', url: 'https://opengameart.org/'},
+        kenney: {label: 'Kenney', url: 'https://kenney.nl/assets'},
+        openverse: {label: 'Openverse', url: 'https://openverse.org/'}
+    };
 
     function fmtSize(bytes) {
         if (!bytes) return '';
@@ -33,6 +43,17 @@
             '</div>' +
         '</div>';
     }
+    function renderSites() {
+        const box = document.getElementById('sfx-sites');
+        if (!box) return;
+        box.innerHTML = Object.keys(SITE_LINKS).map(key => {
+            const meta = SITE_LINKS[key];
+            if (!meta.url) return '';
+            return '<a class="sfx-site-link" href="' + escapeHtml(meta.url) + '" target="_blank" rel="noopener">' +
+                escapeHtml(meta.label) + '</a>';
+        }).join('');
+    }
+
     function render() {
         const list = document.getElementById('sfx-list');
         if (!list) return;
@@ -45,8 +66,25 @@
             if (!q) return true;
             return ((item.name || '') + ' ' + (item.tags || []).join(' ') + ' ' + (item.path || '')).toLowerCase().includes(q);
         });
-        list.innerHTML = items.length ? items.map(row).join('') :
-            '<div class="sfx-empty">没有匹配的音效。素材目录：/mnt/79-bak/setup/VoiceHub/sfx</div>';
+        if (!items.length) {
+            list.innerHTML = '<div class="sfx-empty">没有匹配的音效。素材目录：/mnt/79-bak/setup/VoiceHub/sfx</div>';
+            highlight();
+            return;
+        }
+        const groups = {};
+        items.forEach(item => {
+            const key = item.site || '未分类';
+            (groups[key] = groups[key] || []).push(item);
+        });
+        list.innerHTML = Object.keys(groups).sort().map(site => {
+            const meta = SITE_LINKS[site];
+            const label = meta ? meta.label : site;
+            const head = meta && meta.url
+                ? '<a class="sfx-site-head-link" href="' + escapeHtml(meta.url) + '" target="_blank" rel="noopener">' +
+                    escapeHtml(label) + ' <i class="fas fa-arrow-up-right-from-square fa-xs"></i></a>'
+                : '<span>' + escapeHtml(label) + '</span>';
+            return '<div class="sfx-site-head">' + head + '</div>' + groups[site].map(row).join('');
+        }).join('');
         highlight();
     }
     function highlight() {
@@ -78,6 +116,7 @@
                     (data.sites || []).map(c => '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>').join('');
                 siteSel.value = cur;
             }
+            renderSites();
             render();
         } catch (e) {
             all = [];
@@ -108,6 +147,7 @@
         const cat = document.getElementById('sfx-category');
         const site = document.getElementById('sfx-site');
         const audio = document.getElementById('sfx-audio');
+        renderSites();
         if (q) q.addEventListener('input', render);
         if (cat) cat.addEventListener('change', render);
         if (site) site.addEventListener('change', render);

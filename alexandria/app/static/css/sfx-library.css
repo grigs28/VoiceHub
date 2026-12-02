@@ -16,3 +16,10 @@
 .sfx-license.by { color:#8a5a1f; border-color:rgba(194,135,43,.45); }
 .sfx-actions { flex:0 0 auto; display:flex; gap:6px; align-items:center; }
 .sfx-empty { padding:24px 12px; text-align:center; color:var(--muted); }
+
+.sfx-sites { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+.sfx-site-link { font-size:11.5px; padding:2px 8px; border:1px solid var(--border); border-radius:999px; color:var(--muted); text-decoration:none; }
+.sfx-site-link:hover { color:var(--teal); border-color:var(--teal); }
+.sfx-site-head { margin:10px 0 4px; font-size:11.5px; font-weight:700; color:var(--muted); letter-spacing:.04em; }
+.sfx-site-head-link { color:var(--muted); text-decoration:none; }
+.sfx-site-head-link:hover { color:var(--teal); }
