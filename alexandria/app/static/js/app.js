@@ -4473,12 +4473,30 @@
             renderChapterList();
         }
 
+        function vhApplyChapterKeyword(value) {
+            if (!value) return;
+            const input = document.getElementById('chapter-keyword');
+            if (input) {
+                input.value = value;
+                input.focus();
+            }
+        }
+
+        function vhSyncChapterKeywordPreset() {
+            const input = document.getElementById('chapter-keyword');
+            const select = document.getElementById('chapter-keyword-preset');
+            if (!input || !select) return;
+            const match = Array.from(select.options).find(opt => opt.value && opt.value === input.value.trim());
+            select.value = match ? match.value : '';
+        }
+
         function applyChapterData(data) {
             if (data && data.status) CHAPTER_META = data;
             CHAPTERS = (data && data.chapters) || [];
             if (data && data.keyword) {
                 document.getElementById('chapter-keyword').value = data.keyword;
             }
+            if (typeof vhSyncChapterKeywordPreset === 'function') vhSyncChapterKeywordPreset();
             if (data) {
                 const titleToggle = document.getElementById('include-chapter-title');
                 if (data.include_chapter_title !== undefined && data.include_chapter_title !== null) {

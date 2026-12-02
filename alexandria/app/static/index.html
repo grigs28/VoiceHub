@@ -490,6 +490,30 @@
                                                title="* 为通配，例如 第*章、卷*、Chapter *。章节模式会把整章一次性送模型解析；分段大小只用于未分章的整本模式。">章节识别关键字</label>
                                         <input type="text" class="form-control form-control-sm" id="chapter-keyword" value="第*章" placeholder="第*章"
                                                title="* 为通配，例如 第*章、卷*、Chapter *。章节模式会把整章一次性送模型解析；分段大小只用于未分章的整本模式。">
+                                        <select class="form-select form-select-sm" id="chapter-keyword-preset"
+                                                style="max-width:180px;" onchange="vhApplyChapterKeyword(this.value)"
+                                                title="选择常用章节关键字，也可以直接编辑左侧输入框">
+                                            <option value="">常用关键字…</option>
+                                            <option value="第*章">第*章</option>
+                                            <option value="*第*章">*第*章（前有装饰）</option>
+                                            <option value="第*回">第*回</option>
+                                            <option value="*第*回">*第*回（前有装饰）</option>
+                                            <option value="第*节">第*节</option>
+                                            <option value="第*卷">第*卷</option>
+                                            <option value="第*集">第*集</option>
+                                            <option value="第*话">第*话</option>
+                                            <option value="第*部">第*部</option>
+                                            <option value="第*篇">第*篇</option>
+                                            <option value="卷*">卷*</option>
+                                            <option value="章*">章*</option>
+                                            <option value="楔子*">楔子*</option>
+                                            <option value="序章*">序章*</option>
+                                            <option value="番外*">番外*</option>
+                                            <option value="尾声*">尾声*</option>
+                                            <option value="第*卷 第*章">第*卷 第*章</option>
+                                            <option value="第*章 第*节">第*章 第*节</option>
+                                            <option value="Chapter *">Chapter *</option>
+                                        </select>
                                     </div>
                                 </div>
                             </div>
