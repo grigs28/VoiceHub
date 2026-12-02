@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.27"
+APP_VERSION = "0.1.28"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -66,6 +66,9 @@ def _novel_json(path, default):
 
 NOVELS_ROOT = os.path.join(DATA_DIR, "novels")
 NOVELS_INDEX = os.path.join(DATA_DIR, "novels.json")
+NOVEL_TYPES = {"single", "multi", "radio_drama", "short_video"}
+NOVEL_TYPE_DEFAULT = "multi"
+
 NOVEL_ITEMS = [
     "chapters.json", "chapter_progress.json", "annotated_script.json",
     "chunks.json", "voice_config.json", "state.json", "config.json",
@@ -142,8 +145,47 @@ def _switch_novel_links(novel_id):
 
 def _novel_source_name(novel_id):
     state = _novel_json(os.path.join(_novel_dir(novel_id), "state.json"), {})
-    path = state.get("input_file_path") if isinstance(state, dict) else None
+    if not isinstance(state, dict):
+        return ""
+    sources = state.get("sources")
+    if isinstance(sources, list) and len(sources) > 1:
+        return f"{len(sources)} 个源文件"
+    path = state.get("input_file_path")
     return os.path.basename(path) if path else ""
+
+
+def _source_entries(novel_id=None):
+    """当前小说（或指定小说）的源文件列表。"""
+    state_path = (os.path.join(_novel_dir(novel_id), "state.json")
+                  if novel_id else os.path.join(ROOT_DIR, "state.json"))
+    state = _load_json_file(state_path, {})
+    if not isinstance(state, dict):
+        return []
+    sources = state.get("sources")
+    if isinstance(sources, list) and sources:
+        entries = [s for s in sources if isinstance(s, dict) and s.get("path")]
+        return sorted(entries, key=lambda s: int(s.get("order") or 0))
+    path = state.get("input_file_path")
+    return [{"path": path, "name": os.path.basename(path), "order": 1}] if path else []
+
+
+def _source_text(novel_id=None):
+    """按顺序拼接全部源文件文本；返回 (names, text)。"""
+    entries = _source_entries(novel_id)
+    names = []
+    parts = []
+    for entry in entries:
+        path = entry.get("path")
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            text = _read_text_auto(path)
+        except OSError:
+            continue
+        if text.strip():
+            parts.append(text.strip())
+            names.append(entry.get("name") or os.path.basename(path))
+    return names, "\n\n".join(parts)
 
 
 def _novel_phase(novel_id):
@@ -271,9 +313,13 @@ def _novel_public(item):
     name = item.get("name") or "未命名小说"
     if name in ("默认小说", "未命名小说") and source:
         name = os.path.splitext(source)[0] or name
+    ntype = item.get("type") or NOVEL_TYPE_DEFAULT
+    if ntype not in NOVEL_TYPES:
+        ntype = NOVEL_TYPE_DEFAULT
     return {
         "id": nid,
         "name": name,
+        "type": ntype,
         "source_file": source,
         "created_at": item.get("created_at", ""),
         "updated_at": item.get("updated_at", ""),
@@ -289,7 +335,8 @@ def ensure_novels():
         os.makedirs(_novel_dir(nid), exist_ok=True)
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         index = {"active": nid, "novels": [{
-            "id": nid, "name": "默认小说", "created_at": now, "updated_at": now,
+            "id": nid, "name": "默认小说", "type": NOVEL_TYPE_DEFAULT,
+            "created_at": now, "updated_at": now,
             "source_file": "",
         }]}
         _save_novels_index(index)
@@ -1781,6 +1828,7 @@ async def read_favicon():
 
 class NovelCreateRequest(BaseModel):
     name: str = ""
+    type: Optional[str] = None
 
 
 class NovelRenameRequest(BaseModel):
@@ -1815,11 +1863,14 @@ async def get_novel_advanced_config(novel_id: str):
 async def create_novel(request: NovelCreateRequest):
     index = _novels_index()
     name = (request.name or "").strip() or "未命名小说"
+    ntype = (request.type or NOVEL_TYPE_DEFAULT).strip()
+    if ntype not in NOVEL_TYPES:
+        ntype = NOVEL_TYPE_DEFAULT
     nid = _new_novel_id(name)
     os.makedirs(_novel_dir(nid), exist_ok=True)
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     index["novels"].append({
-        "id": nid, "name": name, "created_at": now,
+        "id": nid, "name": name, "type": ntype, "created_at": now,
         "updated_at": now, "source_file": "",
     })
     _ensure_novel_config(nid)
@@ -2384,6 +2435,13 @@ async def upload_file(file: UploadFile = File(...)):
                 pass
 
     state["input_file_path"] = file_path
+    state["sources"] = [{
+        "id": uuid.uuid4().hex[:8],
+        "name": original,
+        "path": file_path,
+        "size": os.path.getsize(file_path),
+        "order": 1,
+    }]
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
 
@@ -2396,6 +2454,85 @@ async def upload_file(file: UploadFile = File(...)):
     _update_active_novel(**fields)
     _log_event("novel", f"上传源文件：{original} → {os.path.basename(file_path)}")
     return {"filename": os.path.basename(file_path), "path": file_path}
+
+@app.post("/api/novels/{novel_id}/sources")
+async def upload_novel_sources(novel_id: str, files: List[UploadFile] = File(...)):
+    """给指定小说上传多个源文件（创建作品时使用，按上传顺序拼接）。"""
+    index = _novels_index()
+    novel = next((n for n in index["novels"] if n.get("id") == novel_id), None)
+    if not novel:
+        raise HTTPException(status_code=404, detail="小说不存在")
+    ndir = _novel_dir(novel_id)
+    updir = os.path.join(ndir, "uploads")
+    os.makedirs(updir, exist_ok=True)
+    state_path = os.path.join(ndir, "state.json")
+    state = _load_json_file(state_path, {})
+    if not isinstance(state, dict):
+        state = {}
+    sources = state.get("sources") if isinstance(state.get("sources"), list) else []
+    if not sources and state.get("input_file_path"):
+        sources = [{"id": uuid.uuid4().hex[:8],
+                    "name": os.path.basename(state["input_file_path"]),
+                    "path": state["input_file_path"],
+                    "size": 0, "order": 1}]
+    next_order = max([int(s.get("order") or 0) for s in sources] or [0]) + 1
+    saved = []
+    for upload in files:
+        original = os.path.basename(upload.filename or "upload.txt")
+        ext = os.path.splitext(original)[1].lower()
+        if ext not in (".txt", ".md", ".epub"):
+            raise HTTPException(status_code=400,
+                                detail=f"只支持 .txt / .md / .epub 文件：{original}")
+        stem = _sanitize_name(os.path.splitext(original)[0])[:60] or "upload"
+        safe_name = f"{stem}_{uuid.uuid4().hex[:8]}{ext}"
+        file_path = _safe_join(updir, safe_name)
+        content = await upload.read()
+        with open(file_path, "wb") as out:
+            out.write(content)
+        if ext == ".epub":
+            try:
+                text = extract_epub_text(file_path)
+            except Exception as e:
+                try:
+                    os.remove(file_path)
+                except OSError:
+                    pass
+                raise HTTPException(status_code=400,
+                                    detail=f"EPUB 处理失败：{original}：{e}")
+            if not text.strip():
+                try:
+                    os.remove(file_path)
+                except OSError:
+                    pass
+                raise HTTPException(status_code=400,
+                                    detail=f"EPUB 没有可读文本：{original}")
+            txt_path = _safe_join(updir, os.path.splitext(safe_name)[0] + ".txt")
+            with open(txt_path, "w", encoding="utf-8") as f:
+                f.write(text)
+            file_path = txt_path
+        entry = {
+            "id": uuid.uuid4().hex[:8],
+            "name": original,
+            "path": file_path,
+            "size": os.path.getsize(file_path),
+            "order": next_order,
+        }
+        next_order += 1
+        saved.append(entry)
+    sources.extend(saved)
+    state["sources"] = sources
+    state["input_file_path"] = sources[0]["path"]
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
+    if sources:
+        novel["source_file"] = os.path.basename(sources[0]["path"])
+        novel["updated_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if saved and novel.get("name") in ("", "默认小说", "未命名小说"):
+            novel["name"] = os.path.splitext(saved[0]["name"])[0][:100] or novel["name"]
+        _save_novels_index(index)
+    _log_event("novel", f"上传源文件：{novel.get('name', novel_id)}（{len(saved)} 个）")
+    return {"status": "ok", "sources": sources}
+
 
 class ChapterParseRequest(BaseModel):
     keyword: str = "第*章"
@@ -2448,15 +2585,16 @@ async def list_chapters():
 async def parse_chapters(request: ChapterParseRequest):
     state = _load_json_file(os.path.join(ROOT_DIR, "state.json"), {})
     source = state.get("input_file_path") if isinstance(state, dict) else None
-    if not source or not os.path.exists(source):
+    names, text = _source_text()
+    if not text.strip():
         raise HTTPException(status_code=400, detail="请先选择书籍文件")
 
-    text = _read_text_auto(source)
     chapters = _split_chapters(text, request.keyword)
+    source_label = names[0] if len(names) == 1 else f"{len(names)} 个源文件"
     if not chapters and not request.allow_single:
         _log_event("chapters", f"解析章节：未识别到章节（关键字「{request.keyword or '第*章'}」）")
         return {"status": "no_chapters", "keyword": request.keyword or "第*章",
-                "source": os.path.basename(source)}
+                "source": source_label}
     if not chapters:
         body = text.strip()
         chapters = [{"index": 1, "title": "全文", "text": body,
@@ -2469,7 +2607,7 @@ async def parse_chapters(request: ChapterParseRequest):
             include_title = bool(old.get("include_chapter_title", False))
         else:
             include_title = True
-    doc = {"keyword": request.keyword or "第*章", "source": source,
+    doc = {"keyword": request.keyword or "第*章", "source": source_label,
            "include_chapter_title": bool(include_title),
            "chapters": chapters}
     with _CHAPTERS_LOCK:
@@ -2521,10 +2659,11 @@ class SourceTextUpdate(BaseModel):
 async def get_source_text():
     state = _load_json_file(os.path.join(ROOT_DIR, "state.json"), {})
     source = state.get("input_file_path") if isinstance(state, dict) else None
-    if not source or not os.path.exists(source):
+    names, text = _source_text()
+    if not text.strip():
         raise HTTPException(status_code=400, detail="请先选择书籍文件")
-    text = _read_text_auto(source)
-    return {"path": source, "name": os.path.basename(source),
+    label = names[0] if len(names) == 1 else f"{len(names)} 个源文件"
+    return {"path": source or "", "name": label,
             "chars": len(text), "text": text}
 
 
@@ -2532,6 +2671,10 @@ async def get_source_text():
 async def update_source_text(request: SourceTextUpdate):
     state = _load_json_file(os.path.join(ROOT_DIR, "state.json"), {})
     source = state.get("input_file_path") if isinstance(state, dict) else None
+    entries = _source_entries()
+    if len(entries) > 1:
+        raise HTTPException(status_code=400,
+                            detail="当前小说有多个源文件，暂不支持整体编辑；请分别编辑或先合并源文件")
     if not source or not os.path.exists(source):
         raise HTTPException(status_code=400, detail="请先选择书籍文件")
     text = request.text or ""

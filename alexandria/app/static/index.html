@@ -1191,17 +1191,94 @@
         .vh-novel-card {
             display: flex;
             flex-direction: column;
-            gap: 8px;
-            padding: 14px 16px;
+            gap: 10px;
+            padding: 16px 18px;
             background: var(--surface);
             border: 1px solid var(--border);
-            border-radius: 8px;
+            border-radius: 14px;
             color: inherit;
             cursor: pointer;
             overflow: hidden;
+            box-shadow: 0 4px 16px -12px rgba(0, 0, 0, 0.55);
             transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
         }
-        .vh-novel-card:hover { border-color: var(--teal); }
+        .vh-novel-card:hover {
+            border-color: var(--teal);
+            transform: translateY(-1px);
+            box-shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.65);
+        }
+        .vh-novel-title-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            padding-right: 52px;
+        }
+        .vh-novel-title-row h3 { flex: 1 1 auto; }
+        .vh-type-chip {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 9px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            font-size: var(--fs-tag);
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            color: var(--muted);
+            background: var(--surface-alt);
+            white-space: nowrap;
+        }
+        .vh-type-radio_drama { color: #f3c97e; border-color: rgba(240, 180, 92, 0.45); background: rgba(240, 180, 92, 0.12); }
+        .vh-type-multi { color: var(--teal); border-color: rgba(45, 212, 191, 0.45); background: rgba(45, 212, 191, 0.12); }
+        .vh-type-single { color: #93c5fd; border-color: rgba(147, 197, 253, 0.45); background: rgba(147, 197, 253, 0.12); }
+        .vh-type-short_video { color: #fca5a5; border-color: rgba(252, 165, 165, 0.45); background: rgba(252, 165, 165, 0.12); }
+        .vh-create-types {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .vh-create-type {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 4px;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: var(--surface);
+            color: var(--ink);
+            text-align: left;
+        }
+        .vh-create-type small { color: var(--muted); font-size: var(--fs-hint); }
+        .vh-create-type.active {
+            border-color: var(--teal);
+            background: rgba(45, 212, 191, 0.1);
+            box-shadow: inset 0 0 0 1px var(--teal);
+        }
+        .vh-create-drop {
+            border: 1px dashed var(--border-strong);
+            border-radius: 12px;
+            padding: 18px;
+            text-align: center;
+            color: var(--muted);
+            cursor: pointer;
+            transition: border-color 140ms ease, background-color 140ms ease;
+        }
+        .vh-create-drop:hover, .vh-create-drop.dragover {
+            border-color: var(--teal);
+            background: rgba(45, 212, 191, 0.06);
+            color: var(--teal);
+        }
+        .vh-create-file {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 10px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface);
+        }
+        .vh-create-file .name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .vh-novel-card.active,
         .vh-novel-card:active {
             background: var(--surface-alt);
@@ -2698,10 +2775,9 @@
                     <p class="vh-library-sub">管理已上传的小说，按已完成阶段继续拆分章节、生成脚本与角色音色。</p>
                 </div>
                 <div class="d-flex gap-2">
-                    <button class="btn btn-primary" onclick="document.getElementById('novel-import-file').click()">
-                        <i class="fas fa-plus me-1"></i>导入小说
+                    <button class="btn btn-primary" onclick="vhOpenCreateNovel()">
+                        <i class="fas fa-plus me-1"></i>创建作品
                     </button>
-                    <input type="file" id="novel-import-file" accept=".txt,.md,.epub" style="display:none;" onchange="vhImportNovel(this)">
                 </div>
             </div>
             <div class="vh-stats">
@@ -3113,26 +3189,6 @@
                                     <button id="chapter-next" class="btn btn-sm btn-outline-secondary ms-2" type="button">下一页</button>
                                 </div>
                             </div>
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" id="single-speaker-toggle">
-                            <label class="form-check-label" for="single-speaker-toggle">
-                                Single speaker mode <span class="text-muted">— skip the LLM, narrate the whole text with one voice</span>
-                            </label>
-                        </div>
-                        <div id="single-speaker-options" class="mt-2 ps-4" style="display:none;">
-                            <div class="input-group input-group-sm mb-1">
-                                <span class="input-group-text" style="min-width:130px;">Speaker name</span>
-                                <input type="text" class="form-control" id="single-speaker-name" value="Narrator">
-                            </div>
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text" style="min-width:130px;">Voice direction</span>
-                                <input type="text" class="form-control" id="single-speaker-instruct" value="Neutral narration.">
-                            </div>
-                            <small class="text-muted">Useful for first-person memoirs, non-fiction, or anything without distinct characters.</small>
                         </div>
                     </div>
 
@@ -4523,14 +4579,6 @@
             }
         });
 
-        document.getElementById('single-speaker-toggle').addEventListener('change', (e) => {
-            const on = e.target.checked;
-            document.getElementById('single-speaker-options').style.display = on ? '' : 'none';
-            document.getElementById('btn-gen-script-hint').textContent = on
-                ? 'Skips the LLM. Splits the book at paragraph boundaries and attributes every chunk to one speaker.'
-                : 'Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.';
-        });
-
         async function startScriptGeneration(regenerate) {
             const fileInput = document.getElementById('file-upload');
             const statusEl = document.getElementById('upload-status');
@@ -4543,13 +4591,8 @@
                 return;
             }
 
-            const singleSpeaker = document.getElementById('single-speaker-toggle').checked;
-            const body = { single_speaker: singleSpeaker };
-            if (singleSpeaker) {
-                body.speaker_name = document.getElementById('single-speaker-name').value.trim() || 'Narrator';
-                body.instruct = document.getElementById('single-speaker-instruct').value.trim() || 'Neutral narration.';
-            }
-            if (!singleSpeaker && CHAPTER_META && CHAPTER_META.status === 'ok') {
+            const body = {};
+            if (CHAPTER_META && CHAPTER_META.status === 'ok') {
                 const selected = CHAPTERS.filter(c => c.selected).map(c => c.index);
                 if (!selected.length) {
                     showToast('请至少选择一个章节', 'warning');
@@ -9251,6 +9294,8 @@
                 const pipeThis = VH_PIPELINE.running && VH_PIPELINE.novel_id === n.id;
                 const pipeBusy = VH_PIPELINE.running;
                 const canRun = !!(n.source_file || n.chapter_count);
+                const ntype = n.type || 'multi';
+                const typeLabel = VH_TYPE_LABELS[ntype] || VH_TYPE_LABELS.multi;
                 const pills = [1,2,3,4,5,6].map(i => {
                     const cls = (Array.isArray(n.step_done) && n.step_done[i - 1]) ? 'done' : (i === vhChooseStep(n) ? 'active' : '');
                     return '<span class="vh-stage-pill ' + cls + '">' + i + ' ' + VH_STEP_LABELS[i] + '</span>';
@@ -9260,7 +9305,8 @@
                     '<button type="button" class="vh-card-icon" title="重命名小说" aria-label="重命名小说" onclick="event.stopPropagation();vhRenameNovel(\'' + n.id + '\')"><i class="fas fa-pen"></i></button>' +
                     '<button type="button" class="vh-card-icon is-danger" title="删除小说" aria-label="删除小说" onclick="event.stopPropagation();vhDeleteNovel(\'' + n.id + '\')"><i class="fas fa-trash"></i></button>' +
                     '</div>' +
-                    '<h3>' + escapeHtml(n.name || '未命名小说') + '</h3>' +
+                    '<div class="vh-novel-title-row"><h3>' + escapeHtml(n.name || '未命名作品') + '</h3>' +
+                    '<span class="vh-type-chip vh-type-' + escapeHtml(ntype) + '">' + escapeHtml(typeLabel) + '</span></div>' +
                     '<div class="vh-novel-file">' + escapeHtml(n.source_file || '未上传源文件') + '</div>' +
                     '<div class="vh-novel-meta"><span>' + (n.chapter_count || 0) + ' 章</span>' +
                     '<span>' + (n.script_entries || 0) + ' 条脚本</span>' +
@@ -9683,6 +9729,116 @@
                 showToast('已重命名：' + name, 'success');
             } catch (e) {
                 showToast('重命名失败：' + e.message, 'error');
+            }
+        }
+
+        const VH_TYPE_LABELS = {
+            single: '单播',
+            multi: '多播',
+            radio_drama: '广播剧',
+            short_video: '短视频'
+        };
+        let VH_CREATE_TYPE = 'radio_drama';
+        let VH_CREATE_FILES = [];
+
+        function vhOpenCreateNovel() {
+            VH_CREATE_TYPE = 'radio_drama';
+            VH_CREATE_FILES = [];
+            const nameEl = document.getElementById('vh-create-name');
+            if (nameEl) nameEl.value = '';
+            const fileEl = document.getElementById('vh-create-file');
+            if (fileEl) fileEl.value = '';
+            vhRenderCreateTypes();
+            vhRenderCreateFiles();
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('createNovelModal')).show();
+        }
+
+        function vhSetCreateType(type) {
+            if (!VH_TYPE_LABELS[type]) return;
+            VH_CREATE_TYPE = type;
+            vhRenderCreateTypes();
+        }
+
+        function vhRenderCreateTypes() {
+            document.querySelectorAll('#createNovelModal .vh-create-type').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.type === VH_CREATE_TYPE);
+            });
+        }
+
+        function vhCreateFileInput(input) {
+            vhAddCreateFiles(input.files);
+            input.value = '';
+        }
+
+        function vhCreateDrop(event, el) {
+            event.preventDefault();
+            el.classList.remove('dragover');
+            vhAddCreateFiles(event.dataTransfer ? event.dataTransfer.files : null);
+        }
+
+        function vhAddCreateFiles(fileList) {
+            if (!fileList) return;
+            Array.from(fileList).forEach(file => {
+                const ext = (file.name.split('.').pop() || '').toLowerCase();
+                if (!['txt', 'md', 'epub'].includes(ext)) {
+                    showToast('只支持 TXT / Markdown / EPUB：' + file.name, 'warning');
+                    return;
+                }
+                VH_CREATE_FILES.push(file);
+            });
+            vhRenderCreateFiles();
+        }
+
+        function vhRenderCreateFiles() {
+            const box = document.getElementById('vh-create-file-list');
+            if (!box) return;
+            if (!VH_CREATE_FILES.length) {
+                box.innerHTML = '<span class="text-muted">未选择文件，可跳过直接创建</span>';
+                return;
+            }
+            box.innerHTML = VH_CREATE_FILES.map((file, i) =>
+                '<div class="vh-create-file">' +
+                '<span class="text-muted">' + (i + 1) + '.</span>' +
+                '<span class="name" title="' + escapeHtml(file.name) + '">' + escapeHtml(file.name) + '</span>' +
+                '<span class="text-muted">' + formatBytes(file.size) + '</span>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhRemoveCreateFile(' + i + ')">移除</button>' +
+                '</div>').join('');
+        }
+
+        function vhRemoveCreateFile(index) {
+            VH_CREATE_FILES.splice(index, 1);
+            vhRenderCreateFiles();
+        }
+
+        async function vhCreateNovel(skip) {
+            const files = skip ? [] : VH_CREATE_FILES.slice();
+            const nameInput = document.getElementById('vh-create-name');
+            let name = (nameInput ? nameInput.value : '').trim();
+            if (!name && files.length) {
+                name = files[0].name.replace(/\.[^.]+$/, '');
+            }
+            try {
+                const created = await API.post('/api/novels', {
+                    name: name || '未命名作品',
+                    type: VH_CREATE_TYPE
+                });
+                const id = created.novel.id;
+                if (files.length) {
+                    const fd = new FormData();
+                    files.forEach(file => fd.append('files', file));
+                    const res = await fetch('/api/novels/' + encodeURIComponent(id) + '/sources', {
+                        method: 'POST', body: fd
+                    });
+                    await API._handleError(res);
+                }
+                await API.post('/api/novels/' + encodeURIComponent(id) + '/open', {});
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('createNovelModal')).hide();
+                window.location.href = location.pathname + '?novel=' +
+                    encodeURIComponent(id) + '&step=2';
+            } catch (e) {
+                showToast('创建失败：' + e.message, 'error', 8000);
             }
         }
 
@@ -10788,6 +10944,57 @@
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
                     <button type="button" class="btn btn-warning" id="merge-start" data-run-task="audio" data-stop-label="停止合并">开始合并</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal fade" id="createNovelModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">创建作品</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label">作品类型</label>
+                    <div class="vh-create-types mb-3">
+                        <button type="button" class="vh-create-type" data-type="single" onclick="vhSetCreateType('single')">
+                            <strong>单播</strong><small>一人朗读</small>
+                        </button>
+                        <button type="button" class="vh-create-type" data-type="multi" onclick="vhSetCreateType('multi')">
+                            <strong>多播</strong><small>多角色有声书</small>
+                        </button>
+                        <button type="button" class="vh-create-type active" data-type="radio_drama" onclick="vhSetCreateType('radio_drama')">
+                            <strong>广播剧</strong><small>多人演绎 + 音效</small>
+                        </button>
+                        <button type="button" class="vh-create-type" data-type="short_video" onclick="vhSetCreateType('short_video')">
+                            <strong>短视频</strong><small>配音 + 字幕/分镜</small>
+                        </button>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="vh-create-name">作品名称</label>
+                        <input type="text" class="form-control" id="vh-create-name" placeholder="可选，默认取文件名">
+                    </div>
+                    <div>
+                        <label class="form-label">源文件（可跳过，支持多文件）</label>
+                        <div class="vh-create-drop" id="vh-create-drop"
+                             onclick="document.getElementById('vh-create-file').click()"
+                             ondragover="event.preventDefault(); this.classList.add('dragover');"
+                             ondragleave="this.classList.remove('dragover');"
+                             ondrop="vhCreateDrop(event, this)">
+                            <i class="fas fa-cloud-arrow-up me-1"></i>
+                            拖入 TXT / Markdown / EPUB，或点击选择文件
+                            <input type="file" id="vh-create-file" accept=".txt,.md,.epub" multiple
+                                   style="display:none;" onclick="event.stopPropagation()"
+                                   onchange="vhCreateFileInput(this)">
+                        </div>
+                        <div id="vh-create-file-list" class="d-flex flex-column gap-1 mt-2 small"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-outline-secondary" onclick="vhCreateNovel(true)">跳过文件直接创建</button>
+                    <button type="button" class="btn btn-primary" onclick="vhCreateNovel(false)">创建作品</button>
                 </div>
             </div>
         </div>
