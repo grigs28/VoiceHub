@@ -21,7 +21,7 @@
             </button>
         </div>
         <nav class="vh-nav" aria-label="主菜单">
-            <button type="button" class="vh-nav-item active" data-nav="library" onclick="vhShowLibrary()"><i class="fas fa-layer-group"></i>我的小说</button>
+            <button type="button" class="vh-nav-item active" data-nav="library" onclick="vhShowLibrary()"><i class="fas fa-layer-group"></i>我的作品</button>
             <button type="button" class="vh-nav-item" data-nav="workspace" onclick="vhShowWorkspace()"><i class="fas fa-pen-nib"></i>工作台</button>
             <div class="vh-nav-label">高级工具</div>
             <button type="button" class="vh-nav-item" data-nav="designer" onclick="vhShowTool('designer')"><i class="fas fa-wand-magic-sparkles"></i>音色设计</button>
@@ -106,9 +106,9 @@
         <section id="library-view" class="vh-library">
             <div class="vh-library-head">
                 <div>
-                    <div class="vh-kicker">我的小说</div>
-                    <h1 class="vh-library-title">小说制作总览</h1>
-                    <p class="vh-library-sub">管理已上传的小说，按已完成阶段继续拆分章节、生成脚本与角色音色。</p>
+                    <div class="vh-kicker">作品库</div>
+                    <h1 class="vh-library-title">作品总览</h1>
+                    <p class="vh-library-sub">管理已创建的作品，按已完成阶段继续拆分章节、生成脚本与角色音色。</p>
                 </div>
                 <div class="d-flex gap-2">
                     <button class="btn btn-primary" onclick="vhOpenCreateNovel()">
@@ -117,13 +117,13 @@
                 </div>
             </div>
             <div class="vh-stats">
-                <div class="vh-stat"><span class="vh-stat-label">小说总数</span><span class="vh-stat-value" id="vh-stat-total">—</span><span class="vh-stat-hint">已上传的小说</span></div>
+                <div class="vh-stat"><span class="vh-stat-label">作品总数</span><span class="vh-stat-value" id="vh-stat-total">—</span><span class="vh-stat-hint">已创建的作品</span></div>
                 <div class="vh-stat"><span class="vh-stat-label">进行中</span><span class="vh-stat-value" id="vh-stat-active">—</span><span class="vh-stat-hint">有任务或未完成的阶段</span></div>
-                <div class="vh-stat"><span class="vh-stat-label">本月新增</span><span class="vh-stat-value" id="vh-stat-month">—</span><span class="vh-stat-hint">本月导入</span></div>
-                <div class="vh-stat"><span class="vh-stat-label">完成率</span><span class="vh-stat-value" id="vh-stat-rate">—</span><span class="vh-stat-hint">已完成合并的小说</span></div>
+                <div class="vh-stat"><span class="vh-stat-label">本月新增</span><span class="vh-stat-value" id="vh-stat-month">—</span><span class="vh-stat-hint">本月创建</span></div>
+                <div class="vh-stat"><span class="vh-stat-label">完成率</span><span class="vh-stat-value" id="vh-stat-rate">—</span><span class="vh-stat-hint">已完成合并的作品</span></div>
             </div>
             <div class="vh-library-toolbar">
-                <input type="search" class="form-control form-control-sm" id="vh-novel-search" placeholder="搜索小说名或文件名" style="max-width:300px;" oninput="vhRenderNovels()">
+                <input type="search" class="form-control form-control-sm" id="vh-novel-search" placeholder="搜索作品名或文件名" style="max-width:300px;" oninput="vhRenderNovels()">
                 <button class="btn btn-sm btn-outline-secondary" onclick="vhLoadNovels()">刷新</button>
             </div>
             <div class="vh-novel-grid" id="vh-novel-grid"></div>
@@ -131,7 +131,7 @@
 
         <section id="workspace-head" style="display:none;">
             <div class="vh-workspace-head">
-                <button class="vh-back" onclick="vhShowLibrary()"><i class="fas fa-arrow-left me-1"></i>我的小说</button>
+                <button class="vh-back" onclick="vhShowLibrary()"><i class="fas fa-arrow-left me-1"></i>我的作品</button>
                 <div>
                     <div class="vh-workspace-title-row">
                         <h2 class="vh-novel-title" id="vh-workspace-title">—</h2>
@@ -470,7 +470,7 @@
                             <input type="file" class="form-control" id="file-upload" accept=".txt,.md,.epub" style="flex:1 1 320px;">
                             <button type="button" class="btn btn-secondary" id="btn-edit-source"
                                     onclick="vhOpenSourceEditor()"
-                                    title="查看并编辑当前小说的原始文本，保存后需重新解析章节">
+                                    title="查看并编辑当前作品的原始文本，保存后需重新解析章节">
                                 <i class="fas fa-pen-to-square me-1"></i>查看/编辑原文
                             </button>
                         </div>
@@ -1454,7 +1454,7 @@
                     </div>
                     <textarea id="source-edit-text" class="form-control font-monospace" rows="22"
                               spellcheck="false" style="font-size:0.85em;"></textarea>
-                    <div class="form-text">保存会覆盖当前小说的源文件，并自动保留 .bak 备份；现有章节、脚本和音频不会自动更新，保存后请重新解析章节。</div>
+                    <div class="form-text">保存会覆盖当前作品的源文件，并自动保留 .bak 备份；现有章节、脚本和音频不会自动更新，保存后请重新解析章节。</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
@@ -1468,8 +1468,8 @@
             <h5 class="offcanvas-title" id="promptDrawerTitle">提示词设置（高级）</h5>
             <div class="d-flex align-items-center gap-2">
                 <button type="button" class="vh-drawer-copy" id="prompt-copy-btn"
-                        title="从其他小说复制提示词和高级设置"
-                        aria-label="从其他小说复制提示词和高级设置"
+                        title="从其他作品复制提示词和高级设置"
+                        aria-label="从其他作品复制提示词和高级设置"
                         onclick="vhOpenPromptCopy()">
                     <i class="fas fa-copy"></i><span>复制</span>
                 </button>
@@ -1512,14 +1512,14 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body">
-                    <label class="form-label" for="prompt-copy-search">搜索小说</label>
+                    <label class="form-label" for="prompt-copy-search">搜索作品</label>
                     <div class="input-group mb-2">
                         <span class="input-group-text"><i class="fas fa-search"></i></span>
                         <input type="search" class="form-control" id="prompt-copy-search"
-                               placeholder="输入小说名或目录 ID"
+                               placeholder="输入作品名或目录 ID"
                                oninput="vhRenderPromptCopySources()">
                     </div>
-                    <label class="form-label" for="prompt-copy-source">从其他小说复制</label>
+                    <label class="form-label" for="prompt-copy-source">从其他作品复制</label>
                     <select class="form-select" id="prompt-copy-source"></select>
                     <div class="form-text mt-1" id="prompt-copy-count"></div>
                     <div class="form-text mt-2">
@@ -1716,7 +1716,7 @@
             <section class="vh-settings-section">
                 <h6>存储目录</h6>
                 <div class="vh-settings-row"><span>数据目录</span><code class="vh-settings-value" id="sd-storage-data">—</code></div>
-                <div class="vh-settings-row"><span>小说目录</span><code class="vh-settings-value" id="sd-storage-host">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-host')">复制</button></div>
+                <div class="vh-settings-row"><span>作品目录</span><code class="vh-settings-value" id="sd-storage-host">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-host')">复制</button></div>
                 <div class="vh-settings-row"><span>上传目录</span><code class="vh-settings-value" id="sd-storage-uploads">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-uploads')">复制</button></div>
                 <div class="vh-settings-row"><span>分段音频</span><code class="vh-settings-value" id="sd-storage-audio">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-audio')">复制</button></div>
                 <div class="vh-settings-row"><span>设计音色</span><code class="vh-settings-value" id="sd-storage-designed">—</code><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCopySetting('sd-storage-designed')">复制</button></div>
@@ -1739,7 +1739,7 @@
                     <div class="progress" style="height:8px;"><div class="progress-bar" id="sd-root-disk-bar" style="width:0%"></div></div>
                     <div class="vh-range-info mt-1" id="sd-root-disk-text">—</div>
                 </div>
-                <p class="form-text mb-0">目录为当前活动小说路径，切换小说会变化；Docker 数据与发布包为宿主路径。均只读展示，如需迁移请调整部署 volume。</p>
+                <p class="form-text mb-0">目录为当前活动作品路径，切换作品会变化；Docker 数据与发布包为宿主路径。均只读展示，如需迁移请调整部署 volume。</p>
             </section>
 
             <section class="vh-settings-section">

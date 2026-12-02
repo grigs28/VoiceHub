@@ -603,7 +603,7 @@
 
         async function vhSaveSourceEditor() {
             const area = document.getElementById('source-edit-text');
-            if (!await showConfirm('保存会覆盖当前小说的源文件（自动保留 .bak 备份）。现有章节、脚本和音频不会自动更新，保存后请重新解析章节。继续？')) return;
+            if (!await showConfirm('保存会覆盖当前作品的源文件（自动保留 .bak 备份）。现有章节、脚本和音频不会自动更新，保存后请重新解析章节。继续？')) return;
             try {
                 await API.put('/api/source_text', { text: area.value });
                 showToast('原文已保存，请重新解析章节', 'success', 6000);
@@ -5038,7 +5038,7 @@
             design: '音色设计',
             preparer: '预处理',
             batch_preparer: '批量预处理',
-            novel: '小说管理',
+            novel: '作品管理',
             chapters: '章节处理',
             script_edit: '脚本编辑',
             voice_config: '音色配置',
@@ -5355,7 +5355,7 @@
                 vhUpdateWorkspaceHeader();
             } catch (e) {
                 const grid = document.getElementById('vh-novel-grid');
-                if (grid) grid.innerHTML = '<div class="text-danger small">加载小说失败：' + escapeHtml(e.message) + '</div>';
+                if (grid) grid.innerHTML = '<div class="text-danger small">加载作品失败：' + escapeHtml(e.message) + '</div>';
             }
         }
 
@@ -5380,7 +5380,7 @@
             document.getElementById('vh-stat-month').textContent = month;
             document.getElementById('vh-stat-rate').textContent = total ? Math.round(done / total * 100) + '%' : '0%';
             if (!list.length) {
-                grid.innerHTML = '<div class="text-muted small">还没有小说，点击「导入小说」开始。</div>';
+                grid.innerHTML = '<div class="text-muted small">还没有作品，点击「创建作品」开始。</div>';
                 return;
             }
             grid.innerHTML = list.map(n => {
@@ -5396,8 +5396,8 @@
                 }).join('');
                 return '<article class="vh-novel-card" onclick="vhOpenNovel(\'' + n.id + '\')">' +
                     '<div class="vh-novel-card-tools">' +
-                    '<button type="button" class="vh-card-icon" title="重命名小说" aria-label="重命名小说" onclick="event.stopPropagation();vhRenameNovel(\'' + n.id + '\')"><i class="fas fa-pen"></i></button>' +
-                    '<button type="button" class="vh-card-icon is-danger" title="删除小说" aria-label="删除小说" onclick="event.stopPropagation();vhDeleteNovel(\'' + n.id + '\')"><i class="fas fa-trash"></i></button>' +
+                    '<button type="button" class="vh-card-icon" title="重命名作品" aria-label="重命名作品" onclick="event.stopPropagation();vhRenameNovel(\'' + n.id + '\')"><i class="fas fa-pen"></i></button>' +
+                    '<button type="button" class="vh-card-icon is-danger" title="删除作品" aria-label="删除作品" onclick="event.stopPropagation();vhDeleteNovel(\'' + n.id + '\')"><i class="fas fa-trash"></i></button>' +
                     '</div>' +
                     '<div class="vh-novel-title-row"><h3>' + escapeHtml(n.name || '未命名作品') + '</h3>' +
                     '<span class="vh-type-chip vh-type-' + escapeHtml(ntype) + '">' + escapeHtml(typeLabel) + '</span></div>' +
@@ -5465,7 +5465,7 @@
             const t = document.getElementById('vh-workspace-title');
             const sub = document.getElementById('vh-workspace-sub');
             const stats = document.getElementById('vh-workspace-stats');
-            if (t) t.textContent = n.name || '未命名小说';
+            if (t) t.textContent = n.name || '未命名作品';
             if (sub) sub.textContent = (n.source_file ? '源文件：' + n.source_file + ' · ' : '') + (n.chapter_count || 0) + ' 章';
             if (stats) stats.textContent = '脚本 ' + (n.script_entries || 0) + ' 条 · 分段 ' + (n.chunk_done || 0) + '/' + (n.chunk_total || 0);
             const type = n.type || 'multi';
@@ -5741,7 +5741,7 @@
                 }
                 await loadChapters(true);
             } catch (e) {
-                showToast('打开小说失败：' + e.message, 'error', 8000);
+                showToast('打开作品失败：' + e.message, 'error', 8000);
                 return;
             }
             if (!CHAPTERS.length) {
@@ -5777,7 +5777,7 @@
         async function vhResetNovel() {
             const id = VH_ACTIVE;
             if (!id) {
-                showToast('没有打开的小说', 'warning');
+                showToast('没有打开的作品', 'warning');
                 return;
             }
             const novel = typeof vhActiveNovel === 'function' ? vhActiveNovel() : null;
@@ -5808,18 +5808,18 @@
                 const step = vhChooseStep(novel);
                 window.location.href = location.pathname + '?novel=' + encodeURIComponent(id) + '&step=' + step;
             } catch (e) {
-                showToast('打开小说失败：' + e.message, 'error');
+                showToast('打开作品失败：' + e.message, 'error');
             }
         }
 
         async function vhDeleteNovel(id) {
             const n = VH_NOVELS.find(x => x.id === id);
-            if (!await showConfirm('删除小说「' + (n ? n.name : id) + '」及全部数据？不可恢复。')) return;
+            if (!await showConfirm('删除作品「' + (n ? n.name : id) + '」及全部数据？不可恢复。')) return;
             try {
                 const res = await fetch('/api/novels/' + encodeURIComponent(id), {method: 'DELETE'});
                 await API._handleError(res);
                 await vhLoadNovels();
-                showToast('小说已删除', 'success');
+                showToast('作品已删除', 'success');
             } catch (e) {
                 showToast('删除失败：' + e.message, 'error');
             }
@@ -5828,7 +5828,7 @@
         async function vhRenameNovel(id) {
             const n = VH_NOVELS.find(x => x.id === id);
             const current = n ? n.name : '';
-            const name = (window.prompt('重命名小说', current) || '').trim();
+            const name = (window.prompt('重命名作品', current) || '').trim();
             if (!name || name === current) return;
             try {
                 const res = await fetch('/api/novels/' + encodeURIComponent(id), {
@@ -6521,7 +6521,7 @@
             sel.innerHTML = list.length
                 ? list.map(n => '<option value="' + escapeHtml(n.id) + '">' +
                     escapeHtml(n.name || n.id) + '</option>').join('')
-                : '<option value="">没有匹配的小说</option>';
+                : '<option value="">没有匹配的作品</option>';
             if (list.some(n => n.id === prev)) sel.value = prev;
             sel.disabled = !list.length;
             if (count) {
@@ -6540,7 +6540,7 @@
                 const active = data.active || VH_ACTIVE || '';
                 const others = (data.novels || []).filter(n => n.id !== active);
                 if (!others.length) {
-                    showToast('没有其他小说可以复制', 'warning');
+                    showToast('没有其他作品可以复制', 'warning');
                     return;
                 }
                 VH_PROMPT_COPY_SOURCES = others;
@@ -6551,7 +6551,7 @@
                     document.getElementById('promptCopyModal')).show();
                 setTimeout(() => { if (search) search.focus(); }, 250);
             } catch (e) {
-                showToast('加载小说列表失败：' + e.message, 'error');
+                showToast('加载作品列表失败：' + e.message, 'error');
             }
         }
 
@@ -6674,7 +6674,7 @@
             const sel = document.getElementById('prompt-copy-source');
             const id = sel.value;
             if (!id) {
-                showToast('请先选择要复制的小说', 'warning');
+                showToast('请先选择要复制的作品', 'warning');
                 return;
             }
             const sourceName = sel.options[sel.selectedIndex]
@@ -6704,7 +6704,7 @@
 
         const VH_STEP_DESC = {
             1: 'LLM / TTS / 提示词配置，供后续解析与合成使用。',
-            2: '上传小说、按关键字拆分章节，选择要制作的章节。',
+            2: '上传原文、按关键字拆分章节，选择要制作的章节。',
             3: '逐章送模型生成标注脚本，支持失败继续与断点续跑。',
             4: '生成并调整角色音色，保证跨章节一致。',
             5: '按章节范围渲染音频、试听与合并。',
@@ -6757,7 +6757,7 @@
                 } else if (VH_STEP === 2) {
                     extra.innerHTML = '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
                         '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()"><i class="fas fa-rotate me-1"></i>重新解析</button>' +
-                        '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本小说生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
+                        '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本作品生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
                     vhSetParseButtons(vhParseBusy());
                 } else if (VH_STEP === 4 && genBtn) {
                     extra.appendChild(genBtn);
