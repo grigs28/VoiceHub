@@ -42,7 +42,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.25"
+APP_VERSION = "0.1.26"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2547,6 +2547,29 @@ async def update_source_text(request: SourceTextUpdate):
     _log_event("novel", f"编辑原文：{os.path.basename(source)}（{len(text)} 字）")
     return {"status": "saved", "chars": len(text),
             "backup": os.path.basename(backup)}
+
+
+class ChunkStatusRequest(BaseModel):
+    indices: List[int] = []
+    status: str = "pending"
+
+
+@app.post("/api/chunks/mark_status")
+async def mark_chunks_status(request: ChunkStatusRequest):
+    """批量把分段标记为 pending/generating，用于重新渲染时进度归零。"""
+    if process_state["audio"].get("running"):
+        raise HTTPException(status_code=400, detail="音频任务运行中，不能重置分段状态")
+    status = "generating" if request.status == "generating" else "pending"
+    chunks = project_manager.load_chunks()
+    wanted = {int(i) for i in request.indices}
+    changed = 0
+    for i, chunk in enumerate(chunks):
+        if i in wanted:
+            chunk["status"] = status
+            changed += 1
+    if changed:
+        project_manager.save_chunks(chunks)
+    return {"status": "ok", "changed": changed, "marked_status": status}
 
 
 @app.put("/api/chapters/{index}")

@@ -5893,6 +5893,12 @@
                     return;
                 }
 
+                // 本次要渲染的分段先全部重置为 pending，让整体进度从 0 开始
+                await API.post('/api/chunks/mark_status', {
+                    indices: toProcess.map(c => c.id), status: 'pending'
+                });
+                await loadChunks(false);
+
                 // Mark all chunks as generating in UI
                 const indices = toProcess.map(c => c.id);
                 for (const id of indices) {
@@ -5972,6 +5978,12 @@
                         '重新生成全部 ' + toProcess.length + ' 个分段？已有音频会被替换。')) {
                     return;
                 }
+
+                // 本次要渲染的分段先全部重置为 pending，让整体进度从 0 开始
+                await API.post('/api/chunks/mark_status', {
+                    indices: toProcess.map(c => c.id), status: 'pending'
+                });
+                await loadChunks(false);
 
                 const groups = vhBuildEditorGroups(toProcess);
                 for (const group of groups) {
