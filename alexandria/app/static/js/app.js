@@ -6753,7 +6753,18 @@
         function vhParseJobProgress(task, logs) {
             let pct = null;
             let detail = '';
-            const recent = (logs || []).slice(-120);
+            const rawLogs = logs || [];
+            // 只统计最近一次任务启动之后的日志，避免历史日志干扰进度和用时
+            let startIdx = 0;
+            const startRe = /(开始执行任务|Starting batch generation|Starting merge|Two-phase persona generation)/;
+            for (let i = rawLogs.length - 1; i >= 0; i -= 1) {
+                if (startRe.test(String(rawLogs[i]))) {
+                    startIdx = i;
+                    break;
+                }
+            }
+            const activeLogs = rawLogs.slice(startIdx);
+            const recent = activeLogs.slice(-120);
             for (let i = recent.length - 1; i >= 0; i -= 1) {
                 const line = String(recent[i]).replace(/^\[[^\]]+\]\s*/, '');
                 let m = line.match(/Progress:\s*(\d+)\/(\d+)/i);
@@ -6825,8 +6836,8 @@
                 const m = String(line).match(/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/);
                 return m ? Date.parse(m[1].replace(' ', 'T')) : NaN;
             };
-            const t0 = logs.length ? _ts(logs[0]) : NaN;
-            const t1 = logs.length ? _ts(logs[logs.length - 1]) : NaN;
+            const t0 = activeLogs.length ? _ts(activeLogs[0]) : NaN;
+            const t1 = activeLogs.length ? _ts(activeLogs[activeLogs.length - 1]) : NaN;
             if (Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0) {
                 const secs = Math.round((t1 - t0) / 1000);
                 const hh = Math.floor(secs / 3600);
