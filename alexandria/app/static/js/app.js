@@ -1496,6 +1496,7 @@
         }
 
         let editorScope = 'selected';
+        let mergeScope = 'selected';
         let editorAllChunks = [];
 
         function filterEditorChunks(chunks) {
@@ -2211,21 +2212,100 @@
         }
 
         function mergeScopeChapters() {
-            const scope = document.getElementById('merge-scope').value;
-            if (scope === 'all') return null;
-            if (scope === 'selected' || editorScope === 'selected') {
+            if (mergeScope === 'all') return null;
+            if (!mergeScope || mergeScope === 'selected') {
                 if (!CHAPTERS.length) return null;
                 return CHAPTERS.filter(c => c.selected).map(c => c.index);
             }
-            if (scope === 'current') {
-                if (editorScope === 'all') return null;
-                if (editorScope === 'selected') {
-                    if (!CHAPTERS.length) return null;
-                    return CHAPTERS.filter(c => c.selected).map(c => c.index);
-                }
-                return [parseInt(editorScope, 10)];
+            const idx = parseInt(mergeScope, 10);
+            return Number.isFinite(idx) ? [idx] : null;
+        }
+
+        function vhMergeScopeOrder() {
+            if (!CHAPTERS.length) return [];
+            return mergeScope === 'all'
+                ? CHAPTERS.slice()
+                : (mergeScope === 'selected' ? vhSelectedChapters() : CHAPTERS.slice());
+        }
+
+        function vhUpdateMergeScopeInfo() {
+            if (typeof vhUpdateRangeSummaries === 'function') vhUpdateRangeSummaries();
+        }
+
+        function vhAudioScopeChange(select) {
+            mergeScope = select.value === 'all' ? 'all'
+                : (select.value === 'selected' ? 'selected' : String(select.value));
+            const modalScope = document.getElementById('merge-scope');
+            if (modalScope) {
+                modalScope.value = mergeScope === 'all' ? 'all' : 'selected';
             }
-            return null;
+            vhUpdateMergeScopeInfo();
+            vhLoadLinesTable();
+        }
+
+        function vhMergeScopeStep(delta) {
+            const order = vhMergeScopeOrder();
+            if (!order.length) return;
+            let idx = order.findIndex(c => String(c.index) === String(mergeScope));
+            if (idx < 0) idx = 0;
+            else idx = Math.max(0, Math.min(order.length - 1, idx + delta));
+            mergeScope = String(order[idx].index);
+            const sel = document.getElementById('vh-merge-scope');
+            if (sel) {
+                sel.value = mergeScope;
+            }
+            const modalScope = document.getElementById('merge-scope');
+            if (modalScope) modalScope.value = 'selected';
+            vhUpdateMergeScopeInfo();
+            vhLoadLinesTable();
+        }
+
+        function vhToggleLines() {
+            const body = document.getElementById('vh-lines-body');
+            const btn = document.getElementById('vh-lines-toggle');
+            if (!body) return;
+            const open = body.style.display === 'none';
+            body.style.display = open ? '' : 'none';
+            if (btn) btn.textContent = open ? '收起' : '展开';
+            if (open) vhLoadLinesTable();
+        }
+
+        async function vhLoadLinesTable() {
+            const tbody = document.getElementById('vh-lines-tbody');
+            const info = document.getElementById('vh-lines-info');
+            if (!tbody || !info) return;
+            const allowed = mergeScopeChapters();
+            const wanted = allowed ? new Set(allowed.map(Number)) : null;
+            let chunks = [];
+            try {
+                chunks = await API.get('/api/chunks');
+            } catch (e) {
+                info.textContent = '加载失败：' + e.message;
+                return;
+            }
+            const rows = chunks.filter(c => {
+                if (!(c.text || '').trim()) return false;
+                if (!wanted) return true;
+                return wanted.has(Number(c.chapter));
+            });
+            const LIMIT = 500;
+            const shown = rows.slice(0, LIMIT);
+            info.textContent = rows.length
+                ? `${rows.length} 条${rows.length > LIMIT ? '（显示前 ' + LIMIT + ' 条）' : ''}`
+                : '当前范围没有台词';
+            tbody.innerHTML = shown.map(c => {
+                const status = c.status || 'pending';
+                const color = status === 'done' ? 'success'
+                    : (status === 'error' ? 'danger'
+                        : (status === 'generating' ? 'warning' : 'secondary'));
+                return '<tr>' +
+                    '<td class="small">' + escapeHtml(c.speaker || '') + '</td>' +
+                    '<td class="small text-muted">' + (c.chapter != null ? escapeHtml(String(c.chapter)) : '—') + '</td>' +
+                    '<td class="small">' + escapeHtml(c.text || '') + '</td>' +
+                    '<td class="small text-muted">' + escapeHtml(c.instruct || '') + '</td>' +
+                    '<td><span class="badge bg-' + color + '">' + escapeHtml(status) + '</span></td>' +
+                    '</tr>';
+            }).join('');
         }
 
         function vhSleep(ms) {
@@ -2524,7 +2604,9 @@
         window.vhOpenMergeSettings = async () => {
             const vhMergeScope = document.getElementById('vh-merge-scope');
             const modalScope = document.getElementById('merge-scope');
-            if (vhMergeScope && modalScope) modalScope.value = vhMergeScope.value;
+            if (vhMergeScope && modalScope) {
+                modalScope.value = vhMergeScope.value === 'all' ? 'all' : 'selected';
+            }
             bootstrap.Modal.getOrCreateInstance(
                 document.getElementById('mergeModal')).show();
             await loadMergeAssets();
@@ -2537,11 +2619,12 @@
             const modalScope = document.getElementById('merge-scope');
             if (vhMergeScope && modalScope) {
                 vhMergeScope.addEventListener('change', () => {
-                    modalScope.value = vhMergeScope.value;
+                    modalScope.value = vhMergeScope.value === 'all' ? 'all' : 'selected';
                     vhUpdateRangeSummaries();
                 });
                 modalScope.addEventListener('change', () => {
-                    vhMergeScope.value = modalScope.value;
+                    mergeScope = modalScope.value === 'all' ? 'all' : 'selected';
+                    vhMergeScope.value = mergeScope;
                     vhUpdateRangeSummaries();
                 });
             }
@@ -4744,8 +4827,15 @@
                 if (!sel) return;
                 const current = sel.value;
                 sel.innerHTML = vhChapterPickerHtml();
-                sel.value = current === 'all' ? 'all' : 'selected';
-                if (!sel.value) sel.value = 'selected';
+                if (id === 'vh-merge-scope') {
+                    sel.value = current || mergeScope || 'selected';
+                    if (!sel.value) sel.value = mergeScope || 'selected';
+                    if (!sel.value) sel.value = 'selected';
+                    mergeScope = sel.value;
+                } else {
+                    sel.value = current === 'all' ? 'all' : 'selected';
+                    if (!sel.value) sel.value = 'selected';
+                }
             });
         }
 
@@ -4786,11 +4876,16 @@
         function vhChaptersForMergeScope(scope) {
             if (scope === 'all') return CHAPTERS;
             if (scope === 'current') {
-                if (editorScope === 'all') return CHAPTERS;
-                if (editorScope === 'selected') return vhSelectedChapters();
-                const idx = parseInt(editorScope, 10);
-                return CHAPTERS.filter(c => c.index === idx);
+                if (mergeScope === 'all') return CHAPTERS;
+                if (mergeScope && mergeScope !== 'selected') {
+                    const cur = parseInt(mergeScope, 10);
+                    return CHAPTERS.filter(c => c.index === cur);
+                }
+                return vhSelectedChapters();
             }
+            if (scope === 'selected' || !scope) return vhSelectedChapters();
+            const idx = parseInt(scope, 10);
+            if (Number.isFinite(idx)) return CHAPTERS.filter(c => c.index === idx);
             return vhSelectedChapters();
         }
 
@@ -5727,6 +5822,7 @@
             vhUpdateStepHead();
             vhUpdateStepActions();
             vhUpdateRangeSummaries();
+            if (VH_STEP === 6) vhLoadLinesTable();
             if (syncUrl) {
                 try {
                     const u = new URL(location.href);
