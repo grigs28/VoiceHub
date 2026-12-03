@@ -570,7 +570,8 @@ def _fallback_compiled_persona(character_ref):
     return description, ref_text
 
 
-def _save_generated_preview(root, engine, voice_config, speaker, description, ref_text, fallback=False):
+def _save_generated_preview(root, engine, voice_config, speaker, description, ref_text,
+                            fallback=False, wav_bytes=None, sample_rate=None):
     dest_dir = os.path.join(root, "designed_voices")
     os.makedirs(dest_dir, exist_ok=True)
     safe = sanitize_filename(speaker)
@@ -579,24 +580,29 @@ def _save_generated_preview(root, engine, voice_config, speaker, description, re
     dest_path = os.path.join(dest_dir, dest_filename)
     meta_path = os.path.join(dest_dir, f"{voice_id}_meta.json")
     try:
-        wav_path, sr = None, None
-        last_error = None
-        for attempt in range(1, 4):
+        if wav_bytes is not None:
+            with open(dest_path, "wb") as f:
+                f.write(wav_bytes)
+            sr = sample_rate or 24000
+        else:
+            wav_path, sr = None, None
+            last_error = None
+            for attempt in range(1, 4):
+                try:
+                    wav_path, sr = engine.generate_voice_design(
+                        description=description, sample_text=ref_text)
+                    break
+                except Exception as design_error:
+                    last_error = design_error
+                    print(f"  音色预览生成失败（{speaker}，第 {attempt}/3 次）：{design_error}")
+                    if attempt < 3:
+                        time.sleep(2 * attempt)
+            if wav_path is None:
+                raise last_error or RuntimeError("音色预览生成失败")
             try:
-                wav_path, sr = engine.generate_voice_design(
-                    description=description, sample_text=ref_text)
-                break
-            except Exception as design_error:
-                last_error = design_error
-                print(f"  音色预览生成失败（{speaker}，第 {attempt}/3 次）：{design_error}")
-                if attempt < 3:
-                    time.sleep(2 * attempt)
-        if wav_path is None:
-            raise last_error or RuntimeError("音色预览生成失败")
-        try:
-            shutil.copy2(wav_path, dest_path)
-        except Exception as e:
-            raise RuntimeError(f"复制预览失败：{e}")
+                shutil.copy2(wav_path, dest_path)
+            except Exception as e:
+                raise RuntimeError(f"复制预览失败：{e}")
 
         with _PREVIEW_LOCK:
             voice_entry = voice_config.get(speaker, {}) or {}
@@ -1042,7 +1048,7 @@ def main():
     workers = min(workers, max(1, len(unique_speakers)))
     print(f"Persona workers: {workers}")
 
-    def _generate_one(speaker):
+    def _plan_persona(speaker):
         lines = samples.get(speaker, [])
         print(f"Generating persona for: {speaker} ({len(lines)} lines samples)")
 
@@ -1104,15 +1110,59 @@ def main():
         if not ref_text:
             ref_text = pick_ref_text(lines)
 
+        return description, ref_text, fallback_used
+
+    def _generate_one(speaker):
+        description, ref_text, fallback_used = _plan_persona(speaker)
         # Generate and save voice preview
         _save_generated_preview(root, engine, voice_config, speaker, description, ref_text,
                                 fallback=fallback_used)
-
         time.sleep(0.5)
 
     def _persist():
         with _PREVIEW_LOCK:
             _atomic_json_write(voice_config, voice_config_path)
+
+    batch_size = max(1, int(tts_cfg.get("persona_batch_size", 10) or 10))
+    two_phase = (engine.mode == "gateway"
+                 and hasattr(engine, "design_voice")
+                 and hasattr(engine, "speak_voice"))
+    if two_phase:
+        total_speakers = len(unique_speakers)
+        design_done = 0
+        speak_done = 0
+        print(f"Two-phase persona generation: batch={batch_size}, total={total_speakers}")
+        for start in range(0, total_speakers, batch_size):
+            batch = unique_speakers[start:start + batch_size]
+            plans = []
+            for speaker in batch:
+                try:
+                    description, ref_text, fallback_used = _plan_persona(speaker)
+                    voice_id = engine.design_voice(
+                        description, ref_text, name=speaker)
+                    plans.append((speaker, description, ref_text,
+                                  fallback_used, voice_id))
+                    design_done += 1
+                    print(f"  Progress: {design_done}/{total_speakers} 设计音色")
+                except Exception as e:
+                    print(f"Design failed for {speaker}: {e}")
+            # 设计阶段结束，卸载设计模型，给目标合成模型腾显存
+            try:
+                engine.unload_design_model()
+            except Exception as e:
+                print(f"Warning: unload design model failed: {e}")
+            for speaker, description, ref_text, fallback_used, voice_id in plans:
+                try:
+                    wav = engine.speak_voice(voice_id, ref_text)
+                    _save_generated_preview(
+                        root, engine, voice_config, speaker, description,
+                        ref_text, fallback=fallback_used, wav_bytes=wav)
+                    speak_done += 1
+                    print(f"  Progress: {speak_done}/{total_speakers} 生成预览")
+                except Exception as e:
+                    print(f"Speak failed for {speaker}: {e}")
+                _persist()
+        return
 
     if workers <= 1:
         for speaker in unique_speakers:

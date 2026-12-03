@@ -1179,6 +1179,93 @@ class TTSEngine:
                 results["failed"].append((idx, err))
         return results
 
+    def design_voice(self, description, sample_text, name=""):
+        """只做设计，返回可复用的 voice_id（两阶段角色生成的第一阶段）。"""
+        design_model = self._design_model or self._gateway_model
+        if self._mode == "gateway":
+            if design_model == "qwen3-tts":
+                r = self._imagehub_post("/api/tts/voices/design", {
+                    "description": description,
+                    "sample_text": sample_text,
+                    "name": name,
+                }, timeout=1800)
+                if r.status_code != 200:
+                    raise RuntimeError(
+                        f"ImageHub 设计音色失败: {r.status_code} "
+                        f"{self._imagehub_detail(r)}")
+                voice_id = (r.json() or {}).get("id")
+                if not voice_id:
+                    raise RuntimeError("ImageHub 没有返回设计音色 ID")
+                return voice_id
+            if design_model != self._gateway_model:
+                r = self._gateway_post("/api/load", {"model": design_model},
+                                       timeout=900)
+                if r.status_code != 200:
+                    raise RuntimeError(
+                        f"网关加载设计模型失败: {r.status_code} {r.text[:300]}")
+            r = self._gateway_post("/api/voices/design", {
+                "model": design_model,
+                "description": description,
+                "text": sample_text,
+                "name": name,
+            }, timeout=1800)
+            if r.status_code != 200:
+                raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
+            voice_id = (r.json() or {}).get("id")
+            if not voice_id:
+                raise RuntimeError("网关没有返回设计音色 ID")
+            return voice_id
+        if self._mode == "imagehub":
+            r = self._imagehub_post("/api/tts/voices/design", {
+                "description": description,
+                "sample_text": sample_text,
+                "name": name,
+            }, timeout=1800)
+            if r.status_code != 200:
+                raise RuntimeError(
+                    f"ImageHub 设计音色失败: {r.status_code} "
+                    f"{self._imagehub_detail(r)}")
+            voice_id = (r.json() or {}).get("id")
+            if not voice_id:
+                raise RuntimeError("ImageHub 没有返回设计音色 ID")
+            return voice_id
+        raise RuntimeError("当前 TTS 模式不支持两阶段音色设计")
+
+    def unload_design_model(self):
+        """设计阶段结束后释放设计模型，给目标合成模型腾显存。"""
+        design_model = self._design_model or self._gateway_model
+        if design_model == self._gateway_model:
+            return
+        if design_model == "qwen3-tts":
+            try:
+                requests.post(self._imagehub_url + "/api/tts/unload",
+                              params={"apikey": self._imagehub_key},
+                              timeout=300, verify=self._imagehub_verify)
+            except Exception:
+                pass
+            return
+        if self._mode == "gateway":
+            try:
+                self._gateway_post("/api/unload", {"model": design_model},
+                                   timeout=300)
+            except Exception:
+                pass
+            self._gateway_loaded = None
+
+    def speak_voice(self, voice_id, text, language=None):
+        """用已有 voice_id 合成（两阶段角色生成的第二阶段）。"""
+        if self._mode == "gateway":
+            r = self._gateway_post("/api/speak", {
+                "model": self._gateway_model,
+                "text": text,
+                "language": self._gateway_language(language),
+                "voice_id": voice_id,
+            })
+            if r.status_code != 200:
+                raise RuntimeError(f"网关试听合成失败: {r.status_code} {r.text[:300]}")
+            return r.content
+        raise RuntimeError("当前 TTS 模式不支持两阶段音色预览")
+
     def _gateway_generate_design(self, description, sample_text, language=None, seed=-1):
         design_model = self._design_model or self._gateway_model
         if design_model == "qwen3-tts":
