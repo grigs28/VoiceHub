@@ -211,6 +211,16 @@
         let VH_TTS_MODEL_INFO = {};
         let VH_PENDING_DESIGN_MODEL = '';
 
+        window.vhUpdateQuickDesignVisibility = function () {
+            const quick = document.getElementById('vh-quick-tts-model');
+            const info = VH_TTS_MODEL_INFO[(quick || {}).value] || {};
+            const need = info.id && info.design === false;
+            const designSel = document.getElementById('vh-quick-design-model');
+            const batchWrap = document.getElementById('vh-quick-batch-wrap');
+            if (designSel) designSel.style.display = need ? '' : 'none';
+            if (batchWrap) batchWrap.style.display = need ? '' : 'none';
+        };
+
         window.vhUpdateDesignModelVisibility = function () {
             const mode = (document.getElementById('tts-mode') || {}).value || '';
             const modelSel = document.getElementById('tts-gateway-model');
@@ -262,25 +272,29 @@
                 }
                 VH_TTS_MODEL_INFO = {};
                 all.forEach(m => { VH_TTS_MODEL_INFO[m.id] = m; });
-                const designSel = document.getElementById('tts-design-model');
-                if (designSel) {
-                    const designables = [{id: 'qwen3-tts'}]
-                        .concat(all.filter(m => m.design));
-                    const wanted = VH_PENDING_DESIGN_MODEL || designSel.value;
-                    designSel.innerHTML = designables.length
+                const designables = [{id: 'qwen3-tts'}]
+                    .concat(all.filter(m => m.design));
+                const wantedDesign = VH_PENDING_DESIGN_MODEL || '';
+                const fillDesignSelect = (select) => {
+                    if (!select) return;
+                    const wanted = wantedDesign || select.value;
+                    select.innerHTML = designables.length
                         ? designables.map(m => '<option value="' + escapeHtml(m.id) + '">' +
                             escapeHtml(labels[m.id] || m.id) + '</option>').join('')
-                        : '<option value="">（网关没有支持设计的模型）</option>';
+                        : '<option value="">（没有支持设计的模型）</option>';
                     if (designables.some(m => m.id === wanted)) {
-                        designSel.value = wanted;
+                        select.value = wanted;
                     } else if (designables.some(m => m.id === 'moss-vg')) {
-                        designSel.value = 'moss-vg';
+                        select.value = 'moss-vg';
                     } else if (designables.length) {
-                        designSel.value = designables[0].id;
+                        select.value = designables[0].id;
                     }
-                }
+                };
+                fillDesignSelect(document.getElementById('tts-design-model'));
+                fillDesignSelect(document.getElementById('vh-quick-design-model'));
                 VH_PENDING_DESIGN_MODEL = '';
                 vhUpdateDesignModelVisibility();
+                vhUpdateQuickDesignVisibility();
             } catch (e) {
                 if (hint) hint.textContent = '获取模型失败：' + (e.message || e);
             }
@@ -297,14 +311,53 @@
                     cfg.tts.model = value;
                     cfg.tts.gateway_url = cfg.tts.gateway_url || 'http://192.168.0.70:5576';
                 }
+                const quickDesign = document.getElementById('vh-quick-design-model');
+                if (quickDesign && quickDesign.value) {
+                    cfg.tts.design_model = quickDesign.value;
+                }
+                const quickBatch = document.getElementById('vh-quick-persona-batch');
+                if (quickBatch) {
+                    cfg.tts.persona_batch_size = parseInt(quickBatch.value, 10) || 10;
+                }
                 await API.post('/api/config', cfg);
                 const modeEl = document.getElementById('tts-mode');
                 const modelEl = document.getElementById('tts-gateway-model');
                 if (modeEl) modeEl.value = cfg.tts.mode;
                 if (modelEl && value !== 'qwen3-tts') modelEl.value = value;
+                const settingsDesign = document.getElementById('tts-design-model');
+                if (settingsDesign && cfg.tts.design_model) settingsDesign.value = cfg.tts.design_model;
+                vhUpdateDesignModelVisibility();
+                vhUpdateQuickDesignVisibility();
                 showToast('TTS 模型已切换：' + (value === 'qwen3-tts' ? 'Qwen3-TTS' : value), 'success');
             } catch (e) {
                 showToast('切换 TTS 模型失败：' + (e.message || e), 'error');
+            }
+        };
+
+        window.vhQuickSetDesignModel = async function (value) {
+            try {
+                const cfg = await API.get('/api/config');
+                cfg.tts = cfg.tts || {};
+                cfg.tts.design_model = value;
+                await API.post('/api/config', cfg);
+                const settingsDesign = document.getElementById('tts-design-model');
+                if (settingsDesign) settingsDesign.value = value;
+                showToast('设计模型已切换：' + value, 'success');
+            } catch (e) {
+                showToast('切换设计模型失败：' + (e.message || e), 'error');
+            }
+        };
+
+        window.vhQuickSetPersonaBatch = async function (value) {
+            try {
+                const batch = Math.max(1, Math.min(parseInt(value, 10) || 10, 50));
+                const cfg = await API.get('/api/config');
+                cfg.tts = cfg.tts || {};
+                cfg.tts.persona_batch_size = batch;
+                await API.post('/api/config', cfg);
+                showToast('每批角色数：' + batch, 'success');
+            } catch (e) {
+                showToast('保存每批角色数失败：' + (e.message || e), 'error');
             }
         };
 
@@ -351,6 +404,8 @@
                 VH_PENDING_DESIGN_MODEL = config.tts.design_model || '';
                 const personaBatchEl = document.getElementById('tts-persona-batch-size');
                 if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
+                const quickBatchEl = document.getElementById('vh-quick-persona-batch');
+                if (quickBatchEl) quickBatchEl.value = config.tts.persona_batch_size || 10;
                 vhLoadTtsModels();
                 document.getElementById('tts-device').value = config.tts.device || 'auto';
                 document.getElementById('tts-language').value = config.tts.language || 'English';
