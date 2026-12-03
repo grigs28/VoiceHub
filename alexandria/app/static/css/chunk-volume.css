@@ -1,4 +1,6 @@
 /* STEP 05 分段音量 */
+.chunk-volume-panel { display: none !important; }
+.chunk-volume-panel.is-open { display: flex !important; }
 .chunk-volume {
     display: flex;
     align-items: center;

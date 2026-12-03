@@ -40,7 +40,8 @@
         const panel = row && row.querySelector(
             '.chunk-volume-panel[data-chunk-volume-panel="' + id + '"]');
         if (!panel) return;
-        const show = panel.style.display === 'none' || !panel.style.display;
+        const show = !panel.classList.contains('is-open');
+        panel.classList.toggle('is-open', show);
         panel.style.display = show ? 'flex' : 'none';
         btn.classList.toggle('active', show);
     };

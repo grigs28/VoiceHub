@@ -2552,9 +2552,10 @@
             height: 32px;
         }
         .vh-chunks-table td:last-child .d-flex {
-            flex-direction: column;
-            align-items: stretch;
-            gap: 4px;
+            flex-direction: row;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
         }
         .vh-chunks-table td:last-child .btn { align-self: flex-start; white-space: nowrap; }
         .vh-chunks-table td .btn { white-space: nowrap; }

@@ -1648,7 +1648,7 @@
                         '</div>';
                 } else {
                     actionContainer.innerHTML =
-                        '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-play"></i> 生成</button>' +
+                        '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>' +
                         '<button class="btn btn-sm btn-outline-secondary ms-1" id="chunk-adjust-btn-' + chunk.id + '"' +
                         ' onclick="vhToggleChunkAdjust(this, ' + chunk.id + ')" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>';
                 }
@@ -1826,7 +1826,7 @@
                         `<div class="progress" style="width: 100px; height: 20px;">
                             <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
                          </div>` :
-                        `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> 生成</button>` +
+                        `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>` +
                         `<button class="btn btn-sm btn-outline-secondary ms-1" id="chunk-adjust-btn-${chunk.id}"` +
                         ` onclick="vhToggleChunkAdjust(this, ${chunk.id})" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>`;
 
