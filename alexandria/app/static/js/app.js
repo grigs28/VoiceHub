@@ -2624,6 +2624,8 @@
             document.querySelectorAll('.chunk-row.is-selected')
                 .forEach(row => row.classList.remove('is-selected'));
             if (ev.currentTarget) ev.currentTarget.classList.add('is-selected');
+            const playBtn = document.getElementById('btn-play-seq');
+            if (playBtn) playBtn.title = '从选中的分段开始顺序播放';
         }
 
         function vhPlayChapterAudio(startChunkId = null) {
