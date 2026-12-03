@@ -1698,6 +1698,7 @@
         }
 
         let editorPage = 0;
+        let selectedChunkId = null;
         let editorFilteredChunks = [];
         let editorPageGroups = [];
 
@@ -1821,7 +1822,7 @@
                         `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> Gen</button>`;
 
                     return `
-                        <tr data-id="${chunk.id}" class="chunk-row">
+                        <tr data-id="${chunk.id}" class="chunk-row" onclick="vhSelectChunkRow(event, ${chunk.id})">
                             <td class="text-center align-middle" style="white-space:nowrap;">
                                 <button class="chunk-action-btn chunk-toggle-btn" onclick="toggleChunkExpand(this)" title="Expand/collapse"><i class="fas fa-chevron-down"></i></button><button class="chunk-action-btn" onclick="insertChunkAfter(${chunk.id})" title="Insert line below"><i class="fas fa-plus"></i></button><button class="chunk-action-btn" onclick="deleteChunk(${chunk.id})" title="Delete line"><i class="fas fa-trash" style="color:#dc3545;"></i></button>
                             </td>
@@ -1848,6 +1849,11 @@
                 }).join('');
             }
 
+            if (selectedChunkId !== null) {
+                const selectedRow = tbody.querySelector(
+                    '.chunk-row[data-id="' + selectedChunkId + '"]');
+                if (selectedRow) selectedRow.classList.add('is-selected');
+            }
             cachedChunks = pageChunks;
             if (chunks.some(c => c.status === 'generating')) {
                 setTimeout(() => loadChunks(false), 2000);
@@ -2609,12 +2615,28 @@
             }
         }
 
-        function vhPlayChapterAudio() {
+        function vhSelectChunkRow(ev, id) {
+            const target = ev.target;
+            if (target && target.closest('button, audio, a')) {
+                return;
+            }
+            selectedChunkId = Number(id);
+            document.querySelectorAll('.chunk-row.is-selected')
+                .forEach(row => row.classList.remove('is-selected'));
+            if (ev.currentTarget) ev.currentTarget.classList.add('is-selected');
+        }
+
+        function vhPlayChapterAudio(startChunkId = null) {
             return new Promise(resolve => {
                 const audios = Array.from(document.querySelectorAll('.chunk-audio'))
                     .filter(a => a.getAttribute('src'));
                 if (!audios.length) { resolve(); return; }
                 let index = 0;
+                if (startChunkId !== null && startChunkId !== undefined) {
+                    const pos = audios.findIndex(a =>
+                        String(a.getAttribute('data-id')) === String(startChunkId));
+                    if (pos >= 0) index = pos;
+                }
                 VH_PLAY_RESOLVER = resolve;
                 const finish = () => {
                     vhClearPlayingHighlight();
@@ -2646,8 +2668,14 @@
                 return;
             }
             if (!editorPageGroups.length) return;
+            if (selectedChunkId !== null) {
+                const gi = editorPageGroups.findIndex(group =>
+                    group.chunks.some(c => Number(c.id) === Number(selectedChunkId)));
+                if (gi >= 0) editorPage = gi;
+            }
             const keys = editorPageGroups.slice(editorPage).map(g => g.key);
             if (!keys.length) return;
+            let firstGroup = true;
             VH_PLAY_RUNNING = true;
             VH_PLAY_STOP = false;
             isPlayingSequence = true;
@@ -2670,7 +2698,8 @@
                     editorPage = index;
                     await loadChunks(true);
                     if (VH_PLAY_STOP) break;
-                    await vhPlayChapterAudio();
+                    await vhPlayChapterAudio(firstGroup ? selectedChunkId : null);
+                    firstGroup = false;
                 }
             } catch (e) {
                 showToast('播放失败：' + e.message, 'error');

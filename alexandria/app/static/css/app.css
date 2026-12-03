@@ -741,6 +741,8 @@
         }
         .chunk-action-btn:hover { color: var(--cinnabar); }
         .chunk-row.expanded .chunk-toggle-btn { transform: rotate(180deg); }
+        .chunk-row.is-selected > td { background: var(--status-info-bg) !important; }
+        .chunk-row.is-selected > td:first-child { box-shadow: inset 3px 0 0 var(--teal); }
 
         /* ── 滚动条 ───────────────────────────────────────────── */
         * { scrollbar-width: thin; scrollbar-color: #B9AC96 transparent; }
