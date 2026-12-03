@@ -2442,6 +2442,7 @@
             }
             vhUpdateMergeScopeInfo();
             vhLoadLinesTable();
+            vhLoadMergedModels();
         }
 
         function vhMergeScopeStep(delta) {
@@ -2459,6 +2460,7 @@
             if (modalScope) modalScope.value = 'selected';
             vhUpdateMergeScopeInfo();
             vhLoadLinesTable();
+            vhLoadMergedModels();
         }
 
         function vhToggleLines() {
@@ -6050,6 +6052,48 @@
             if (next) next.disabled = VH_STEP >= 6;
         }
 
+        async function vhLoadMergedModels() {
+            const sel = document.getElementById('vh-merged-model-select');
+            if (!sel) return;
+            const current = sel.value;
+            let data;
+            try {
+                data = await API.get('/api/merged_audio');
+            } catch (e) {
+                return;
+            }
+            const chapters = mergeScopeChapters();
+            const wanted = chapters ? new Set(chapters.map(Number)) : null;
+            const variants = (data.chapters || []).filter(item =>
+                item.variant && (!wanted || wanted.has(Number(item.chapter))));
+            const labels = {
+                'qwen3-tts': 'Qwen3-TTS',
+                cosyvoice3: 'CosyVoice3',
+                indextts2: 'IndexTTS2',
+                moss: 'MOSS',
+                moss15: 'MOSS15',
+                'moss15-8b': 'MOSS15-8B'
+            };
+            sel.innerHTML = '<option value="">当前合并（默认）</option>' +
+                variants.map(item =>
+                    '<option value="' + escapeHtml(item.url) + '">' +
+                    escapeHtml(labels[item.variant] || item.variant) +
+                    ' · 第 ' + escapeHtml(String(item.chapter)) + ' 章</option>').join('');
+            if ([...sel.options].some(o => o.value === current)) sel.value = current;
+            sel.style.display = variants.length ? '' : 'none';
+        }
+
+        window.vhSelectMergedModel = function (value) {
+            const audio = document.getElementById('main-audio');
+            const link = document.getElementById('download-link');
+            const box = document.getElementById('audio-player-container');
+            const src = value || '/api/audiobook';
+            if (audio) audio.src = src + (src.includes('?') ? '&' : '?') + 't=' + Date.now();
+            if (link) link.href = audio ? audio.src : src;
+            if (box) box.style.display = 'block';
+            showToast(value ? '已切换到所选模型合并音频' : '已切换到当前合并音频', 'info', 3000);
+        };
+
         async function vhEnsureAudioPlayerVisible() {
             const box = document.getElementById('audio-player-container');
             if (!box || box.style.display === 'block') return;
@@ -7272,7 +7316,10 @@
                     extra.innerHTML = '<button class="btn btn-primary" id="btn-step6-merge" onclick="vhOpenMergeSettings()" data-run-task="audio" data-stop-label="停止合并" title="' +
                         (merged ? '按当前设置重新合并，缺失音频会先补渲染' : '打开合并设置并生成成品') + '">' +
                         '<i class="fas fa-' + (merged ? 'rotate' : 'file-audio') + ' me-1"></i>' +
-                        (merged ? '重新合并' : '合并') + '</button>';
+                        (merged ? '重新合并' : '合并') + '</button>' +
+                        '<select id="vh-merged-model-select" class="form-select form-select-sm" style="width:180px; display:none;"' +
+                        ' title="当前合并的模型版本" onchange="vhSelectMergedModel(this.value)"></select>';
+                    setTimeout(() => vhLoadMergedModels(), 0);
                 } else {
                     extra.innerHTML = '';
                 }
