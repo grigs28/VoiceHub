@@ -899,11 +899,7 @@
         }
 
         document.getElementById('btn-gen-script').addEventListener('click', () => {
-            if (vhStepDone(3)) {
-                vhRegenerateScript();
-            } else {
-                startScriptGeneration(false);
-            }
+            startScriptGeneration(false);
         });
 
         window.vhRegenerateScript = async () => {
@@ -2194,8 +2190,10 @@
         window.cancelRender = async (skipApi = false) => {
             isRenderingAll = false;
             const batchBtn = document.getElementById('btn-batch-fast');
+            const regenBtn = document.getElementById('btn-regen-all');
             const cancelBtn = document.getElementById('btn-cancel-render');
             if (batchBtn) batchBtn.style.display = 'inline-block';
+            if (regenBtn) regenBtn.style.display = 'inline-block';
             if (cancelBtn) cancelBtn.style.display = 'none';
             if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
             if (!skipApi) {
@@ -2218,6 +2216,8 @@
         window.renderAll = async (regenerateAll = false) => {
             isRenderingAll = true;
             document.getElementById('btn-batch-fast').style.display = 'none';
+            const regenBtn = document.getElementById('btn-regen-all');
+            if (regenBtn) regenBtn.style.display = 'none';
             document.getElementById('btn-cancel-render').style.display = 'inline-block';
 
             try {
@@ -2305,6 +2305,8 @@
             if (isRenderingAll) return;
             isRenderingAll = true;
             document.getElementById('btn-batch-fast').style.display = 'none';
+            const regenBtn = document.getElementById('btn-regen-all');
+            if (regenBtn) regenBtn.style.display = 'none';
             document.getElementById('btn-cancel-render').style.display = 'inline-block';
             if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
 
@@ -7218,20 +7220,6 @@
                 desc.textContent = (radio ? VH_STEP_DESC_RADIO : VH_STEP_DESC)[VH_STEP] || '';
                 desc.style.display = '';
             }
-            // STEP 03 的生成按钮：已有脚本时变成“重新生成标注脚本”
-            const genScriptBtn = document.getElementById('btn-gen-script');
-            if (genScriptBtn) {
-                const redo = vhStepDone(3);
-                genScriptBtn.innerHTML = redo
-                    ? '<i class="fas fa-rotate me-2"></i>重新生成标注脚本'
-                    : '<i class="fas fa-magic me-2"></i>生成标注脚本';
-                genScriptBtn.classList.toggle('btn-secondary', redo);
-                genScriptBtn.classList.toggle('btn-success', !redo);
-                genScriptBtn.title = redo
-                    ? '按当前提示词重新生成全部选中章节，覆盖已有脚本'
-                    : '首次生成标注脚本';
-            }
-
             const extra = document.getElementById('vh-step-extra');
             if (extra) {
                 const genBtn = document.getElementById('btn-gen-personas');
@@ -7252,21 +7240,17 @@
                 if (VH_STEP === 1 && saveConfigBtn) {
                     extra.appendChild(saveConfigBtn);
                 } else if (VH_STEP === 2) {
-                    const parsed = vhStepDone(2) ||
-                        (typeof CHAPTERS !== 'undefined' && CHAPTERS.length > 0);
-                    extra.innerHTML = (parsed
-                        ? '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()" title="重新解析会清空章节选择和生成进度"><i class="fas fa-rotate me-1"></i>重新解析</button>'
-                        : '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()"><i class="fas fa-layer-group me-1"></i>解析章节</button>') +
+                    extra.innerHTML = '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
+                        '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()" title="重新解析会清空章节选择和生成进度"><i class="fas fa-rotate me-1"></i>重新解析</button>' +
                         '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本作品生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
                     vhSetParseButtons(vhParseBusy());
                 } else if (VH_STEP === 4 && genBtn) {
-                    if (vhStepDone(4) && regenPersonaBtn) {
+                    if (regenPersonaBtn) {
                         regenPersonaBtn.innerHTML = '<i class="fas fa-rotate me-1"></i>重新生成全部音色';
                         extra.appendChild(regenPersonaBtn);
-                    } else {
-                        genBtn.innerHTML = '<i class="fas fa-user-robot me-1"></i>生成缺失音色';
-                        extra.appendChild(genBtn);
                     }
+                    genBtn.innerHTML = '<i class="fas fa-user-robot me-1"></i>生成缺失音色';
+                    extra.appendChild(genBtn);
                 } else if (VH_STEP === 5) {
                     const allChunks = (typeof editorAllChunks !== 'undefined' && editorAllChunks.length)
                         ? editorAllChunks
@@ -7276,13 +7260,11 @@
                         : allChunks;
                     const pending = scopedChunks.length
                         ? scopedChunks.filter(c => (c.text || '').trim() && c.status !== 'done').length
-                        : null;
-                    const renderBtn = (pending !== null && pending === 0)
-                        ? '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>'
-                        : '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>';
+                        : 0;
                     extra.innerHTML = '<div class="vh-editor-actions">' +
                         '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +
-                        renderBtn +
+                        '<button class="btn btn-secondary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
+                        '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>' +
                         '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
                         '</div>';
                 } else if (VH_STEP === 6) {
