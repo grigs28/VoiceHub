@@ -5882,6 +5882,23 @@
             if (next) next.disabled = VH_STEP >= 6;
         }
 
+        async function vhEnsureAudioPlayerVisible() {
+            const box = document.getElementById('audio-player-container');
+            if (!box || box.style.display === 'block') return;
+            try {
+                const data = await API.get('/api/merged_audio');
+                const audio = document.getElementById('main-audio');
+                const link = document.getElementById('download-link');
+                const src = (data.combined && data.combined.url)
+                    ? data.combined.url
+                    : ((data.chapters || [])[0] || {}).url;
+                if (!src) return;
+                audio.src = src + '?t=' + Date.now();
+                if (link) link.href = audio.src;
+                box.style.display = 'block';
+            } catch (e) { /* 没有成品时保持隐藏 */ }
+        }
+
         function vhShowStep(step, syncUrl = true) {
             VH_STEP = Math.min(6, Math.max(1, step || 1));
             VH_VIEW = 'workspace';
@@ -5910,7 +5927,10 @@
             vhUpdateStepHead();
             vhUpdateStepActions();
             vhUpdateRangeSummaries();
-            if (VH_STEP === 6) vhLoadLinesTable();
+            if (VH_STEP === 6) {
+                vhEnsureAudioPlayerVisible();
+                vhLoadLinesTable();
+            }
             if (syncUrl) {
                 try {
                     const u = new URL(location.href);
