@@ -1135,6 +1135,7 @@ def main():
         for start in range(0, total_speakers, batch_size):
             batch = unique_speakers[start:start + batch_size]
             plans = []
+            design_started = time.time()
             for speaker in batch:
                 try:
                     description, ref_text, fallback_used = _plan_persona(speaker)
@@ -1143,7 +1144,8 @@ def main():
                     plans.append((speaker, description, ref_text,
                                   fallback_used, voice_id))
                     design_done += 1
-                    print(f"  Progress: {design_done}/{total_speakers} 设计音色")
+                    print(f"  Progress: {design_done}/{total_speakers} 设计音色"
+                          f"（本批 {time.time() - design_started:.0f}s）")
                 except Exception as e:
                     print(f"Design failed for {speaker}: {e}")
             # 设计阶段结束，卸载设计模型，给目标合成模型腾显存
@@ -1151,6 +1153,7 @@ def main():
                 engine.unload_design_model()
             except Exception as e:
                 print(f"Warning: unload design model failed: {e}")
+            speak_started = time.time()
             for speaker, description, ref_text, fallback_used, voice_id in plans:
                 try:
                     wav = engine.speak_voice(voice_id, ref_text)
@@ -1158,7 +1161,8 @@ def main():
                         root, engine, voice_config, speaker, description,
                         ref_text, fallback=fallback_used, wav_bytes=wav)
                     speak_done += 1
-                    print(f"  Progress: {speak_done}/{total_speakers} 生成预览")
+                    print(f"  Progress: {speak_done}/{total_speakers} 生成预览"
+                          f"（本批 {time.time() - speak_started:.0f}s）")
                 except Exception as e:
                     print(f"Speak failed for {speaker}: {e}")
                 _persist()

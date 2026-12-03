@@ -355,6 +355,8 @@
                 cfg.tts = cfg.tts || {};
                 cfg.tts.persona_batch_size = batch;
                 await API.post('/api/config', cfg);
+                const settingsBatch = document.getElementById('tts-persona-batch-size');
+                if (settingsBatch) settingsBatch.value = batch;
                 showToast('每批角色数：' + batch, 'success');
             } catch (e) {
                 showToast('保存每批角色数失败：' + (e.message || e), 'error');
@@ -763,6 +765,15 @@
             };
             try {
                 await API.post('/api/config', config);
+                const quickBatch = document.getElementById('vh-quick-persona-batch');
+                if (quickBatch) quickBatch.value = config.tts.persona_batch_size;
+                const quickDesign = document.getElementById('vh-quick-design-model');
+                if (quickDesign && config.tts.design_model) {
+                    quickDesign.value = config.tts.design_model;
+                }
+                if (typeof vhUpdateQuickDesignVisibility === 'function') {
+                    vhUpdateQuickDesignVisibility();
+                }
                 showToast('Configuration Saved!', 'success');
             } catch (e) {
                 showToast('Error saving config: ' + e.message, 'error');
@@ -931,6 +942,20 @@
             }
             if (regenerateAll) {
                 if (!await showConfirm('重新生成所有角色音色会覆盖现有音色配置和预览，继续？')) return;
+            }
+            // 确保 STEP 04 快捷区的设计模型/每批角色数已写入配置
+            try {
+                const qDesign = document.getElementById('vh-quick-design-model');
+                const qBatch = document.getElementById('vh-quick-persona-batch');
+                if ((qDesign && qDesign.value) || qBatch) {
+                    const cfg = await API.get('/api/config');
+                    cfg.tts = cfg.tts || {};
+                    if (qDesign && qDesign.value) cfg.tts.design_model = qDesign.value;
+                    if (qBatch) cfg.tts.persona_batch_size = Math.max(1, parseInt(qBatch.value, 10) || 10);
+                    await API.post('/api/config', cfg);
+                }
+            } catch (e) {
+                console.warn('保存角色生成批次设置失败', e);
             }
             try {
                 if (statusSpan) statusSpan.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i>${advanced ? 'Starting advanced...' : (regenerateAll ? 'Regenerating all...' : 'Starting...')}`;
@@ -6662,6 +6687,22 @@
                 detail = VH_PIPELINE.stage + (detail ? ' · ' + detail : '');
             } else if (!detail) {
                 detail = lastLine.slice(0, 90) || '运行中';
+            }
+            // 运行中任务附带已用时（取日志首尾时间戳）
+            const _ts = (line) => {
+                const m = String(line).match(/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/);
+                return m ? Date.parse(m[1].replace(' ', 'T')) : NaN;
+            };
+            const t0 = logs.length ? _ts(logs[0]) : NaN;
+            const t1 = logs.length ? _ts(logs[logs.length - 1]) : NaN;
+            if (Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0) {
+                const secs = Math.round((t1 - t0) / 1000);
+                const hh = Math.floor(secs / 3600);
+                const mm = Math.floor((secs % 3600) / 60);
+                const ss = secs % 60;
+                const elapsed = (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm))
+                    + ':' + String(ss).padStart(2, '0');
+                detail = (detail ? detail + ' · ' : '') + '已用 ' + elapsed;
             }
             return {pct, detail};
         }
