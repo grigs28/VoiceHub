@@ -579,7 +579,20 @@ def _save_generated_preview(root, engine, voice_config, speaker, description, re
     dest_path = os.path.join(dest_dir, dest_filename)
     meta_path = os.path.join(dest_dir, f"{voice_id}_meta.json")
     try:
-        wav_path, sr = engine.generate_voice_design(description=description, sample_text=ref_text)
+        wav_path, sr = None, None
+        last_error = None
+        for attempt in range(1, 4):
+            try:
+                wav_path, sr = engine.generate_voice_design(
+                    description=description, sample_text=ref_text)
+                break
+            except Exception as design_error:
+                last_error = design_error
+                print(f"  音色预览生成失败（{speaker}，第 {attempt}/3 次）：{design_error}")
+                if attempt < 3:
+                    time.sleep(2 * attempt)
+        if wav_path is None:
+            raise last_error or RuntimeError("音色预览生成失败")
         try:
             shutil.copy2(wav_path, dest_path)
         except Exception as e:
