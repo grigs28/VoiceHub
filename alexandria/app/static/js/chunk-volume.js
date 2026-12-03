@@ -20,7 +20,7 @@
         const id = chunk.id;
         const db = Number(chunk.volume_db || 0);
         const disabled = chunk.audio_path ? '' : ' disabled';
-        return '<div class="chunk-volume">' +
+        return '<div class="chunk-volume chunk-volume-panel" data-chunk-volume-panel="' + id + '" style="display:none;">' +
             '<input type="range" class="form-range" min="-24" max="12" step="1" value="' + db + '"' +
                 ' data-chunk-volume-id="' + id + '"' + disabled +
                 ' oninput="chunkVolumeInput(' + id + ', this.value)">' +
@@ -33,6 +33,16 @@
 
     window.chunkVolumeInput = function (id, db) {
         label(id, db);
+    };
+
+    window.vhToggleChunkAdjust = function (btn, id) {
+        const row = btn.closest('tr');
+        const panel = row && row.querySelector(
+            '.chunk-volume-panel[data-chunk-volume-panel="' + id + '"]');
+        if (!panel) return;
+        const show = panel.style.display === 'none' || !panel.style.display;
+        panel.style.display = show ? 'flex' : 'none';
+        btn.classList.toggle('active', show);
     };
 
     window.previewChunkVolume = async function (id) {

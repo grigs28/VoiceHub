@@ -1641,44 +1641,30 @@
             // Update action area (button/progress)
             const actionContainer = tr.querySelector('.d-flex');
             if (actionContainer) {
-                const existingBtn = actionContainer.querySelector('button');
-                const existingProgress = actionContainer.querySelector('.progress');
-
                 if (chunk.status === 'generating') {
-                    if (existingBtn && !existingProgress) {
-                        const progressBar = document.createElement('div');
-                        progressBar.className = 'progress';
-                        progressBar.style.width = '100px';
-                        progressBar.style.height = '20px';
-                        progressBar.innerHTML = '<div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>';
-                        actionContainer.replaceChild(progressBar, existingBtn);
-                    }
+                    actionContainer.innerHTML =
+                        '<div class="progress" style="width: 100px; height: 20px;">' +
+                        '<div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>' +
+                        '</div>';
                 } else {
-                    if (existingProgress && !existingBtn) {
-                        const btn = document.createElement('button');
-                        btn.className = 'btn btn-sm btn-primary';
-                        btn.onclick = () => generateChunk(chunk.id);
-                        btn.innerHTML = '<i class="fas fa-play"></i> Gen';
-                        actionContainer.replaceChild(btn, existingProgress);
-                    }
+                    actionContainer.innerHTML =
+                        '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-play"></i> 生成</button>' +
+                        '<button class="btn btn-sm btn-outline-secondary ms-1" id="chunk-adjust-btn-' + chunk.id + '"' +
+                        ' onclick="vhToggleChunkAdjust(this, ' + chunk.id + ')" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>';
                 }
+            }
 
-                // Update audio player when status is done - always refresh src to bust cache
-                if (chunk.status === 'done' && chunk.audio_path) {
-                    const existingAudio = actionContainer.querySelector('audio');
-                    const existingNoAudio = actionContainer.querySelector('.text-muted');
-                    const newSrc = `/${chunk.audio_path}?t=${Date.now()}`;
-
-                    if (existingNoAudio) {
-                        // No audio element yet, create one
-                        const audioHtml = `<audio class="chunk-audio" data-id="${chunk.id}" controls src="${newSrc}" style="width: 200px; height: 30px;" onplay="stopOthers(${chunk.id})"></audio>`;
-                        existingNoAudio.outerHTML = audioHtml;
-                    } else if (existingAudio) {
-                        // Audio exists - just update the src with new cache-busting timestamp
-                        // This forces browser to fetch the regenerated file
-                        existingAudio.src = newSrc;
-                        existingAudio.load(); // Force reload
-                    }
+            // Update audio player when status is done - always refresh src to bust cache
+            if (chunk.status === 'done' && chunk.audio_path) {
+                const existingAudio = tr.querySelector('.chunk-audio');
+                const existingNoAudio = tr.querySelector('.chunk-no-audio');
+                const newSrc = `/${chunk.audio_path}?t=${Date.now()}`;
+                if (existingNoAudio) {
+                    existingNoAudio.outerHTML =
+                        `<audio class="chunk-audio" data-id="${chunk.id}" controls src="${newSrc}" style="width: 200px; height: 30px;" onplay="stopOthers(${chunk.id})"></audio>`;
+                } else if (existingAudio) {
+                    existingAudio.src = newSrc;
+                    existingAudio.load();
                 }
             }
             return true;
@@ -1834,13 +1820,15 @@
 
                     const audioPlayer = chunk.audio_path ?
                         `<audio class="chunk-audio" data-id="${chunk.id}" controls src="/${chunk.audio_path}?t=${Date.now()}" style="width: 200px; height: 30px;" onplay="stopOthers(${chunk.id})"></audio>` :
-                        '<span class="text-muted small">No audio</span>';
+                        '<span class="text-muted small chunk-no-audio">No audio</span>';
 
                     const actionArea = chunk.status === 'generating' ?
                         `<div class="progress" style="width: 100px; height: 20px;">
                             <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
                          </div>` :
-                        `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> Gen</button>`;
+                        `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-play"></i> 生成</button>` +
+                        `<button class="btn btn-sm btn-outline-secondary ms-1" id="chunk-adjust-btn-${chunk.id}"` +
+                        ` onclick="vhToggleChunkAdjust(this, ${chunk.id})" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>`;
 
                     return `
                         <tr data-id="${chunk.id}" class="chunk-row" onclick="vhSelectChunkRow(event, ${chunk.id})">
@@ -1861,9 +1849,11 @@
                             <td>
                                 <div class="d-flex align-items-center gap-2">
                                     ${actionArea}
-                                    ${audioPlayer}
                                 </div>
                                 ${typeof chunkVolumeHtml === 'function' ? chunkVolumeHtml(chunk) : ''}
+                                <div class="mt-2">
+                                    ${audioPlayer}
+                                </div>
                             </td>
                         </tr>
                     `;
