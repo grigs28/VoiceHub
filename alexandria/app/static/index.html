@@ -581,12 +581,9 @@
                     </div>
 
                     <div class="d-flex flex-wrap gap-2 mb-2">
-                        <button class="btn btn-success btn-lg" style="flex:1 1 0;" id="btn-gen-script" data-run-task="script" data-stop-label="停止生成脚本">
-                            <i class="fas fa-magic me-2"></i>Generate Annotated Script
-                        </button>
-                        <button class="btn btn-secondary btn-lg" style="flex:1 1 0;" id="btn-regen-script" data-run-task="script" data-stop-label="停止生成脚本"
-                                onclick="vhRegenerateScript()" title="忽略已完成章节，按当前提示词重新生成全部选中章节">
-                            <i class="fas fa-rotate me-2"></i>Regenerate Script
+                        <button class="btn btn-success btn-lg" style="flex:1 1 0;" id="btn-gen-script" data-run-task="script" data-stop-label="停止生成脚本"
+                                title="首次生成标注脚本；已有脚本时变为重新生成">
+                            <i class="fas fa-magic me-2"></i>生成标注脚本
                         </button>
                     </div>
                     <small class="text-muted d-block mb-2" id="btn-gen-script-hint">Sends the book to your LLM to split it into annotated chunks with speaker labels and voice directions.</small>
@@ -1096,8 +1093,7 @@
                         </label>
                         <button class="btn btn-sm btn-outline-info" onclick="dsbExport()"><i class="fas fa-file-export me-1"></i>Export JSON</button>
                         <div class="ms-auto d-flex gap-2">
-                            <button class="btn btn-sm btn-success" id="dsb-btn-gen-all" onclick="dsbGenerateAll(false)" data-run-task="dataset_builder" data-stop-label="停止生成"><i class="fas fa-play me-1"></i>Generate Pending</button>
-                            <button class="btn btn-sm btn-outline-success" id="dsb-btn-regen-all" onclick="dsbGenerateAll(true)" data-run-task="dataset_builder" data-stop-label="停止生成"><i class="fas fa-redo me-1"></i>Regen All</button>
+                            <button class="btn btn-sm btn-success" id="dsb-btn-gen-all" onclick="dsbGenerateAllAuto()" data-run-task="dataset_builder" data-stop-label="停止生成"><i class="fas fa-play me-1"></i>生成待处理</button>
                             <button class="btn btn-sm btn-danger" id="dsb-btn-cancel" onclick="dsbCancel()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button>
                         </div>
                     </div>
@@ -1216,13 +1212,6 @@
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
                         <span class="vh-range-info" id="vh-merge-scope-info"></span>
                     </div>
-                    <span id="vh-merge-settings-origin" class="d-none">
-                        <button type="button" class="btn btn-primary" id="btn-merge-settings"
-                                onclick="vhOpenMergeSettings()"
-                                title="按章输出、整本合并、片头片尾与章节间停顿在合并设置中调整。">
-                            <i class="fas fa-file-audio me-1"></i>合并设置…
-                        </button>
-                    </span>
                 </div>
             </div>
             <div class="card" id="vh-bgm-card" style="display:none;">
