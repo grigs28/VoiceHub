@@ -189,10 +189,10 @@
                 if (batchItemsGroup) batchItemsGroup.style.display = '';
                 seedHelp.textContent = '相同种子可复现；留空或 -1 = 随机。ImageHub 远程模式暂不传递种子。';
             } else if (mode === 'gateway') {
-                workers.max = 1;
-                workers.value = 1;
-                workerHelp.textContent = '网关单模型串行生成';
-                if (workerGroup) workerGroup.style.display = 'none';
+                workers.max = 8;
+                if (!workers.value || Number(workers.value) < 1) workers.value = 2;
+                workerHelp.textContent = '网关并发请求数：CosyVoice3 可到 worker 数（默认 5），IndexTTS2 2，MOSS 1';
+                if (workerGroup) workerGroup.style.display = '';
                 if (batchItemsGroup) batchItemsGroup.style.display = 'none';
                 seedHelp.textContent = '网关模式暂不使用批量种子。';
             } else {

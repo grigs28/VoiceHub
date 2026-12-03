@@ -1029,10 +1029,16 @@ def main():
     print(f"Generating personas for {len(unique_speakers)} unique speakers...")
 
     if args.workers and args.workers > 0:
-        workers = max(1, min(int(args.workers), 4))
+        workers = max(1, min(int(args.workers), 8))
     else:
-        # ImageHub 的 Design 请求会在两个 worker 间轮询，可并行吃 GPU0/1
-        workers = 2 if tts_cfg.get("mode") == "imagehub" else 1
+        # ImageHub 的 Design 请求会在两个 worker 间轮询，可并行吃 GPU0/1；
+        # 网关模式用设置页的并发数（不要超过该模型 worker 数）。
+        if tts_cfg.get("mode") == "imagehub":
+            workers = 2
+        elif tts_cfg.get("mode") == "gateway":
+            workers = max(1, min(int(tts_cfg.get("parallel_workers", 1) or 1), 5))
+        else:
+            workers = 1
     workers = min(workers, max(1, len(unique_speakers)))
     print(f"Persona workers: {workers}")
 
