@@ -33,6 +33,8 @@
             <button type="button" class="vh-nav-item" data-nav="preparer" onclick="vhShowTool('preparer')"><i class="fas fa-file-audio"></i>预处理</button>
         </nav>
         <div class="vh-sidebar-footer">
+            <button type="button" class="vh-nav-item" onclick="vhOpenMergedAudio()"><i class="fas fa-headphones"></i>播放列表</button>
+            <button type="button" class="vh-nav-item" onclick="vhOpenSfxLibrary()"><i class="fas fa-music"></i>资源库</button>
             <button type="button" class="vh-nav-item" onclick="vhToggleTheme()"><i class="fas fa-circle-half-stroke"></i>主题切换</button>
             <button type="button" class="vh-sidebar-version" id="vh-sidebar-version" onclick="showChangelog(event)" title="查看更新日志">v—</button>
         </div>
@@ -1295,14 +1297,6 @@
                             </a>
                             <button class="btn btn-outline-primary" onclick="exportAudacity()">
                                 <i class="fas fa-headphones me-2"></i>Export to Audacity
-                            </button>
-                            <button type="button" class="btn btn-outline-secondary" onclick="vhOpenMergedAudio()"
-                                    title="已合并音频播放列表，不会重新合并">
-                                <i class="fas fa-headphones me-1"></i>播放列表
-                            </button>
-                            <button type="button" class="btn btn-outline-secondary" onclick="vhOpenSfxLibrary()"
-                                    title="浏览和试听共享音效与配乐资源库">
-                                <i class="fas fa-music me-1"></i>资源库
                             </button>
                             <span id="audacity-status" class="small"></span>
                         </div>
