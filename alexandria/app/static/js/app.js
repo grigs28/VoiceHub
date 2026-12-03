@@ -204,6 +204,28 @@
             }
         }
 
+        window.vhQuickSetTtsModel = async function (value) {
+            try {
+                const cfg = await API.get('/api/config');
+                cfg.tts = cfg.tts || {};
+                if (value === 'qwen3-tts') {
+                    cfg.tts.mode = 'imagehub';
+                } else {
+                    cfg.tts.mode = 'gateway';
+                    cfg.tts.model = value;
+                    cfg.tts.gateway_url = cfg.tts.gateway_url || 'http://192.168.0.70:5576';
+                }
+                await API.post('/api/config', cfg);
+                const modeEl = document.getElementById('tts-mode');
+                const modelEl = document.getElementById('tts-gateway-model');
+                if (modeEl) modeEl.value = cfg.tts.mode;
+                if (modelEl && value !== 'qwen3-tts') modelEl.value = value;
+                showToast('TTS 模型已切换：' + (value === 'qwen3-tts' ? 'Qwen3-TTS' : value), 'success');
+            } catch (e) {
+                showToast('切换 TTS 模型失败：' + (e.message || e), 'error');
+            }
+        };
+
         async function loadConfig() {
             document.getElementById('chunk-size').value = 3000;
             document.getElementById('max-tokens').value = 4096;
@@ -234,6 +256,11 @@
                 vhLlmRenderProfiles();
                 vhLlmSelectProfile(VH_LLM_ACTIVE, true);
                 document.getElementById('tts-mode').value = config.tts.mode || 'external';
+                const quick = document.getElementById('vh-quick-tts-model');
+                if (quick) {
+                    quick.value = (config.tts.mode === 'gateway')
+                        ? (config.tts.model || 'cosyvoice3') : 'qwen3-tts';
+                }
                 document.getElementById('tts-url').value = config.tts.url || 'http://127.0.0.1:7860';
                 const gwUrlEl = document.getElementById('tts-gateway-url');
                 if (gwUrlEl) gwUrlEl.value = config.tts.gateway_url || 'http://192.168.0.70:5576';

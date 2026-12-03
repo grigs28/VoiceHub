@@ -650,6 +650,14 @@
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
                         <span class="vh-range-info" id="vh-range-info-4"></span>
                         <div class="d-flex align-items-center gap-2 ms-auto">
+                            <select class="form-select form-select-sm" id="vh-quick-tts-model"
+                                    style="width:170px;" title="切换 TTS 模型（会保存配置）"
+                                    onchange="vhQuickSetTtsModel(this.value)">
+                                <option value="qwen3-tts">Qwen3-TTS · ImageHub</option>
+                                <option value="cosyvoice3">CosyVoice3</option>
+                                <option value="indextts2">IndexTTS2</option>
+                                <option value="moss">MOSS-TTS</option>
+                            </select>
                             <div class="form-check form-switch m-0"
                                  title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。右侧 Batch 是每批脚本条数，不是并发数。">
                                 <input class="form-check-input" type="checkbox" id="advanced-persona-toggle" onchange="toggleAdvancedPersonaOptions()"
