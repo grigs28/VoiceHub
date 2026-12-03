@@ -265,7 +265,11 @@
                                     <option value="indextts2">IndexTTS2 1.5B</option>
                                     <option value="moss">MOSS-TTS 1.7B</option>
                                 </select>
-                                <div class="form-text">同一时间只驻留一个模型</div>
+                                <div class="form-text d-flex align-items-center gap-2">
+                                    <span id="tts-gateway-model-hint">同一时间只驻留一个模型</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0"
+                                            onclick="vhLoadTtsModels(true)">刷新</button>
+                                </div>
                             </div>
                             <div class="col-md-3" id="tts-language-group">
                                 <label class="form-label">TTS Language</label>

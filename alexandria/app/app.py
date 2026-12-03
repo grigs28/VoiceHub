@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.56"
+APP_VERSION = "0.1.57"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2293,6 +2293,44 @@ async def llm_models(request: LLMProbeRequest):
         raise HTTPException(status_code=502, detail=f"连接 LLM 失败：{e}")
     _log_event("config", f"获取 LLM 模型列表：{len(models)} 个")
     return {"models": models}
+
+
+@app.get("/api/tts/models")
+async def tts_gateway_models():
+    """从 70:5576 网关读取可用 TTS 模型，供设置页下拉自动填充。"""
+    config = _load_json_file(CONFIG_PATH, {}) or {}
+    tts = config.get("tts", {}) if isinstance(config, dict) else {}
+    gw = (tts.get("gateway_url")
+          or os.environ.get("VOICEHUB_TTS_GATEWAY_URL",
+                            "http://192.168.0.70:5576")).rstrip("/")
+    key = (tts.get("gateway_key")
+           or os.environ.get("VOICEHUB_TTS_GATEWAY_KEY", "")).strip()
+
+    def _fetch():
+        headers = {"X-Api-Key": key} if key else {}
+        r = requests.get(gw + "/api/models", headers=headers, timeout=10)
+        r.raise_for_status()
+        data = r.json()
+        models = []
+        for mid, info in (data.get("models") or {}).items():
+            if not isinstance(info, dict):
+                continue
+            desc = info.get("desc") or ""
+            models.append({
+                "id": mid,
+                "desc": desc,
+                "configured": info.get("configured", 0) or 0,
+                "running": info.get("running", 0) or 0,
+                "design_only": mid == "moss-vg" or "设计层" in desc,
+            })
+        models.sort(key=lambda m: (m["design_only"], m["id"]))
+        return models
+
+    try:
+        models = await asyncio.to_thread(_fetch)
+    except Exception as e:  # noqa: BLE001
+        return {"models": [], "error": f"连接网关失败：{e}"}
+    return {"models": models, "gateway_url": gw}
 
 
 @app.post("/api/llm/test")
