@@ -616,6 +616,7 @@ def run_chapter_mode(args, config):
                     if e.get("speaker") and e.get("speaker") != "NARRATOR"
                 ))
                 print(f"  第一遍：拆场景卡（{len(text)} 字符）...")
+                print("  Progress: 0/1 场景卡")
                 scenes = generate_scene_cards(
                     client, model_name, text, idx, title, cast_names,
                     list(global_scenes[-6:]),
@@ -626,9 +627,10 @@ def run_chapter_mode(args, config):
                     _save_json(scene_part, {"version": 1, "scenes": [
                         public_scene(sc) for sc in scenes]})
                     print(f"  拆出 {len(scenes)} 场，开始逐场生成台词...")
+                    print(f"  Progress: 0/{len(scenes)} 场景")
                     scene_ok = True
                     scene_entries = []
-                    for sc in scenes:
+                    for scene_index, sc in enumerate(scenes, start=1):
                         print(f"    第 {sc.get('no')} 场 {sc.get('title')}"
                               f"（{len(sc.get('_source', ''))} 字）...")
                         lines = generate_scene_lines(
@@ -643,6 +645,7 @@ def run_chapter_mode(args, config):
                             scene_ok = False
                             break
                         scene_entries.extend(lines)
+                        print(f"    Progress: {scene_index}/{len(scenes)} 场景")
                     if scene_ok and scene_entries:
                         got = scene_entries
                         global_scenes.extend(public_scene(sc) for sc in scenes)

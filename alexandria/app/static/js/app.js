@@ -6314,8 +6314,16 @@
                 const line = String(recent[i]).replace(/^\[[^\]]+\]\s*/, '');
                 let m = line.match(/Progress:\s*(\d+)\/(\d+)/i);
                 if (m) {
-                    pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
-                    detail = m[1] + '/' + m[2];
+                    if (/场景卡/.test(line)) {
+                        // 场景卡阶段没有可量化的进度，避免误显示 100%
+                        pct = null;
+                        detail = '拆场景卡';
+                    } else {
+                        pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
+                        detail = /场景/.test(line)
+                            ? '场景 ' + m[1] + '/' + m[2]
+                            : m[1] + '/' + m[2];
+                    }
                     break;
                 }
                 m = line.match(/\[第\s*(\d+)\/(\d+)\s*章\]/);
