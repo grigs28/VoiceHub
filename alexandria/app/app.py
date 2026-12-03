@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.75"
+APP_VERSION = "0.1.76"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -3728,12 +3728,17 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks,
         process_state["audio"]["logs"] = TaskLog("audio")
         process_state["audio"]["logs"].append("Starting merge...")
         try:
+            def merge_progress(done, total, phase):
+                process_state["audio"]["logs"].append(
+                    f"Progress: {done}/{total} {phase}")
+
             success, result = project_manager.merge_audio(
                 chapters=request.chapters,
                 include_intro=request.include_intro,
                 include_outro=request.include_outro,
                 per_chapter=request.per_chapter,
                 chapter_gap_ms=request.chapter_gap_ms,
+                progress_callback=merge_progress,
             )
             if success:
                 count = len(result.get("chapters", [])) if isinstance(result, dict) else 0

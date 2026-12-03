@@ -538,7 +538,7 @@ class ProjectManager:
 
     def merge_audio(self, chapters=None, include_intro=False,
                     include_outro=False, per_chapter=True,
-                    chapter_gap_ms=1000):
+                    chapter_gap_ms=1000, progress_callback=None):
         """Merge rendered chunks, optionally per chapter with intro/outro.
 
         Returns (success, result) where result is a message string or dict.
@@ -562,18 +562,38 @@ class ProjectManager:
                 chapter_order.append(key)
             grouped[key].append(chunk)
 
+        total_chunks = len(chunks)
+        chapter_count = len(chapter_order)
+        total_work = max(1, total_chunks + chapter_count + 1)
+        done_work = 0
+        last_logged = 0
+        log_step = max(1, total_work // 50)
+
+        def tick(phase):
+            nonlocal done_work, last_logged
+            done_work += 1
+            if progress_callback and (done_work == total_work or done_work - last_logged >= log_step):
+                last_logged = done_work
+                try:
+                    progress_callback(done_work, total_work, phase)
+                except Exception:
+                    pass
+
         # Load audio; chapters with missing segments cannot be merged
         prepared = {}
         incomplete = []
+        loaded_chunks = 0
         for key in chapter_order:
             items = []
             missing = False
             for chunk in grouped[key]:
                 segment = self._chunk_segment(chunk)
+                loaded_chunks += 1
                 if segment is None:
                     missing = True
                 else:
                     items.append((chunk, segment))
+                tick(f"读取分段 {loaded_chunks}/{total_chunks}")
             if missing:
                 incomplete.append(key)
             prepared[key] = items
@@ -584,14 +604,17 @@ class ProjectManager:
 
         merged_chapters = []
         chapter_segments = []
-        for key in chapter_order:
+        for chapter_index, key in enumerate(chapter_order, start=1):
             items = prepared.get(key) or []
             if not items or key in incomplete:
+                tick(f"合并章节 {chapter_index}/{chapter_count}")
                 continue
             audio = self._merge_chunk_group(items)
             if audio is None:
+                tick(f"合并章节 {chapter_index}/{chapter_count}")
                 continue
             chapter_segments.append((key, audio))
+            tick(f"合并章节 {chapter_index}/{chapter_count}")
             if per_chapter:
                 title = next((c.get("chapter_title") for c in grouped[key]
                               if c.get("chapter_title")), "") or f"chapter_{key}"
@@ -632,6 +655,7 @@ class ProjectManager:
 
         output_filename = "cloned_audiobook.mp3"
         output_path = os.path.join(self.root_dir, output_filename)
+        tick("写出整本")
         combined.export(output_path, format="mp3")
 
         manifest = {

@@ -6775,9 +6775,12 @@
                         detail = '拆场景卡';
                     } else {
                         pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
-                        detail = /场景/.test(line)
-                            ? '场景 ' + m[1] + '/' + m[2]
-                            : m[1] + '/' + m[2];
+                        const phase = line.match(/(读取分段|合并章节|写出整本)[^)]*/);
+                        detail = phase
+                            ? m[1] + '/' + m[2] + ' · ' + phase[0]
+                            : (/场景/.test(line)
+                                ? '场景 ' + m[1] + '/' + m[2]
+                                : m[1] + '/' + m[2]);
                     }
                     break;
                 }
