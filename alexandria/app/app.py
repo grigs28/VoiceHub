@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.76"
+APP_VERSION = "0.1.77"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
