@@ -1296,12 +1296,12 @@
                             <i class="fas fa-headphones me-2"></i>Export to Audacity
                         </button>
                         <button type="button" class="btn btn-sm btn-outline-secondary mt-3 ms-2" onclick="vhOpenMergedAudio()"
-                                title="只播放已合并的章节/整本音频，不会重新合并">
-                            <i class="fas fa-headphones me-1"></i>成品试听
+                                title="已合并音频播放列表，不会重新合并">
+                            <i class="fas fa-headphones me-1"></i>播放列表
                         </button>
                         <button type="button" class="btn btn-sm btn-outline-secondary mt-3 ms-2" onclick="vhOpenSfxLibrary()"
-                                title="浏览和试听共享音效库">
-                            <i class="fas fa-music me-1"></i>音效库
+                                title="浏览和试听共享音效与配乐资源库">
+                            <i class="fas fa-music me-1"></i>资源库
                         </button>
                         <span id="audacity-status" class="ms-2 mt-3 d-inline-block"></span>
                         <div class="w-100 mt-3">
@@ -1853,7 +1853,7 @@
     <div class="offcanvas offcanvas-end sfx-drawer" tabindex="-1" id="sfxDrawer"
          aria-labelledby="sfxDrawerTitle">
         <div class="offcanvas-header">
-            <h5 class="offcanvas-title" id="sfxDrawerTitle">音效库</h5>
+            <h5 class="offcanvas-title" id="sfxDrawerTitle">资源库</h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
         </div>
         <div class="offcanvas-body d-flex flex-column h-100">
@@ -1875,7 +1875,7 @@
     <div class="offcanvas offcanvas-end merged-audio-drawer" tabindex="-1" id="mergedAudioDrawer"
          aria-labelledby="mergedAudioDrawerTitle">
         <div class="offcanvas-header">
-            <h5 class="offcanvas-title" id="mergedAudioDrawerTitle">已合并音频</h5>
+            <h5 class="offcanvas-title" id="mergedAudioDrawerTitle">播放列表</h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
         </div>
         <div class="offcanvas-body d-flex flex-column h-100">
