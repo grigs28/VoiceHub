@@ -212,6 +212,8 @@
         let VH_PENDING_DESIGN_MODEL = '';
         let VH_PENDING_TTS_MODEL = '';
         let VH_PENDING_TTS_MODE = '';
+        let VH_TTS_CURRENT_MODEL = '';
+        let VH_TTS_CURRENT_MODE = '';
 
         window.vhUpdateQuickDesignVisibility = function () {
             const quick = document.getElementById('vh-quick-tts-model');
@@ -262,7 +264,8 @@
                     escapeHtml(labels[m.id] || m.id) +
                     (Number(m.configured) ? ' · ' + m.configured + ' 路' : '') +
                     '</option>').join('');
-                const wantedModel = VH_PENDING_TTS_MODEL || current;
+                const wantedModel = VH_TTS_CURRENT_MODEL
+                    || VH_PENDING_TTS_MODEL || current;
                 if (models.some(m => m.id === wantedModel)) {
                     sel.value = wantedModel;
                 } else if (models.some(m => m.id === current)) {
@@ -273,9 +276,9 @@
                     quick.innerHTML = '<option value="qwen3-tts">Qwen3-TTS · ImageHub</option>' +
                         models.map(m => '<option value="' + escapeHtml(m.id) + '">' +
                             escapeHtml(labels[m.id] || m.id) + '</option>').join('');
-                    const quickWant = VH_PENDING_TTS_MODE === 'imagehub'
+                    const quickWant = (VH_TTS_CURRENT_MODE || VH_PENDING_TTS_MODE) === 'imagehub'
                         ? 'qwen3-tts'
-                        : (VH_PENDING_TTS_MODEL || quickCurrent);
+                        : (VH_TTS_CURRENT_MODEL || VH_PENDING_TTS_MODEL || quickCurrent);
                     if ([...quick.options].some(o => o.value === quickWant)) {
                         quick.value = quickWant;
                     } else if ([...quick.options].some(o => o.value === quickCurrent)) {
@@ -340,6 +343,8 @@
                 if (modelEl && value !== 'qwen3-tts') modelEl.value = value;
                 const settingsDesign = document.getElementById('tts-design-model');
                 if (settingsDesign && cfg.tts.design_model) settingsDesign.value = cfg.tts.design_model;
+                VH_TTS_CURRENT_MODEL = value === 'qwen3-tts' ? '' : value;
+                VH_TTS_CURRENT_MODE = cfg.tts.mode;
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
                 showToast('TTS 模型已切换：' + (value === 'qwen3-tts' ? 'Qwen3-TTS' : value), 'success');
@@ -420,6 +425,8 @@
                 VH_PENDING_DESIGN_MODEL = config.tts.design_model || '';
                 VH_PENDING_TTS_MODEL = config.tts.model || '';
                 VH_PENDING_TTS_MODE = config.tts.mode || '';
+                VH_TTS_CURRENT_MODEL = config.tts.model || '';
+                VH_TTS_CURRENT_MODE = config.tts.mode || '';
                 const personaBatchEl = document.getElementById('tts-persona-batch-size');
                 if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
                 const quickBatchEl = document.getElementById('vh-quick-persona-batch');
@@ -781,6 +788,8 @@
             };
             try {
                 await API.post('/api/config', config);
+                VH_TTS_CURRENT_MODEL = config.tts.mode === 'gateway' ? config.tts.model : '';
+                VH_TTS_CURRENT_MODE = config.tts.mode;
                 const quickBatch = document.getElementById('vh-quick-persona-batch');
                 if (quickBatch) quickBatch.value = config.tts.persona_batch_size;
                 const quickDesign = document.getElementById('vh-quick-design-model');
