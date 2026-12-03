@@ -271,6 +271,17 @@
                                             onclick="vhLoadTtsModels(true)">刷新</button>
                                 </div>
                             </div>
+                            <div class="col-md-3" id="tts-design-model-group" style="display:none;">
+                                <label class="form-label">设计模型</label>
+                                <select class="form-select" id="tts-design-model"></select>
+                                <div class="form-text">目标模型不支持设计时，用它生成参考音色</div>
+                            </div>
+                            <div class="col-md-2" id="tts-persona-batch-group" style="display:none;">
+                                <label class="form-label">每批角色数</label>
+                                <input type="number" class="form-control" id="tts-persona-batch-size"
+                                       value="10" min="1" max="50">
+                                <div class="form-text">设计/预览分批提交</div>
+                            </div>
                             <div class="col-md-3" id="tts-language-group">
                                 <label class="form-label">TTS Language</label>
                                 <select class="form-select" id="tts-language">

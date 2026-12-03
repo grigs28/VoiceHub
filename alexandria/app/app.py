@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.57"
+APP_VERSION = "0.1.58"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1140,6 +1140,8 @@ class TTSConfig(BaseModel):
     gateway_url: str = "http://192.168.0.70:5576"
     gateway_key: str = ""
     model: str = "cosyvoice3"
+    design_model: str = ""  # 目标模型不支持设计时，用于生成参考音色的模型
+    persona_batch_size: int = 10  # 角色音色设计/预览的分批数量
     device: str = "auto"  # local mode: "auto", "cuda:0", "cpu", etc.
     language: str = "English"  # TTS language
     parallel_workers: int = 2  # concurrent TTS workers
@@ -2319,6 +2321,8 @@ async def tts_gateway_models():
             models.append({
                 "id": mid,
                 "desc": desc,
+                "design": bool(info.get("design")),
+                "sample_rate": info.get("sample_rate") or 24000,
                 "configured": info.get("configured", 0) or 0,
                 "running": info.get("running", 0) or 0,
                 "design_only": mid == "moss-vg" or "设计层" in desc,

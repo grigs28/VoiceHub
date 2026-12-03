@@ -132,6 +132,8 @@ class TTSEngine:
             or os.environ.get("VOICEHUB_TTS_GATEWAY_KEY", "")
         ).strip()
         self._gateway_model = (tts_config.get("model") or "cosyvoice3").strip()
+        self._design_model = (tts_config.get("design_model") or "").strip()
+        self._persona_batch_size = max(1, int(tts_config.get("persona_batch_size", 10) or 10))
         self._gateway_verify = self._parse_verify(
             os.environ.get("VOICEHUB_TTS_GATEWAY_VERIFY", ""))
         self._gateway_loaded = None
@@ -1178,9 +1180,16 @@ class TTSEngine:
         return results
 
     def _gateway_generate_design(self, description, sample_text, language=None, seed=-1):
-        self._gateway_ensure_model()
+        design_model = self._design_model or self._gateway_model
+        if design_model == self._gateway_model:
+            self._gateway_ensure_model()
+        else:
+            r = self._gateway_post("/api/load", {"model": design_model}, timeout=900)
+            if r.status_code != 200:
+                raise RuntimeError(
+                    f"网关加载设计模型失败: {r.status_code} {r.text[:300]}")
         r = self._gateway_post("/api/voices/design", {
-            "model": self._gateway_model,
+            "model": design_model,
             "description": description,
             "text": sample_text,
         }, timeout=1800)
@@ -1189,6 +1198,13 @@ class TTSEngine:
         voice_id = (r.json() or {}).get("id")
         if not voice_id:
             raise RuntimeError("网关没有返回设计音色 ID")
+        if design_model != self._gateway_model:
+            # 设计模型用完即卸载，给目标合成模型腾显存
+            try:
+                self._gateway_post("/api/unload", {"model": design_model}, timeout=300)
+            except Exception:
+                pass
+            self._gateway_loaded = None
         r = self._gateway_post("/api/speak", {
             "model": self._gateway_model,
             "text": sample_text,

@@ -203,7 +203,24 @@
                 if (batchItemsGroup) batchItemsGroup.style.display = 'none';
                 seedHelp.textContent = '相同种子可复现同一音频；留空或 -1 = 每次随机。';
             }
+            if (typeof vhUpdateDesignModelVisibility === 'function') {
+                vhUpdateDesignModelVisibility();
+            }
         }
+
+        let VH_TTS_MODEL_INFO = {};
+        let VH_PENDING_DESIGN_MODEL = '';
+
+        window.vhUpdateDesignModelVisibility = function () {
+            const mode = (document.getElementById('tts-mode') || {}).value || '';
+            const modelSel = document.getElementById('tts-gateway-model');
+            const info = VH_TTS_MODEL_INFO[(modelSel || {}).value] || {};
+            const need = mode === 'gateway' && info.id && info.design === false;
+            const designGroup = document.getElementById('tts-design-model-group');
+            const batchGroup = document.getElementById('tts-persona-batch-group');
+            if (designGroup) designGroup.style.display = need ? '' : 'none';
+            if (batchGroup) batchGroup.style.display = need ? '' : 'none';
+        };
 
         window.vhLoadTtsModels = async function (force = false) {
             const sel = document.getElementById('tts-gateway-model');
@@ -214,8 +231,8 @@
             const quickCurrent = quick ? quick.value : '';
             try {
                 const data = await API.get('/api/tts/models');
-                const models = (data.models || []).filter(m =>
-                    !m.design_only && Number(m.configured) > 0);
+                const all = (data.models || []).filter(m => Number(m.configured) > 0);
+                const models = all.filter(m => !m.design_only);
                 if (!models.length) {
                     if (hint) hint.textContent = data.error || '网关没有可用模型';
                     return;
@@ -223,7 +240,9 @@
                 const labels = {
                     cosyvoice3: 'CosyVoice3 0.5B',
                     indextts2: 'IndexTTS2 1.5B',
-                    moss: 'MOSS-TTS 1.7B'
+                    moss: 'MOSS-TTS 1.7B',
+                    moss15: 'MOSS-TTS v1.5 4B',
+                    'moss15-8b': 'MOSS-TTS v1.5 8B'
                 };
                 sel.innerHTML = models.map(m =>
                     '<option value="' + escapeHtml(m.id) + '">' +
@@ -240,6 +259,26 @@
                         quick.value = quickCurrent;
                     }
                 }
+                VH_TTS_MODEL_INFO = {};
+                all.forEach(m => { VH_TTS_MODEL_INFO[m.id] = m; });
+                const designSel = document.getElementById('tts-design-model');
+                if (designSel) {
+                    const designables = all.filter(m => m.design);
+                    const wanted = VH_PENDING_DESIGN_MODEL || designSel.value;
+                    designSel.innerHTML = designables.length
+                        ? designables.map(m => '<option value="' + escapeHtml(m.id) + '">' +
+                            escapeHtml(labels[m.id] || m.id) + '</option>').join('')
+                        : '<option value="">（网关没有支持设计的模型）</option>';
+                    if (designables.some(m => m.id === wanted)) {
+                        designSel.value = wanted;
+                    } else if (designables.some(m => m.id === 'moss-vg')) {
+                        designSel.value = 'moss-vg';
+                    } else if (designables.length) {
+                        designSel.value = designables[0].id;
+                    }
+                }
+                VH_PENDING_DESIGN_MODEL = '';
+                vhUpdateDesignModelVisibility();
             } catch (e) {
                 if (hint) hint.textContent = '获取模型失败：' + (e.message || e);
             }
@@ -307,6 +346,9 @@
                 if (gwUrlEl) gwUrlEl.value = config.tts.gateway_url || 'http://192.168.0.70:5576';
                 const gwModelEl = document.getElementById('tts-gateway-model');
                 if (gwModelEl) gwModelEl.value = config.tts.model || 'cosyvoice3';
+                VH_PENDING_DESIGN_MODEL = config.tts.design_model || '';
+                const personaBatchEl = document.getElementById('tts-persona-batch-size');
+                if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
                 vhLoadTtsModels();
                 document.getElementById('tts-device').value = config.tts.device || 'auto';
                 document.getElementById('tts-language').value = config.tts.language || 'English';
@@ -623,6 +665,8 @@
                     url: document.getElementById('tts-url').value,
                     gateway_url: (document.getElementById('tts-gateway-url') || {}).value || 'http://192.168.0.70:5576',
                     model: (document.getElementById('tts-gateway-model') || {}).value || 'cosyvoice3',
+                    design_model: (document.getElementById('tts-design-model') || {}).value || '',
+                    persona_batch_size: parseInt((document.getElementById('tts-persona-batch-size') || {}).value) || 10,
                     device: document.getElementById('tts-device').value,
                     language: document.getElementById('tts-language').value,
                     parallel_workers: parallelWorkers,
@@ -7114,6 +7158,10 @@
         const vhGwUrlInput = document.getElementById('tts-gateway-url');
         if (vhGwUrlInput) {
             vhGwUrlInput.addEventListener('change', () => vhLoadTtsModels(true));
+        }
+        const vhTtsModelSel = document.getElementById('tts-gateway-model');
+        if (vhTtsModelSel) {
+            vhTtsModelSel.addEventListener('change', () => vhUpdateDesignModelVisibility());
         }
         loadUserSettings();
         loadVoices();
