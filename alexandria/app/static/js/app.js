@@ -210,6 +210,8 @@
 
         let VH_TTS_MODEL_INFO = {};
         let VH_PENDING_DESIGN_MODEL = '';
+        let VH_PENDING_TTS_MODEL = '';
+        let VH_PENDING_TTS_MODE = '';
 
         window.vhUpdateQuickDesignVisibility = function () {
             const quick = document.getElementById('vh-quick-tts-model');
@@ -260,16 +262,28 @@
                     escapeHtml(labels[m.id] || m.id) +
                     (Number(m.configured) ? ' · ' + m.configured + ' 路' : '') +
                     '</option>').join('');
-                if (models.some(m => m.id === current)) sel.value = current;
+                const wantedModel = VH_PENDING_TTS_MODEL || current;
+                if (models.some(m => m.id === wantedModel)) {
+                    sel.value = wantedModel;
+                } else if (models.some(m => m.id === current)) {
+                    sel.value = current;
+                }
                 if (hint) hint.textContent = '网关可用 ' + models.length + ' 个模型';
                 if (quick) {
                     quick.innerHTML = '<option value="qwen3-tts">Qwen3-TTS · ImageHub</option>' +
                         models.map(m => '<option value="' + escapeHtml(m.id) + '">' +
                             escapeHtml(labels[m.id] || m.id) + '</option>').join('');
-                    if ([...quick.options].some(o => o.value === quickCurrent)) {
+                    const quickWant = VH_PENDING_TTS_MODE === 'imagehub'
+                        ? 'qwen3-tts'
+                        : (VH_PENDING_TTS_MODEL || quickCurrent);
+                    if ([...quick.options].some(o => o.value === quickWant)) {
+                        quick.value = quickWant;
+                    } else if ([...quick.options].some(o => o.value === quickCurrent)) {
                         quick.value = quickCurrent;
                     }
                 }
+                VH_PENDING_TTS_MODEL = '';
+                VH_PENDING_TTS_MODE = '';
                 VH_TTS_MODEL_INFO = {};
                 all.forEach(m => { VH_TTS_MODEL_INFO[m.id] = m; });
                 const designables = [{id: 'qwen3-tts'}]
@@ -404,6 +418,8 @@
                 const gwModelEl = document.getElementById('tts-gateway-model');
                 if (gwModelEl) gwModelEl.value = config.tts.model || 'cosyvoice3';
                 VH_PENDING_DESIGN_MODEL = config.tts.design_model || '';
+                VH_PENDING_TTS_MODEL = config.tts.model || '';
+                VH_PENDING_TTS_MODE = config.tts.mode || '';
                 const personaBatchEl = document.getElementById('tts-persona-batch-size');
                 if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
                 const quickBatchEl = document.getElementById('vh-quick-persona-batch');
