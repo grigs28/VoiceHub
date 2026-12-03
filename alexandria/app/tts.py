@@ -1181,30 +1181,53 @@ class TTSEngine:
 
     def _gateway_generate_design(self, description, sample_text, language=None, seed=-1):
         design_model = self._design_model or self._gateway_model
-        if design_model == self._gateway_model:
-            self._gateway_ensure_model()
-        else:
-            r = self._gateway_post("/api/load", {"model": design_model}, timeout=900)
+        if design_model == "qwen3-tts":
+            # Qwen3-TTS 在 ImageHub（5569）：设计一次并保存为可复用音色
+            r = self._imagehub_post("/api/tts/voices/design", {
+                "description": description,
+                "sample_text": sample_text,
+                "name": "",
+            }, timeout=1800)
             if r.status_code != 200:
                 raise RuntimeError(
-                    f"网关加载设计模型失败: {r.status_code} {r.text[:300]}")
-        r = self._gateway_post("/api/voices/design", {
-            "model": design_model,
-            "description": description,
-            "text": sample_text,
-        }, timeout=1800)
-        if r.status_code != 200:
-            raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
-        voice_id = (r.json() or {}).get("id")
-        if not voice_id:
-            raise RuntimeError("网关没有返回设计音色 ID")
-        if design_model != self._gateway_model:
-            # 设计模型用完即卸载，给目标合成模型腾显存
+                    f"ImageHub 设计音色失败: {r.status_code} "
+                    f"{self._imagehub_detail(r)}")
+            voice_id = (r.json() or {}).get("id")
+            if not voice_id:
+                raise RuntimeError("ImageHub 没有返回设计音色 ID")
+            # 设计完卸载 ImageHub TTS，给网关目标模型腾显存
             try:
-                self._gateway_post("/api/unload", {"model": design_model}, timeout=300)
+                requests.post(self._imagehub_url + "/api/tts/unload",
+                              params={"apikey": self._imagehub_key},
+                              timeout=300, verify=self._imagehub_verify)
             except Exception:
                 pass
             self._gateway_loaded = None
+        else:
+            if design_model == self._gateway_model:
+                self._gateway_ensure_model()
+            else:
+                r = self._gateway_post("/api/load", {"model": design_model}, timeout=900)
+                if r.status_code != 200:
+                    raise RuntimeError(
+                        f"网关加载设计模型失败: {r.status_code} {r.text[:300]}")
+            r = self._gateway_post("/api/voices/design", {
+                "model": design_model,
+                "description": description,
+                "text": sample_text,
+            }, timeout=1800)
+            if r.status_code != 200:
+                raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
+            voice_id = (r.json() or {}).get("id")
+            if not voice_id:
+                raise RuntimeError("网关没有返回设计音色 ID")
+            if design_model != self._gateway_model:
+                # 设计模型用完即卸载，给目标合成模型腾显存
+                try:
+                    self._gateway_post("/api/unload", {"model": design_model}, timeout=300)
+                except Exception:
+                    pass
+                self._gateway_loaded = None
         r = self._gateway_post("/api/speak", {
             "model": self._gateway_model,
             "text": sample_text,

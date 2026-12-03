@@ -238,6 +238,7 @@
                     return;
                 }
                 const labels = {
+                    'qwen3-tts': 'Qwen3-TTS · ImageHub',
                     cosyvoice3: 'CosyVoice3 0.5B',
                     indextts2: 'IndexTTS2 1.5B',
                     moss: 'MOSS-TTS 1.7B',
@@ -263,7 +264,8 @@
                 all.forEach(m => { VH_TTS_MODEL_INFO[m.id] = m; });
                 const designSel = document.getElementById('tts-design-model');
                 if (designSel) {
-                    const designables = all.filter(m => m.design);
+                    const designables = [{id: 'qwen3-tts'}]
+                        .concat(all.filter(m => m.design));
                     const wanted = VH_PENDING_DESIGN_MODEL || designSel.value;
                     designSel.innerHTML = designables.length
                         ? designables.map(m => '<option value="' + escapeHtml(m.id) + '">' +
