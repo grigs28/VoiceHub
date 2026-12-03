@@ -3081,7 +3081,7 @@
                                     <td><strong>${escapeHtml(v.name)}</strong></td>
                                     <td class="text-muted" style="max-width:400px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(v.description)}</td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-primary me-1" onclick='playDesignedVoice(${JSON.stringify(v.filename)})' title="Play"><i class="fas fa-play"></i></button>
+                                        <button class="btn btn-sm btn-outline-primary me-1" onclick='playDesignedVoice(${JSON.stringify(v.filename)}, this)' title="播放 / 停止"><i class="fas fa-play"></i></button>
                                         <button class="btn btn-sm btn-outline-secondary me-1" onclick='openDesignedVoiceForEdit(${JSON.stringify(v.id)})' title="Edit"><i class="fas fa-edit"></i></button>
                                         <button class="btn btn-sm btn-outline-danger" onclick='deleteDesignedVoice(${JSON.stringify(v.id)})' title="Delete"><i class="fas fa-trash"></i></button>
                                     </td>
@@ -3182,9 +3182,42 @@
             }
         };
 
-        window.playDesignedVoice = (filename) => {
-            const audio = new Audio(`/designed_voices/${filename}?t=${Date.now()}`);
-            audio.play();
+        let VH_PREVIEW_AUDIO = null;
+        let VH_PREVIEW_BTN = null;
+
+        function vhStopVoicePreview() {
+            if (VH_PREVIEW_AUDIO) {
+                try {
+                    VH_PREVIEW_AUDIO.pause();
+                    VH_PREVIEW_AUDIO.currentTime = 0;
+                } catch (e) { /* ignore */ }
+                VH_PREVIEW_AUDIO = null;
+            }
+            if (VH_PREVIEW_BTN) {
+                VH_PREVIEW_BTN.innerHTML = '<i class="fas fa-play"></i>';
+                VH_PREVIEW_BTN = null;
+            }
+        }
+
+        function vhToggleVoicePreview(btn, src) {
+            if (VH_PREVIEW_BTN === btn && VH_PREVIEW_AUDIO && !VH_PREVIEW_AUDIO.paused) {
+                vhStopVoicePreview();
+                return;
+            }
+            vhStopVoicePreview();
+            if (!src) return;
+            const audio = new Audio(src + (src.includes('?') ? '&' : '?') + 't=' + Date.now());
+            VH_PREVIEW_AUDIO = audio;
+            VH_PREVIEW_BTN = btn || null;
+            if (btn) btn.innerHTML = '<i class="fas fa-stop"></i>';
+            audio.onended = () => {
+                if (VH_PREVIEW_BTN === btn) vhStopVoicePreview();
+            };
+            audio.play().catch(() => vhStopVoicePreview());
+        }
+
+        window.playDesignedVoice = (filename, btn = null) => {
+            vhToggleVoicePreview(btn, `/designed_voices/${encodeURIComponent(filename)}`);
         };
 
         window.deleteDesignedVoice = async (voiceId) => {
@@ -3371,10 +3404,7 @@
         window.playCloneVoice = (btn) => {
             const card = btn.closest('.card-body');
             const refAudio = card.querySelector('.ref-audio').value;
-            if (refAudio) {
-                const audio = new Audio(`/${refAudio}?t=${Date.now()}`);
-                audio.play();
-            }
+            if (refAudio) vhToggleVoicePreview(btn, '/' + refAudio);
         };
 
         window.deleteCloneVoice = async (btn) => {
