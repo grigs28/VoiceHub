@@ -127,6 +127,10 @@ class TTSEngine:
             tts_config.get("gateway_url")
             or os.environ.get("VOICEHUB_TTS_GATEWAY_URL", "http://192.168.0.70:5576")
         ).rstrip("/")
+        self._gateway_key = (
+            tts_config.get("gateway_key")
+            or os.environ.get("VOICEHUB_TTS_GATEWAY_KEY", "")
+        ).strip()
         self._gateway_model = (tts_config.get("model") or "cosyvoice3").strip()
         self._gateway_verify = self._parse_verify(
             os.environ.get("VOICEHUB_TTS_GATEWAY_VERIFY", ""))
@@ -1023,8 +1027,10 @@ class TTSEngine:
     # ── 多模型网关（70:5576）─────────────────────────────────────
 
     def _gateway_post(self, path, payload=None, timeout=None, files=None):
+        headers = {"X-Api-Key": self._gateway_key} if getattr(self, "_gateway_key", "") else {}
         return requests.post(
             self._gateway_url + path,
+            headers=headers,
             json=payload if files is None else None,
             data=payload if files is not None else None,
             files=files,
@@ -1091,7 +1097,9 @@ class TTSEngine:
             payload["voice_id"] = self._gateway_register_clone(speaker, voice_data)
         elif voice_data.get("type") == "design":
             payload["voice_id"] = self._gateway_register_design(speaker, voice_data)
-        if instruct:
+        # CosyVoice3 worker 当前带 instruct 会 500（ImageHub 侧问题，待协调）；
+        # VoiceHub 先不发 instruct，避免整章渲染失败。
+        if instruct and self._gateway_model != "cosyvoice3":
             payload["instruct"] = instruct
         r = self._gateway_post("/api/speak", payload)
         if r.status_code != 200:
