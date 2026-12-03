@@ -1179,6 +1179,31 @@ class TTSEngine:
                 results["failed"].append((idx, err))
         return results
 
+    def _resolve_gateway_voice_id(self, voice_id, ref_text):
+        """把 ImageHub 设计的音色注册成网关可用的 voice_id。"""
+        if not str(voice_id or "").startswith("imagehub:"):
+            return voice_id
+        src = str(voice_id).split(":", 1)[1]
+        r = self._imagehub_get(
+            f"/api/tts/clone_voices/{src}/audio", timeout=120)
+        if r.status_code != 200:
+            raise RuntimeError(
+                f"读取 ImageHub 设计音色失败: {r.status_code} "
+                f"{self._imagehub_detail(r)}")
+        files = {"file": ("ref.wav", r.content, "audio/wav")}
+        rr = self._gateway_post("/api/voices/clone", {
+            "model": self._gateway_model,
+            "name": "qwen_" + src,
+            "ref_text": ref_text or "",
+        }, files=files, timeout=300)
+        if rr.status_code != 200:
+            raise RuntimeError(
+                f"网关注册 Qwen 设计音色失败: {rr.status_code} {rr.text[:300]}")
+        gid = (rr.json() or {}).get("id")
+        if not gid:
+            raise RuntimeError("网关没有返回注册后的 voice_id")
+        return gid
+
     def design_voice(self, description, sample_text, name=""):
         """只做设计，返回可复用的 voice_id（两阶段角色生成的第一阶段）。"""
         design_model = self._design_model or self._gateway_model
@@ -1196,7 +1221,8 @@ class TTSEngine:
                 voice_id = (r.json() or {}).get("id")
                 if not voice_id:
                     raise RuntimeError("ImageHub 没有返回设计音色 ID")
-                return voice_id
+                # ImageHub 与网关的音色目录结构不同，第二阶段再注册到网关
+                return "imagehub:" + voice_id
             if design_model != self._gateway_model:
                 r = self._gateway_post("/api/load", {"model": design_model},
                                        timeout=900)
@@ -1255,6 +1281,7 @@ class TTSEngine:
     def speak_voice(self, voice_id, text, language=None):
         """用已有 voice_id 合成（两阶段角色生成的第二阶段）。"""
         if self._mode == "gateway":
+            voice_id = self._resolve_gateway_voice_id(voice_id, text)
             r = self._gateway_post("/api/speak", {
                 "model": self._gateway_model,
                 "text": text,
@@ -1315,6 +1342,7 @@ class TTSEngine:
                 except Exception:
                     pass
                 self._gateway_loaded = None
+        voice_id = self._resolve_gateway_voice_id(voice_id, sample_text)
         r = self._gateway_post("/api/speak", {
             "model": self._gateway_model,
             "text": sample_text,
