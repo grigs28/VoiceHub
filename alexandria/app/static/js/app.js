@@ -352,17 +352,22 @@
                 'moss15-8b': 'MOSS15-8B',
                 'moss-vg': 'moss-vg'
             };
+            let lang = 'zh';
+            try { lang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
             const model = VH_TTS_CURRENT_MODEL || '';
-            const modelText = labels[model] || model || '未设置';
+            const modelText = labels[model] || model || (lang === 'en' ? 'Not set' : '未设置');
             const designSel = document.getElementById('vh-quick-design-model');
             const design = designSel ? designSel.value : '';
-            const designText = design ? (labels[design] || design) : '跟随';
+            const designText = design
+                ? (labels[design] || design)
+                : (lang === 'en' ? 'Follow TTS model' : '跟随');
             const batchEl = document.getElementById('vh-quick-persona-batch');
             const batch = batchEl ? batchEl.value : '10';
             const concEl = document.getElementById('vh-quick-parallel-workers');
             const conc = concEl ? concEl.value : '';
-            const text = '模型 ' + modelText + ' · 设计 ' + designText +
-                ' · 每批 ' + batch + ' · 并发 ' + conc;
+            const text = lang === 'en'
+                ? `Model ${modelText} · Design ${designText} · Batch ${batch} · Concurrency ${conc}`
+                : `模型 ${modelText} · 设计 ${designText} · 每批 ${batch} · 并发 ${conc}`;
             ['vh-tts-summary-4', 'vh-tts-summary-5'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.textContent = text;
@@ -7337,13 +7342,13 @@
             2: '上传原文、按关键字拆分章节，选择要制作的章节。',
             3: '逐章送模型生成标注脚本，支持失败继续与断点续跑。',
             4: '生成并调整角色音色，保证跨章节一致。',
-            5: '按章节范围渲染音频、试听与合并。',
+            5: '按所选章节渲染音频、试听与合并。',
             6: '合并全书、按章输出、片头片尾与下载。'
         };
         const VH_STEP_DESC_RADIO = Object.assign({}, VH_STEP_DESC, {
             3: '先拆场景卡，逐场生成台词；失败自动回退整章生成。',
             4: '为每个角色生成并试听音色，广播剧建议逐角色确认。',
-            5: '按章节范围渲染角色对白，试听后可单独重渲染。',
+            5: '按所选章节渲染角色对白，试听后可单独重渲染。',
             6: '广播剧：合并后加配乐，或导出每个角色一轨的 Audacity 工程做音效与混音。'
         });
 
