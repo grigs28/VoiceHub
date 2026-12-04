@@ -6755,6 +6755,8 @@
         function vhParseJobProgress(task, logs) {
             let pct = null;
             let detail = '';
+            let doneCount = 0;
+            let totalCount = 0;
             const rawLogs = logs || [];
             // 只统计最近一次任务启动之后的日志，避免历史日志干扰进度和用时
             let startIdx = 0;
@@ -6776,6 +6778,8 @@
                         pct = null;
                         detail = '拆场景卡';
                     } else {
+                        doneCount = Number(m[1]);
+                        totalCount = Number(m[2]);
                         pct = Math.min(100, Math.round(Number(m[1]) / Math.max(1, Number(m[2])) * 100));
                         const phase = line.match(
                             /(设计音色|生成预览|读取分段|合并章节|写出整本|渲染分段)(\s+\d+\/\d+)?/);
@@ -6844,14 +6848,25 @@
             };
             const t0 = activeLogs.length ? _ts(activeLogs[0]) : NaN;
             const t1 = activeLogs.length ? _ts(activeLogs[activeLogs.length - 1]) : NaN;
+            let elapsedSecs = null;
             if (Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0) {
                 const secs = Math.round((t1 - t0) / 1000);
+                elapsedSecs = secs;
                 const hh = Math.floor(secs / 3600);
                 const mm = Math.floor((secs % 3600) / 60);
                 const ss = secs % 60;
                 const elapsed = (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm))
                     + ':' + String(ss).padStart(2, '0');
                 detail = (detail ? detail + ' · ' : '') + '已用 ' + elapsed;
+            }
+            if (elapsedSecs && doneCount > 0 && totalCount > doneCount) {
+                const remain = Math.round(elapsedSecs * (totalCount - doneCount) / doneCount);
+                const hh = Math.floor(remain / 3600);
+                const mm = Math.floor((remain % 3600) / 60);
+                const ss = remain % 60;
+                const remainText = (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm))
+                    + ':' + String(ss).padStart(2, '0');
+                detail += ' · 剩余 ' + remainText;
             }
             return {pct, detail};
         }
