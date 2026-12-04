@@ -268,6 +268,7 @@
     "网关于 70:5576，支持 CosyVoice3 / IndexTTS2 / MOSS-TTS；首次合成按模型加载，单卡同时只驻留一个模型。": "Gateway at 70:5576, supports CosyVoice3 / IndexTTS2 / MOSS-TTS. Models load on first synthesis; only one model resides on a GPU at a time.",
     "同一时间只驻留一个模型": "Only one model resides at a time",
     "CosyVoice3 / IndexTTS2 / MOSS 统一网关": "Unified gateway for CosyVoice3 / IndexTTS2 / MOSS",
+    "多模型网关 · 70:5576": "Multi-model gateway · 70:5576",
     "设计阶段使用的模型；留空跟随当前 TTS 模型": "Model used in the design stage; leave empty to follow the current TTS model",
     "未设置": "Not set",
     "按所选章节渲染音频、试听与合并。": "Render, preview and merge audio for the selected chapters.",

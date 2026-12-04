@@ -234,12 +234,13 @@
                 const all = (data.models || []).filter(m => Number(m.configured) > 0);
                 const models = all.filter(m => !m.design_only);
                 if (!models.length) {
-                    if (hint) hint.textContent = data.error || '网关没有可用模型';
+                    if (hint) hint.textContent = data.error ||
+                        (uiLang === 'en' ? 'No models available on the gateway'
+                                         : '网关没有可用模型');
                     return;
                 }
                 let uiLang = 'zh';
                 try { uiLang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
-                const laneUnit = uiLang === 'en' ? ' lanes' : ' 路';
                 const labels = {
                     'qwen3-tts': 'Qwen3-TTS',
                     cosyvoice3: 'CosyVoice3 0.5B',
@@ -251,7 +252,11 @@
                 sel.innerHTML = models.map(m =>
                     '<option value="' + escapeHtml(m.id) + '">' +
                     escapeHtml(labels[m.id] || m.id) +
-                    (Number(m.configured) ? ' · ' + m.configured + laneUnit : '') +
+                    (Number(m.configured)
+                        ? ' · ' + m.configured + (uiLang === 'en'
+                            ? (Number(m.configured) === 1 ? ' lane' : ' lanes')
+                            : ' 路')
+                        : '') +
                     '</option>').join('');
                 const wantedModel = VH_TTS_CURRENT_MODEL
                     || VH_PENDING_TTS_MODEL || current;
@@ -260,7 +265,9 @@
                 } else if (models.some(m => m.id === current)) {
                     sel.value = current;
                 }
-                if (hint) hint.textContent = '网关可用 ' + models.length + ' 个模型';
+                if (hint) hint.textContent = uiLang === 'en'
+                    ? 'Gateway has ' + models.length + ' models'
+                    : '网关可用 ' + models.length + ' 个模型';
                 if (quick) {
                     quick.innerHTML = models.map(m => '<option value="' + escapeHtml(m.id) + '">' +
                         escapeHtml(labels[m.id] || m.id) + '</option>').join('');
@@ -300,7 +307,9 @@
                 vhUpdateQuickDesignVisibility();
                 vhUpdateTtsSummary();
             } catch (e) {
-                if (hint) hint.textContent = '获取模型失败：' + (e.message || e);
+                if (hint) hint.textContent = (uiLang === 'en'
+                    ? 'Failed to load models: '
+                    : '获取模型失败：') + (e.message || e);
             }
         };
 
