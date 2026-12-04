@@ -217,8 +217,8 @@
 
         window.vhUpdateQuickDesignVisibility = function () {
             const quick = document.getElementById('vh-quick-tts-model');
-            const info = VH_TTS_MODEL_INFO[(quick || {}).value] || {};
-            const need = info.id && info.design === false;
+            const value = (quick || {}).value || '';
+            const need = !!value && value !== 'qwen3-tts';
             const designSel = document.getElementById('vh-quick-design-model');
             const batchWrap = document.getElementById('vh-quick-batch-wrap');
             if (designSel) designSel.style.display = need ? '' : 'none';
@@ -227,9 +227,7 @@
 
         window.vhUpdateDesignModelVisibility = function () {
             const mode = (document.getElementById('tts-mode') || {}).value || '';
-            const modelSel = document.getElementById('tts-gateway-model');
-            const info = VH_TTS_MODEL_INFO[(modelSel || {}).value] || {};
-            const need = mode === 'gateway' && info.id && info.design === false;
+            const need = mode === 'gateway';
             const designGroup = document.getElementById('tts-design-model-group');
             const batchGroup = document.getElementById('tts-persona-batch-group');
             if (designGroup) designGroup.style.display = need ? '' : 'none';
@@ -295,16 +293,15 @@
                 const fillDesignSelect = (select) => {
                     if (!select) return;
                     const wanted = wantedDesign || select.value;
-                    select.innerHTML = designables.length
-                        ? designables.map(m => '<option value="' + escapeHtml(m.id) + '">' +
-                            escapeHtml(labels[m.id] || m.id) + '</option>').join('')
-                        : '<option value="">（没有支持设计的模型）</option>';
-                    if (designables.some(m => m.id === wanted)) {
+                    select.innerHTML = '<option value="">跟随 TTS 模型</option>' +
+                        designables.map(m => '<option value="' + escapeHtml(m.id) + '">' +
+                            escapeHtml(labels[m.id] || m.id) + '</option>').join('');
+                    if (!wanted) {
+                        select.value = '';
+                    } else if (designables.some(m => m.id === wanted)) {
                         select.value = wanted;
-                    } else if (designables.some(m => m.id === 'moss-vg')) {
-                        select.value = 'moss-vg';
-                    } else if (designables.length) {
-                        select.value = designables[0].id;
+                    } else {
+                        select.value = '';
                     }
                 };
                 fillDesignSelect(document.getElementById('tts-design-model'));
@@ -329,8 +326,8 @@
                     cfg.tts.gateway_url = cfg.tts.gateway_url || 'http://192.168.0.70:5576';
                 }
                 const quickDesign = document.getElementById('vh-quick-design-model');
-                if (quickDesign && quickDesign.value) {
-                    cfg.tts.design_model = quickDesign.value;
+                if (quickDesign) {
+                    cfg.tts.design_model = quickDesign.value || '';
                 }
                 const quickBatch = document.getElementById('vh-quick-persona-batch');
                 if (quickBatch) {

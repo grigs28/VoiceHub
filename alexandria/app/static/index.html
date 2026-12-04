@@ -276,7 +276,7 @@
                             <div class="col-md-3" id="tts-design-model-group" style="display:none;">
                                 <label class="form-label">设计模型</label>
                                 <select class="form-select" id="tts-design-model"></select>
-                                <div class="form-text">目标模型不支持设计时，用它生成参考音色</div>
+                                <div class="form-text">设计阶段使用的模型；留空则跟随当前 TTS 模型</div>
                             </div>
                             <div class="col-md-2" id="tts-persona-batch-group" style="display:none;">
                                 <label class="form-label">每批角色数</label>
@@ -680,7 +680,7 @@
                                 <option value="moss">MOSS-TTS</option>
                             </select>
                             <select class="form-select form-select-sm" id="vh-quick-design-model"
-                                    style="width:160px; display:none;" title="目标模型不支持设计时，用它生成参考音色"
+                                    style="width:160px; display:none;" title="设计阶段使用的模型；留空跟随当前 TTS 模型"
                                     onchange="vhQuickSetDesignModel(this.value)"></select>
                             <div class="input-group input-group-sm" id="vh-quick-batch-wrap"
                                  style="width:130px; display:none;" title="角色设计/预览的分批数量">
