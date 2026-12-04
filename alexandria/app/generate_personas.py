@@ -1038,11 +1038,11 @@ def main():
         workers = max(1, min(int(args.workers), 8))
     else:
         # ImageHub 的 Design 请求会在两个 worker 间轮询，可并行吃 GPU0/1；
-        # 网关模式用设置页的并发数（不要超过该模型 worker 数）。
+        # 网关模式直接使用设置页的并发数；ImageHub 侧有队列，超额请求会排队。
         if tts_cfg.get("mode") == "imagehub":
             workers = 2
         elif tts_cfg.get("mode") == "gateway":
-            workers = max(1, min(int(tts_cfg.get("parallel_workers", 1) or 1), 5))
+            workers = max(1, int(tts_cfg.get("parallel_workers", 1) or 1))
         else:
             workers = 1
     workers = min(workers, max(1, len(unique_speakers)))
@@ -1131,41 +1131,59 @@ def main():
         total_speakers = len(unique_speakers)
         design_done = 0
         speak_done = 0
-        print(f"Two-phase persona generation: batch={batch_size}, total={total_speakers}")
+        progress_lock = threading.Lock()
+        print(f"Two-phase persona generation: batch={batch_size}, "
+              f"concurrency={workers}, total={total_speakers}")
+
+        def design_one(speaker):
+            nonlocal design_done
+            description, ref_text, fallback_used = _plan_persona(speaker)
+            voice_id = engine.design_voice(description, ref_text, name=speaker)
+            with progress_lock:
+                design_done += 1
+                print(f"  Progress: {design_done}/{total_speakers} 设计音色")
+            return (speaker, description, ref_text, fallback_used, voice_id)
+
+        def speak_one(plan):
+            nonlocal speak_done
+            speaker, description, ref_text, fallback_used, voice_id = plan
+            wav = engine.speak_voice(voice_id, ref_text)
+            _save_generated_preview(
+                root, engine, voice_config, speaker, description,
+                ref_text, fallback=fallback_used, wav_bytes=wav)
+            with progress_lock:
+                speak_done += 1
+                print(f"  Progress: {speak_done}/{total_speakers} 生成预览")
+
         for start in range(0, total_speakers, batch_size):
             batch = unique_speakers[start:start + batch_size]
             plans = []
-            design_started = time.time()
-            for speaker in batch:
-                try:
-                    description, ref_text, fallback_used = _plan_persona(speaker)
-                    voice_id = engine.design_voice(
-                        description, ref_text, name=speaker)
-                    plans.append((speaker, description, ref_text,
-                                  fallback_used, voice_id))
-                    design_done += 1
-                    print(f"  Progress: {design_done}/{total_speakers} 设计音色"
-                          f"（本批 {time.time() - design_started:.0f}s）")
-                except Exception as e:
-                    print(f"Design failed for {speaker}: {e}")
+            design_workers = max(1, min(workers, len(batch)))
+            with ThreadPoolExecutor(max_workers=design_workers) as pool:
+                futures = {pool.submit(design_one, s): s for s in batch}
+                for fut in as_completed(futures):
+                    speaker = futures[fut]
+                    try:
+                        plans.append(fut.result())
+                    except Exception as e:
+                        print(f"Design failed for {speaker}: {e}")
             # 设计阶段结束，卸载设计模型，给目标合成模型腾显存
             try:
                 engine.unload_design_model()
             except Exception as e:
                 print(f"Warning: unload design model failed: {e}")
-            speak_started = time.time()
-            for speaker, description, ref_text, fallback_used, voice_id in plans:
-                try:
-                    wav = engine.speak_voice(voice_id, ref_text)
-                    _save_generated_preview(
-                        root, engine, voice_config, speaker, description,
-                        ref_text, fallback=fallback_used, wav_bytes=wav)
-                    speak_done += 1
-                    print(f"  Progress: {speak_done}/{total_speakers} 生成预览"
-                          f"（本批 {time.time() - speak_started:.0f}s）")
-                except Exception as e:
-                    print(f"Speak failed for {speaker}: {e}")
-                _persist()
+            if not plans:
+                continue
+            speak_workers = max(1, min(workers, len(plans)))
+            with ThreadPoolExecutor(max_workers=speak_workers) as pool:
+                futures = {pool.submit(speak_one, plan): plan for plan in plans}
+                for fut in as_completed(futures):
+                    plan = futures[fut]
+                    try:
+                        fut.result()
+                    except Exception as e:
+                        print(f"Speak failed for {plan[0]}: {e}")
+                    _persist()
         return
 
     if workers <= 1:

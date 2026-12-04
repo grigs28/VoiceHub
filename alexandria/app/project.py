@@ -18,6 +18,7 @@ from tts import (
     SAME_SPEAKER_PAUSE_MS
 )
 from pydub import AudioSegment
+from tts_queue import QueueRunner
 
 MAX_CHUNK_CHARS = 500
 
@@ -1041,6 +1042,39 @@ class ProjectManager:
 
         return reordered
 
+    def _generate_chunks_queue(self, indices, concurrency, progress_callback=None,
+                               cancel_check=None):
+        """滚动队列渲染：固定并发，完成一条立刻补位。"""
+        results = {"completed": [], "failed": [], "cancelled": 0}
+        total = len(indices)
+        if total == 0:
+            return results
+
+        def task(index):
+            ok, err = self.generate_chunk_audio(index)
+            return (index, bool(ok), err or "")
+
+        def on_result(result):
+            index, ok, err = result
+            if ok:
+                results["completed"].append(index)
+            else:
+                results["failed"].append((index, err))
+            if progress_callback:
+                progress_callback(len(results["completed"]),
+                                  len(results["failed"]), total)
+
+        QueueRunner(indices, task, concurrency=concurrency).run(
+            cancel_check=cancel_check, on_result=on_result)
+
+        if cancel_check and cancel_check():
+            done = set(results["completed"]) | {i for i, _ in results["failed"]}
+            for idx in indices:
+                if idx not in done:
+                    self._update_chunk_fields(idx, status="pending")
+            results["cancelled"] = total - len(done)
+        return results
+
     def generate_chunks_batch(self, indices, batch_seed=-1, batch_size=4, progress_callback=None,
                                batch_group_by_type=False, cancel_check=None):
         """Generate multiple chunks using batch TTS API with a single seed.
@@ -1090,6 +1124,11 @@ class ProjectManager:
             if 0 <= idx < len(chunks):
                 chunks[idx]["status"] = "generating"
         self.save_chunks(chunks)
+
+        # 网关模式使用滚动队列：固定并发，完成一条立刻补位，避免批次屏障
+        if engine.mode == "gateway":
+            return self._generate_chunks_queue(
+                indices, batch_size, progress_callback, cancel_check)
 
         # Optionally reorder indices so same voice-type chunks are contiguous.
         # This produces larger homogeneous batches (e.g. all custom voices
