@@ -881,10 +881,6 @@
             }
         }
 
-        document.getElementById('btn-gen-script').addEventListener('click', () => {
-            startScriptGeneration(false);
-        });
-
         window.vhRegenerateScript = async () => {
             if (!await showConfirm('将按当前提示词重新生成所有选中章节的脚本，覆盖已有脚本分段，继续？')) return;
             startScriptGeneration(true);
@@ -7309,6 +7305,18 @@
                         '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()" title="重新解析会清空章节选择和生成进度"><i class="fas fa-rotate me-1"></i>重新解析</button>' +
                         '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本作品生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
                     vhSetParseButtons(vhParseBusy());
+                } else if (VH_STEP === 3) {
+                    extra.innerHTML =
+                        '<button type="button" class="btn btn-secondary" id="btn-regen-script"' +
+                        ' data-run-task="script" data-stop-label="停止生成脚本"' +
+                        ' onclick="vhRegenerateScript()"' +
+                        ' title="忽略已完成章节，按当前提示词重新生成全部选中章节">' +
+                        '<i class="fas fa-rotate me-1"></i>重新生成标注脚本</button>' +
+                        '<button type="button" class="btn btn-primary" id="btn-gen-script"' +
+                        ' data-run-task="script" data-stop-label="停止生成脚本"' +
+                        ' onclick="startScriptGeneration(false)"' +
+                        ' title="按当前提示词生成标注脚本">' +
+                        '<i class="fas fa-magic me-1"></i>生成标注脚本</button>';
                 } else if (VH_STEP === 4 && genBtn) {
                     const playAllBtn = document.createElement('button');
                     playAllBtn.type = 'button';
