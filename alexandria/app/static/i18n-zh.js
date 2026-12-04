@@ -262,6 +262,7 @@
     "试听": "Preview",
     "调整": "Adjust",
     "跟随": "Follow TTS model",
+    "跟随 TTS 模型": "Follow TTS model",
     "未设置": "Not set",
     "按所选章节渲染音频、试听与合并。": "Render, preview and merge audio for the selected chapters.",
     "按所选章节渲染角色对白，试听后可单独重渲染。": "Render character dialogue for the selected chapters; preview and re-render individual lines.",
