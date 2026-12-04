@@ -747,6 +747,10 @@
         .chunk-row.is-selected > td:first-child {
             box-shadow: inset 5px 0 0 var(--teal);
         }
+        .voice-card.is-playing {
+            outline: 2px solid var(--teal);
+            outline-offset: 2px;
+        }
 
         /* ── 滚动条 ───────────────────────────────────────────── */
         * { scrollbar-width: thin; scrollbar-color: #B9AC96 transparent; }

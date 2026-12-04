@@ -3247,7 +3247,81 @@
             }
         }
 
+        let VH_VOICE_SEQ_AUDIO = null;
+        let VH_VOICE_SEQ_ITEMS = [];
+        let VH_VOICE_SEQ_POS = 0;
+        let VH_VOICE_SEQ_RUNNING = false;
+
+        function vhSetVoiceSeqButton(running) {
+            const btn = document.getElementById('btn-play-voices');
+            if (!btn) return;
+            btn.innerHTML = running
+                ? '<i class="fas fa-stop me-1"></i>停止播放'
+                : '<i class="fas fa-play me-1"></i>顺序播放';
+        }
+
+        function vhClearVoiceSeqHighlight() {
+            document.querySelectorAll('.voice-card.is-playing')
+                .forEach(card => card.classList.remove('is-playing'));
+        }
+
+        function vhStopVoiceSequence() {
+            VH_VOICE_SEQ_RUNNING = false;
+            if (VH_VOICE_SEQ_AUDIO) {
+                try {
+                    VH_VOICE_SEQ_AUDIO.pause();
+                    VH_VOICE_SEQ_AUDIO.currentTime = 0;
+                } catch (e) { /* ignore */ }
+                VH_VOICE_SEQ_AUDIO = null;
+            }
+            vhClearVoiceSeqHighlight();
+            vhSetVoiceSeqButton(false);
+        }
+
+        window.vhPlayAllVoices = function () {
+            if (VH_VOICE_SEQ_RUNNING) {
+                vhStopVoiceSequence();
+                return;
+            }
+            const items = [];
+            document.querySelectorAll('.voice-card').forEach(card => {
+                const input = card.querySelector('.ref-audio');
+                const path = input ? input.value.trim() : '';
+                if (path) items.push({card, src: '/' + path});
+            });
+            if (!items.length) {
+                showToast('没有可播放的音色预览', 'warning');
+                return;
+            }
+            vhStopVoicePreview();
+            vhStopVoiceSequence();
+            VH_VOICE_SEQ_ITEMS = items;
+            VH_VOICE_SEQ_POS = 0;
+            VH_VOICE_SEQ_RUNNING = true;
+            vhSetVoiceSeqButton(true);
+            const playAt = (index) => {
+                if (!VH_VOICE_SEQ_RUNNING) return;
+                if (index >= VH_VOICE_SEQ_ITEMS.length) {
+                    vhStopVoiceSequence();
+                    return;
+                }
+                const item = VH_VOICE_SEQ_ITEMS[index];
+                VH_VOICE_SEQ_POS = index;
+                vhClearVoiceSeqHighlight();
+                item.card.classList.add('is-playing');
+                item.card.scrollIntoView({behavior: 'smooth', block: 'center'});
+                const audio = new Audio(item.src +
+                    (item.src.includes('?') ? '&' : '?') + 't=' + Date.now());
+                VH_VOICE_SEQ_AUDIO = audio;
+                audio.onended = () => playAt(index + 1);
+                audio.onerror = () => playAt(index + 1);
+                audio.play().catch(() => playAt(index + 1));
+            };
+            playAt(0);
+        };
+
         function vhToggleVoicePreview(btn, src) {
+            if (VH_VOICE_SEQ_RUNNING) vhStopVoiceSequence();
             if (VH_PREVIEW_BTN === btn && VH_PREVIEW_AUDIO && !VH_PREVIEW_AUDIO.paused) {
                 vhStopVoicePreview();
                 return;
@@ -6081,6 +6155,9 @@
             }
             const range3 = document.getElementById('vh-range-step3');
             if (range3) range3.style.display = (VH_STEP === 3) ? '' : 'none';
+            if (VH_STEP !== 4 && typeof vhStopVoiceSequence === 'function') {
+                vhStopVoiceSequence();
+            }
             vhUpdateWorkspaceHeader();
             vhUpdateStepHead();
             vhUpdateStepActions();
@@ -7249,6 +7326,13 @@
                         '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本作品生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
                     vhSetParseButtons(vhParseBusy());
                 } else if (VH_STEP === 4 && genBtn) {
+                    const playAllBtn = document.createElement('button');
+                    playAllBtn.type = 'button';
+                    playAllBtn.className = 'btn btn-secondary';
+                    playAllBtn.id = 'btn-play-voices';
+                    playAllBtn.innerHTML = '<i class="fas fa-play me-1"></i>顺序播放';
+                    playAllBtn.onclick = () => vhPlayAllVoices();
+                    extra.appendChild(playAllBtn);
                     if (regenPersonaBtn) {
                         regenPersonaBtn.innerHTML = '<i class="fas fa-rotate me-1"></i>重新生成全部音色';
                         extra.appendChild(regenPersonaBtn);
