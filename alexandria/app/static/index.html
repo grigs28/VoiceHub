@@ -640,8 +640,7 @@
         <div id="voices-tab" class="tab-content" style="display:none;">
             <div class="card mb-3">
                 <div class="card-body">
-                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                        <p class="mb-0">Voices are detected from the generated script. Changes are saved automatically.</p>
+                    <div class="d-flex align-items-center justify-content-end gap-2 mb-2">
                         <span id="voice-save-status" class="text-muted small"></span>
                     </div>
                     <div class="vh-range-bar">
@@ -1139,7 +1138,14 @@
                          </select>
                          <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(5)">选择章节…</button>
                          <span id="editor-scope-info" class="small text-muted"></span>
-                         <span id="editor-page-info" class="vh-range-info ms-auto"></span>
+                         <div class="d-flex align-items-center gap-2 ms-auto">
+                             <span id="editor-page-info" class="vh-range-info"></span>
+                             <span id="vh-tts-summary-5" class="vh-range-info"></span>
+                             <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenTtsSettings()"
+                                     title="TTS 模型、设计模型、每批角色数与并发数">
+                                 <i class="fas fa-sliders"></i>
+                             </button>
+                         </div>
                          <div class="d-flex gap-1">
                              <button type="button" class="btn btn-sm btn-secondary" id="editor-prev"
                                      onclick="vhEditorPage(-1)">上一章</button>
@@ -1186,7 +1192,7 @@
                         </select>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
                         <span class="vh-range-info" id="vh-merge-scope-info"></span>
-                        <span class="vh-range-info ms-auto" id="vh-tts-summary-5"></span>
+                        <span class="vh-range-info ms-auto" id="vh-tts-summary-6"></span>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenTtsSettings()"
                                 title="TTS 模型、设计模型、每批角色数与并发数">
                             <i class="fas fa-sliders"></i>

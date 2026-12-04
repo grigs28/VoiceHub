@@ -380,7 +380,7 @@
             const text = lang === 'en'
                 ? `Model ${modelText} · Design ${designText} · Batch ${batch} · Concurrency ${conc}`
                 : `模型 ${modelText} · 设计 ${designText} · 每批 ${batch} · 并发 ${conc}`;
-            ['vh-tts-summary-4', 'vh-tts-summary-5'].forEach(id => {
+            ['vh-tts-summary-4', 'vh-tts-summary-5', 'vh-tts-summary-6'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.textContent = text;
             });
