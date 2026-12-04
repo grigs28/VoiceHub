@@ -651,38 +651,11 @@
                                 style="max-width:260px;" onchange="vhChapterPickerChange(this, 4)"></select>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
                         <span class="vh-range-info" id="vh-range-info-4"></span>
-                        <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
-                            <select class="form-select form-select-sm" id="vh-quick-tts-model"
-                                    style="width:170px;" title="切换 TTS 模型（会保存配置）"
-                                    onchange="vhQuickSetTtsModel(this.value)">
-                                <option value="qwen3-tts">Qwen3-TTS · ImageHub</option>
-                                <option value="cosyvoice3">CosyVoice3</option>
-                                <option value="indextts2">IndexTTS2</option>
-                                <option value="moss">MOSS-TTS</option>
-                            </select>
-                            <select class="form-select form-select-sm" id="vh-quick-design-model"
-                                    style="width:160px; display:none;" title="设计阶段使用的模型；留空跟随当前 TTS 模型"
-                                    onchange="vhQuickSetDesignModel(this.value)"></select>
-                            <div class="input-group input-group-sm" id="vh-quick-batch-wrap"
-                                 style="width:130px; display:none;" title="角色设计/预览的分批数量">
-                                <span class="input-group-text">每批</span>
-                                <input class="form-control" id="vh-quick-persona-batch" type="number"
-                                       min="1" max="50" value="10" onchange="vhQuickSetPersonaBatch(this.value)">
-                            </div>
-                            <div class="form-check form-switch m-0"
-                                 title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。右侧 Batch 是每批脚本条数，不是并发数。">
-                                <input class="form-check-input" type="checkbox" id="advanced-persona-toggle" onchange="toggleAdvancedPersonaOptions()"
-                                       title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。右侧 Batch 是每批脚本条数，不是并发数。">
-                                <label class="form-check-label" for="advanced-persona-toggle"
-                                       title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。右侧 Batch 是每批脚本条数，不是并发数。">Advanced</label>
-                            </div>
-                            <div class="input-group input-group-sm" id="advanced-persona-options" style="width: 135px; display:none;"
-                                 title="每批送入 LLM 的脚本条数；40 不是并发数。">
-                                <span class="input-group-text">Batch</span>
-                                <input class="form-control" id="persona-batch-size" type="number" min="1" max="200" value="40"
-                                       title="每批送入 LLM 的脚本条数；40 不是并发数。">
-                            </div>
-                        </div>
+                        <span class="vh-range-info ms-auto" id="vh-tts-summary-4"></span>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenTtsSettings()"
+                                title="TTS 模型、设计模型、每批角色数与并发数">
+                            <i class="fas fa-sliders me-1"></i>模型设置
+                        </button>
                     </div>
                     <span id="vh-gen-persona-origin" class="d-none">
                         <button class="btn btn-primary" id="btn-gen-personas" onclick="generatePersonas()" data-run-task="persona" data-stop-label="停止生成音色"><i class="fas fa-user-robot me-1"></i>Generate Personas</button>
@@ -1217,7 +1190,12 @@
                         </select>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(6)">选择章节…</button>
                         <span class="vh-range-info" id="vh-merge-scope-info"></span>
-                        <div class="d-flex gap-1 ms-auto">
+                        <span class="vh-range-info ms-auto" id="vh-tts-summary-5"></span>
+                        <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenTtsSettings()"
+                                title="TTS 模型、设计模型、每批角色数与并发数">
+                            <i class="fas fa-sliders me-1"></i>模型设置
+                        </button>
+                        <div class="d-flex gap-1">
                             <button type="button" class="btn btn-sm btn-secondary" onclick="vhMergeScopeStep(-1)">上一章</button>
                             <button type="button" class="btn btn-sm btn-secondary" onclick="vhMergeScopeStep(1)">下一章</button>
                         </div>
@@ -1553,6 +1531,62 @@
             </div>
         </div>
     </div>
+    <div class="offcanvas offcanvas-end" tabindex="-1" id="vhTtsSettingsDrawer"
+         aria-labelledby="vhTtsSettingsTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="vhTtsSettingsTitle">TTS 模型设置</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body">
+            <div class="mb-3">
+                <label class="form-label">TTS 模型</label>
+                <select class="form-select form-select-sm" id="vh-quick-tts-model"
+                        title="切换 TTS 模型（会保存配置）"
+                        onchange="vhQuickSetTtsModel(this.value)">
+                    <option value="qwen3-tts">Qwen3-TTS</option>
+                    <option value="cosyvoice3">CosyVoice3</option>
+                    <option value="indextts2">IndexTTS2</option>
+                    <option value="moss">MOSS-TTS</option>
+                </select>
+                <div class="form-text">同时影响角色音色生成和音频渲染</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">设计模型</label>
+                <select class="form-select form-select-sm" id="vh-quick-design-model"
+                        title="设计阶段使用的模型；留空跟随当前 TTS 模型"
+                        onchange="vhQuickSetDesignModel(this.value)"></select>
+                <div class="form-text">设计阶段使用；留空跟随 TTS 模型</div>
+            </div>
+            <div class="mb-3" id="vh-quick-batch-wrap">
+                <label class="form-label">每批角色数</label>
+                <input class="form-control form-control-sm" id="vh-quick-persona-batch"
+                       type="number" min="1" max="50" value="10"
+                       onchange="vhQuickSetPersonaBatch(this.value)">
+                <div class="form-text">角色设计/预览分批数量</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">并发数</label>
+                <input class="form-control form-control-sm" id="vh-quick-parallel-workers"
+                       type="number" min="1" max="16" value="5"
+                       onchange="vhQuickSetParallelWorkers(this.value)">
+                <div class="form-text">同时影响角色生成和音频渲染；运行中的任务不改变</div>
+            </div>
+            <hr>
+            <div class="form-check form-switch mb-2"
+                 title="高级模式：分批扫描整段脚本提取角色关系，再编译音色。">
+                <input class="form-check-input" type="checkbox" id="advanced-persona-toggle"
+                       onchange="toggleAdvancedPersonaOptions()">
+                <label class="form-check-label" for="advanced-persona-toggle">Advanced</label>
+            </div>
+            <div class="input-group input-group-sm" id="advanced-persona-options" style="display:none;"
+                 title="每批送入 LLM 的脚本条数；40 不是并发数。">
+                <span class="input-group-text">Batch</span>
+                <input class="form-control" id="persona-batch-size" type="number"
+                       min="1" max="200" value="40">
+            </div>
+        </div>
+    </div>
+
     <div class="offcanvas offcanvas-end parsed-drawer" tabindex="-1" id="promptDrawer" aria-labelledby="promptDrawerTitle">
         <div class="offcanvas-header">
             <h5 class="offcanvas-title" id="promptDrawerTitle">提示词设置（高级）</h5>

@@ -295,6 +295,7 @@
                 VH_PENDING_DESIGN_MODEL = '';
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
+                vhUpdateTtsSummary();
             } catch (e) {
                 if (hint) hint.textContent = '获取模型失败：' + (e.message || e);
             }
@@ -326,9 +327,63 @@
                 VH_TTS_CURRENT_MODE = cfg.tts.mode;
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
+                vhUpdateTtsSummary();
                 showToast('TTS 模型已切换：' + value, 'success');
             } catch (e) {
                 showToast('切换 TTS 模型失败：' + (e.message || e), 'error');
+            }
+        };
+
+        window.vhOpenTtsSettings = function () {
+            const el = document.getElementById('vhTtsSettingsDrawer');
+            if (!el) return;
+            bootstrap.Offcanvas.getOrCreateInstance(el).show();
+            vhLoadTtsModels();
+            vhUpdateTtsSummary();
+        };
+
+        window.vhUpdateTtsSummary = function () {
+            const labels = {
+                'qwen3-tts': 'Qwen3-TTS',
+                cosyvoice3: 'CosyVoice3',
+                indextts2: 'IndexTTS2',
+                moss: 'MOSS',
+                moss15: 'MOSS15',
+                'moss15-8b': 'MOSS15-8B',
+                'moss-vg': 'moss-vg'
+            };
+            const model = VH_TTS_CURRENT_MODEL || '';
+            const modelText = labels[model] || model || '未设置';
+            const designSel = document.getElementById('vh-quick-design-model');
+            const design = designSel ? designSel.value : '';
+            const designText = design ? (labels[design] || design) : '跟随';
+            const batchEl = document.getElementById('vh-quick-persona-batch');
+            const batch = batchEl ? batchEl.value : '10';
+            const concEl = document.getElementById('vh-quick-parallel-workers');
+            const conc = concEl ? concEl.value : '';
+            const text = '模型 ' + modelText + ' · 设计 ' + designText +
+                ' · 每批 ' + batch + ' · 并发 ' + conc;
+            ['vh-tts-summary-4', 'vh-tts-summary-5'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = text;
+            });
+        };
+
+        window.vhQuickSetParallelWorkers = async function (value) {
+            try {
+                const n = Math.max(1, Math.min(parseInt(value, 10) || 1, 16));
+                const cfg = await API.get('/api/config');
+                cfg.tts = cfg.tts || {};
+                cfg.tts.parallel_workers = n;
+                await API.post('/api/config', cfg);
+                const input = document.getElementById('vh-quick-parallel-workers');
+                if (input) input.value = n;
+                const settingsWorkers = document.getElementById('parallel-workers');
+                if (settingsWorkers) settingsWorkers.value = n;
+                vhUpdateTtsSummary();
+                showToast('并发数：' + n, 'success');
+            } catch (e) {
+                showToast('保存并发数失败：' + (e.message || e), 'error');
             }
         };
 
@@ -340,6 +395,7 @@
                 await API.post('/api/config', cfg);
                 const settingsDesign = document.getElementById('tts-design-model');
                 if (settingsDesign) settingsDesign.value = value;
+                vhUpdateTtsSummary();
                 showToast('设计模型已切换：' + value, 'success');
             } catch (e) {
                 showToast('切换设计模型失败：' + (e.message || e), 'error');
@@ -355,6 +411,7 @@
                 await API.post('/api/config', cfg);
                 const settingsBatch = document.getElementById('tts-persona-batch-size');
                 if (settingsBatch) settingsBatch.value = batch;
+                vhUpdateTtsSummary();
                 showToast('每批角色数：' + batch, 'success');
             } catch (e) {
                 showToast('保存每批角色数失败：' + (e.message || e), 'error');
@@ -414,6 +471,8 @@
                 if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
                 const quickBatchEl = document.getElementById('vh-quick-persona-batch');
                 if (quickBatchEl) quickBatchEl.value = config.tts.persona_batch_size || 10;
+                const quickWorkersEl = document.getElementById('vh-quick-parallel-workers');
+                if (quickWorkersEl) quickWorkersEl.value = config.tts.parallel_workers || 5;
                 vhLoadTtsModels();
                 document.getElementById('tts-device').value = config.tts.device || 'auto';
                 document.getElementById('tts-language').value = config.tts.language || 'English';
@@ -775,12 +834,17 @@
                 VH_TTS_CURRENT_MODE = config.tts.mode;
                 const quickBatch = document.getElementById('vh-quick-persona-batch');
                 if (quickBatch) quickBatch.value = config.tts.persona_batch_size;
+                const quickWorkers = document.getElementById('vh-quick-parallel-workers');
+                if (quickWorkers) quickWorkers.value = config.tts.parallel_workers;
                 const quickDesign = document.getElementById('vh-quick-design-model');
                 if (quickDesign && config.tts.design_model) {
                     quickDesign.value = config.tts.design_model;
                 }
                 if (typeof vhUpdateQuickDesignVisibility === 'function') {
                     vhUpdateQuickDesignVisibility();
+                }
+                if (typeof vhUpdateTtsSummary === 'function') {
+                    vhUpdateTtsSummary();
                 }
                 showToast('Configuration Saved!', 'success');
             } catch (e) {
