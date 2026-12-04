@@ -485,7 +485,6 @@
         <!-- Script Tab -->
         <div id="script-tab" class="tab-content">
             <div class="vh-range-bar" id="vh-range-step3" style="display:none;">
-                <span class="vh-range-label">章节范围</span>
                 <select class="form-select form-select-sm vh-chapter-picker" id="vh-chapter-picker-3"
                         style="max-width:260px;" onchange="vhChapterPickerChange(this, 3)"></select>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(3)">选择章节…</button>
@@ -646,7 +645,6 @@
                         <span id="voice-save-status" class="text-muted small"></span>
                     </div>
                     <div class="vh-range-bar">
-                        <span class="vh-range-label">章节范围</span>
                         <select class="form-select form-select-sm vh-chapter-picker" id="vh-chapter-picker-4"
                                 style="max-width:260px;" onchange="vhChapterPickerChange(this, 4)"></select>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
@@ -654,7 +652,7 @@
                         <span class="vh-range-info ms-auto" id="vh-tts-summary-4"></span>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenTtsSettings()"
                                 title="TTS 模型、设计模型、每批角色数与并发数">
-                            <i class="fas fa-sliders me-1"></i>模型设置
+                            <i class="fas fa-sliders"></i>
                         </button>
                     </div>
                     <span id="vh-gen-persona-origin" class="d-none">
@@ -1135,7 +1133,6 @@
             <div class="card">
                 <div class="card-body">
                      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                         <span class="small text-muted">章节范围</span>
                          <select id="editor-chapter-scope" class="form-select form-select-sm vh-chapter-picker" style="max-width:320px;">
                              <option value="selected">已选章节</option>
                              <option value="all">全部章节</option>
@@ -1182,7 +1179,6 @@
             <div class="card">
                 <div class="card-body">
                     <div class="vh-range-bar">
-                        <span class="vh-range-label">章节范围</span>
                         <select id="vh-merge-scope" class="form-select form-select-sm vh-chapter-picker"
                                 style="max-width:260px;" onchange="vhAudioScopeChange(this)">
                             <option value="selected">已选章节</option>
@@ -1193,7 +1189,7 @@
                         <span class="vh-range-info ms-auto" id="vh-tts-summary-5"></span>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenTtsSettings()"
                                 title="TTS 模型、设计模型、每批角色数与并发数">
-                            <i class="fas fa-sliders me-1"></i>模型设置
+                            <i class="fas fa-sliders"></i>
                         </button>
                         <div class="d-flex gap-1">
                             <button type="button" class="btn btn-sm btn-secondary" onclick="vhMergeScopeStep(-1)">上一章</button>
@@ -1399,8 +1395,7 @@
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label">章节范围</label>
-                        <select id="merge-scope" class="form-select">
+                        <select id="merge-scope" class="form-select" aria-label="章节范围">
                             <option value="selected">已选章节</option>
                             <option value="all">全部章节</option>
                         </select>
