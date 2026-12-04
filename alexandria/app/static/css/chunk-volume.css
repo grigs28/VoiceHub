@@ -19,13 +19,15 @@
 }
 
 .chunk-volume input[type="range"] {
-    width: 88px;
+    width: 100%;
     height: 14px;
 }
 
+.chunk-volume-line-slider { width: 100%; }
+
 .chunk-volume .chunk-volume-label {
-    min-width: 44px;
-    text-align: right;
+    flex: 1 1 auto;
+    text-align: left;
     font-variant-numeric: tabular-nums;
 }
 

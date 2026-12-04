@@ -21,14 +21,14 @@
         const db = Number(chunk.volume_db || 0);
         const disabled = chunk.audio_path ? '' : ' disabled';
         return '<div class="chunk-volume chunk-volume-panel" data-chunk-volume-panel="' + id + '" style="display:none;">' +
-            '<div class="chunk-volume-line">' +
+            '<div class="chunk-volume-line chunk-volume-line-slider">' +
                 '<input type="range" class="form-range" min="-24" max="12" step="1" value="' + db + '"' +
                     ' data-chunk-volume-id="' + id + '"' + disabled +
                     ' oninput="chunkVolumeInput(' + id + ', this.value)">' +
-                '<span class="chunk-volume-label" data-chunk-volume-label="' + id + '">' +
-                    (db > 0 ? '+' : '') + db + ' dB</span>' +
             '</div>' +
             '<div class="chunk-volume-line">' +
+                '<span class="chunk-volume-label" data-chunk-volume-label="' + id + '">' +
+                    (db > 0 ? '+' : '') + db + ' dB</span>' +
                 '<button type="button" class="btn btn-outline-secondary" onclick="previewChunkVolume(' + id + ')"' + disabled + '>试听</button>' +
                 '<button type="button" class="btn btn-outline-primary" onclick="saveChunkVolume(' + id + ')"' + disabled + '>保存</button>' +
             '</div>' +
