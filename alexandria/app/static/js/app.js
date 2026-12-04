@@ -218,7 +218,7 @@
         window.vhUpdateQuickDesignVisibility = function () {
             const quick = document.getElementById('vh-quick-tts-model');
             const value = (quick || {}).value || '';
-            const need = !!value && value !== 'qwen3-tts';
+            const need = !!value;
             const designSel = document.getElementById('vh-quick-design-model');
             const batchWrap = document.getElementById('vh-quick-batch-wrap');
             if (designSel) designSel.style.display = need ? '' : 'none';
@@ -250,7 +250,7 @@
                     return;
                 }
                 const labels = {
-                    'qwen3-tts': 'Qwen3-TTS · ImageHub',
+                    'qwen3-tts': 'Qwen3-TTS',
                     cosyvoice3: 'CosyVoice3 0.5B',
                     indextts2: 'IndexTTS2 1.5B',
                     moss: 'MOSS-TTS 1.7B',
@@ -271,9 +271,8 @@
                 }
                 if (hint) hint.textContent = '网关可用 ' + models.length + ' 个模型';
                 if (quick) {
-                    quick.innerHTML = '<option value="qwen3-tts">Qwen3-TTS · ImageHub</option>' +
-                        models.map(m => '<option value="' + escapeHtml(m.id) + '">' +
-                            escapeHtml(labels[m.id] || m.id) + '</option>').join('');
+                    quick.innerHTML = models.map(m => '<option value="' + escapeHtml(m.id) + '">' +
+                        escapeHtml(labels[m.id] || m.id) + '</option>').join('');
                     const quickWant = (VH_TTS_CURRENT_MODE || VH_PENDING_TTS_MODE) === 'imagehub'
                         ? 'qwen3-tts'
                         : (VH_TTS_CURRENT_MODEL || VH_PENDING_TTS_MODEL || quickCurrent);
@@ -287,8 +286,7 @@
                 VH_PENDING_TTS_MODE = '';
                 VH_TTS_MODEL_INFO = {};
                 all.forEach(m => { VH_TTS_MODEL_INFO[m.id] = m; });
-                const designables = [{id: 'qwen3-tts'}]
-                    .concat(all.filter(m => m.design));
+                const designables = all.filter(m => m.design);
                 const wantedDesign = VH_PENDING_DESIGN_MODEL || '';
                 const fillDesignSelect = (select) => {
                     if (!select) return;
@@ -318,13 +316,9 @@
             try {
                 const cfg = await API.get('/api/config');
                 cfg.tts = cfg.tts || {};
-                if (value === 'qwen3-tts') {
-                    cfg.tts.mode = 'imagehub';
-                } else {
-                    cfg.tts.mode = 'gateway';
-                    cfg.tts.model = value;
-                    cfg.tts.gateway_url = cfg.tts.gateway_url || 'http://192.168.0.70:5576';
-                }
+                cfg.tts.mode = 'gateway';
+                cfg.tts.model = value;
+                cfg.tts.gateway_url = cfg.tts.gateway_url || 'http://192.168.0.70:5576';
                 const quickDesign = document.getElementById('vh-quick-design-model');
                 if (quickDesign) {
                     cfg.tts.design_model = quickDesign.value || '';
@@ -337,14 +331,14 @@
                 const modeEl = document.getElementById('tts-mode');
                 const modelEl = document.getElementById('tts-gateway-model');
                 if (modeEl) modeEl.value = cfg.tts.mode;
-                if (modelEl && value !== 'qwen3-tts') modelEl.value = value;
+                if (modelEl) modelEl.value = value;
                 const settingsDesign = document.getElementById('tts-design-model');
-                if (settingsDesign && cfg.tts.design_model) settingsDesign.value = cfg.tts.design_model;
-                VH_TTS_CURRENT_MODEL = value === 'qwen3-tts' ? '' : value;
+                if (settingsDesign) settingsDesign.value = cfg.tts.design_model || '';
+                VH_TTS_CURRENT_MODEL = value;
                 VH_TTS_CURRENT_MODE = cfg.tts.mode;
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
-                showToast('TTS 模型已切换：' + (value === 'qwen3-tts' ? 'Qwen3-TTS' : value), 'success');
+                showToast('TTS 模型已切换：' + value, 'success');
             } catch (e) {
                 showToast('切换 TTS 模型失败：' + (e.message || e), 'error');
             }
