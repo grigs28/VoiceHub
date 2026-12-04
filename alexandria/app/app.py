@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.88"
+APP_VERSION = "0.1.89"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1145,6 +1145,7 @@ class TTSConfig(BaseModel):
     device: str = "auto"  # local mode: "auto", "cuda:0", "cpu", etc.
     language: str = "English"  # TTS language
     parallel_workers: int = 2  # concurrent TTS workers
+    timeout_sec: int = 7200  # 单次 TTS 请求/模型切换最长等待秒数
     imagehub_batch_items: int = 6  # ImageHub: items per batch request (2 workers × up to 3)
     batch_seed: Optional[int] = None  # Single seed for batch mode, None/-1 = random
     compile_codec: bool = False  # torch.compile the codec for ~3-4x batch throughput (slow first run)

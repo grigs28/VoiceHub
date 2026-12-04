@@ -418,6 +418,8 @@
                 document.getElementById('tts-device').value = config.tts.device || 'auto';
                 document.getElementById('tts-language').value = config.tts.language || 'English';
                 document.getElementById('parallel-workers').value = config.tts.parallel_workers || 2;
+                const timeoutEl = document.getElementById('tts-timeout-sec');
+                if (timeoutEl) timeoutEl.value = config.tts.timeout_sec || 7200;
                 if (config.tts.batch_seed != null) {
                     document.getElementById('batch-seed').value = config.tts.batch_seed;
                 }
@@ -733,6 +735,7 @@
                     device: document.getElementById('tts-device').value,
                     language: document.getElementById('tts-language').value,
                     parallel_workers: parallelWorkers,
+                    timeout_sec: parseInt((document.getElementById('tts-timeout-sec') || {}).value, 10) || 7200,
                     batch_seed: document.getElementById('batch-seed').value ? parseInt(document.getElementById('batch-seed').value) : null,
                     compile_codec: document.getElementById('compile-codec').checked,
                     batch_group_by_type: document.getElementById('batch-group-by-type').checked,

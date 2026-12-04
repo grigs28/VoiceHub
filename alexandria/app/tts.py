@@ -103,6 +103,7 @@ class TTSEngine:
 
     def __init__(self, config):
         tts_config = config.get("tts", {})
+        self._timeout_cfg = max(0, int(tts_config.get("timeout_sec") or 0))
         self._mode = tts_config.get("mode", "external")
         self._url = tts_config.get("url", "http://127.0.0.1:7860")
         self._device = tts_config.get("device", "auto")
@@ -115,7 +116,7 @@ class TTSEngine:
         self._imagehub_verify = self._parse_verify(
             os.environ.get("VOICEHUB_IMAGEHUB_VERIFY", ""))
         self._imagehub_voice_ids = {}   # ref wav sha256 -> voice_id
-        self._imagehub_timeout = int(
+        self._imagehub_timeout = self._timeout_cfg or int(
             os.environ.get("VOICEHUB_IMAGEHUB_TIMEOUT", "7200"))
         self._imagehub_max_tokens = int(
             os.environ.get("VOICEHUB_IMAGEHUB_MAX_TOKENS", "12000"))
@@ -138,7 +139,7 @@ class TTSEngine:
             os.environ.get("VOICEHUB_TTS_GATEWAY_VERIFY", ""))
         self._gateway_loaded = None
         self._gateway_voice_ids = {}
-        self._gateway_timeout = int(
+        self._gateway_timeout = self._timeout_cfg or int(
             os.environ.get("VOICEHUB_TTS_GATEWAY_TIMEOUT", "7200"))
         # 网关并发：同时最多发起多少个 /api/speak 请求（不超过目标模型 worker 数）
         self._parallel_workers = max(1, int(tts_config.get("parallel_workers", 1) or 1))
@@ -1131,7 +1132,7 @@ class TTSEngine:
                 "description": description,
                 "text": voice_data.get("ref_text") or "你好。",
                 "name": speaker,
-            }, timeout=1800)
+            }, timeout=self._gateway_timeout)
             if r.status_code != 200:
                 raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
             voice_id = (r.json() or {}).get("id")
@@ -1219,7 +1220,7 @@ class TTSEngine:
                 "description": description,
                 "text": sample_text,
                 "name": name,
-            }, timeout=1800)
+            }, timeout=self._gateway_timeout)
             if r.status_code != 200:
                 raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
             voice_id = (r.json() or {}).get("id")
@@ -1231,7 +1232,7 @@ class TTSEngine:
                 "description": description,
                 "sample_text": sample_text,
                 "name": name,
-            }, timeout=1800)
+            }, timeout=self._imagehub_timeout)
             if r.status_code != 200:
                 raise RuntimeError(
                     f"ImageHub 设计音色失败: {r.status_code} "
@@ -1274,7 +1275,7 @@ class TTSEngine:
             "model": design_model,
             "description": description,
             "text": sample_text,
-        }, timeout=1800)
+        }, timeout=self._gateway_timeout)
         if r.status_code != 200:
             raise RuntimeError(f"网关设计音色失败: {r.status_code} {r.text[:300]}")
         voice_id = (r.json() or {}).get("id")
