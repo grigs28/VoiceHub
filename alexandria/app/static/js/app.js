@@ -171,36 +171,24 @@
             const gwModel = document.getElementById('tts-gateway-model-group');
             if (gwUrl) gwUrl.style.display = mode === 'gateway' ? '' : 'none';
             if (gwModel) gwModel.style.display = mode === 'gateway' ? '' : 'none';
-            const note = document.getElementById('tts-imagehub-note');
-            if (note) note.style.display = mode === 'imagehub' ? '' : 'none';
             const gwNote = document.getElementById('tts-gateway-note');
             if (gwNote) gwNote.style.display = mode === 'gateway' ? '' : 'none';
 
             const workers = document.getElementById('parallel-workers');
             const workerHelp = document.getElementById('parallel-workers-help');
             const workerGroup = document.getElementById('parallel-workers-group');
-            const batchItemsGroup = document.getElementById('imagehub-batch-items-group');
             const seedHelp = document.getElementById('batch-seed-help');
-            if (mode === 'imagehub') {
-                workers.max = 2;
-                if (parseInt(workers.value, 10) > 2) workers.value = 2;
-                workerHelp.textContent = '物理路数固定 2（GPU0/1）';
-                if (workerGroup) workerGroup.style.display = 'none';
-                if (batchItemsGroup) batchItemsGroup.style.display = '';
-                seedHelp.textContent = '相同种子可复现；留空或 -1 = 随机。ImageHub 远程模式暂不传递种子。';
-            } else if (mode === 'gateway') {
+            if (mode === 'gateway') {
                 workers.max = 8;
                 if (!workers.value || Number(workers.value) < 1) workers.value = 2;
                 workerHelp.textContent = '网关并发请求数：CosyVoice3 可到 worker 数（默认 5），IndexTTS2 2，MOSS 1';
                 if (workerGroup) workerGroup.style.display = '';
-                if (batchItemsGroup) batchItemsGroup.style.display = 'none';
                 seedHelp.textContent = '网关模式暂不使用批量种子。';
                 vhLoadTtsModels();
             } else {
                 workers.max = 16;
                 workerHelp.textContent = '并发 TTS 请求数';
                 if (workerGroup) workerGroup.style.display = '';
-                if (batchItemsGroup) batchItemsGroup.style.display = 'none';
                 seedHelp.textContent = '相同种子可复现同一音频；留空或 -1 = 每次随机。';
             }
             if (typeof vhUpdateDesignModelVisibility === 'function') {
@@ -402,22 +390,26 @@
                     ? config.llm_active_id : VH_LLM_PROFILES[0].id;
                 vhLlmRenderProfiles();
                 vhLlmSelectProfile(VH_LLM_ACTIVE, true);
-                document.getElementById('tts-mode').value = config.tts.mode || 'external';
+                // 旧配置的 imagehub 模式迁移到网关 Qwen
+                const legacyMode = config.tts.mode || 'external';
+                const uiMode = legacyMode === 'imagehub' ? 'gateway' : legacyMode;
+                const gatewayModel = legacyMode === 'imagehub'
+                    ? 'qwen3-tts' : (config.tts.model || 'cosyvoice3');
+                document.getElementById('tts-mode').value = uiMode;
                 const quick = document.getElementById('vh-quick-tts-model');
                 if (quick) {
-                    quick.value = (config.tts.mode === 'gateway')
-                        ? (config.tts.model || 'cosyvoice3') : 'qwen3-tts';
+                    quick.value = uiMode === 'gateway' ? gatewayModel : 'qwen3-tts';
                 }
                 document.getElementById('tts-url').value = config.tts.url || 'http://127.0.0.1:7860';
                 const gwUrlEl = document.getElementById('tts-gateway-url');
                 if (gwUrlEl) gwUrlEl.value = config.tts.gateway_url || 'http://192.168.0.70:5576';
                 const gwModelEl = document.getElementById('tts-gateway-model');
-                if (gwModelEl) gwModelEl.value = config.tts.model || 'cosyvoice3';
+                if (gwModelEl) gwModelEl.value = gatewayModel;
                 VH_PENDING_DESIGN_MODEL = config.tts.design_model || '';
-                VH_PENDING_TTS_MODEL = config.tts.model || '';
-                VH_PENDING_TTS_MODE = config.tts.mode || '';
-                VH_TTS_CURRENT_MODEL = config.tts.model || '';
-                VH_TTS_CURRENT_MODE = config.tts.mode || '';
+                VH_PENDING_TTS_MODEL = gatewayModel;
+                VH_PENDING_TTS_MODE = uiMode;
+                VH_TTS_CURRENT_MODEL = gatewayModel;
+                VH_TTS_CURRENT_MODE = uiMode;
                 const personaBatchEl = document.getElementById('tts-persona-batch-size');
                 if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
                 const quickBatchEl = document.getElementById('vh-quick-persona-batch');
@@ -426,8 +418,6 @@
                 document.getElementById('tts-device').value = config.tts.device || 'auto';
                 document.getElementById('tts-language').value = config.tts.language || 'English';
                 document.getElementById('parallel-workers').value = config.tts.parallel_workers || 2;
-                const batchItemsEl = document.getElementById('imagehub-batch-items');
-                if (batchItemsEl) batchItemsEl.value = config.tts.imagehub_batch_items || 6;
                 if (config.tts.batch_seed != null) {
                     document.getElementById('batch-seed').value = config.tts.batch_seed;
                 }
@@ -710,7 +700,7 @@
             let parallelWorkers = parseInt(document.getElementById('parallel-workers').value) || 2;
             parallelWorkers = Math.max(1, parallelWorkers);
             const ttsMode = document.getElementById('tts-mode').value;
-            parallelWorkers = Math.min(ttsMode === 'imagehub' ? 2 : 16, parallelWorkers);
+            parallelWorkers = Math.min(16, parallelWorkers);
             document.getElementById('parallel-workers').value = parallelWorkers;
 
             vhLlmCaptureActive();
@@ -743,7 +733,6 @@
                     device: document.getElementById('tts-device').value,
                     language: document.getElementById('tts-language').value,
                     parallel_workers: parallelWorkers,
-                    imagehub_batch_items: parseInt(document.getElementById('imagehub-batch-items').value) || 6,
                     batch_seed: document.getElementById('batch-seed').value ? parseInt(document.getElementById('batch-seed').value) : null,
                     compile_codec: document.getElementById('compile-codec').checked,
                     batch_group_by_type: document.getElementById('batch-group-by-type').checked,

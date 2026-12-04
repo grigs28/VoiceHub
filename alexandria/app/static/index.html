@@ -235,7 +235,6 @@
                                 <select class="form-select" id="tts-mode" onchange="toggleTTSMode()">
                                     <option value="external">External Server</option>
                                     <option value="local">Local Model</option>
-                                    <option value="imagehub">Qwen3-TTS · ImageHub（50 → 70）</option>
                                     <option value="gateway">多模型网关 · 70:5576</option>
                                 </select>
                                 <div class="form-text">Local loads model in-process; External connects to a Gradio TTS server</div>
@@ -306,11 +305,6 @@
                                 <input type="number" class="form-control" id="parallel-workers" value="2" min="1" max="16">
                                 <div class="form-text" id="parallel-workers-help">Concurrent TTS requests</div>
                             </div>
-                            <div class="col-md-2" id="imagehub-batch-items-group" style="display:none;">
-                                <label class="form-label">Batch Items</label>
-                                <input type="number" class="form-control" id="imagehub-batch-items" value="6" min="1" max="12">
-                                <div class="form-text">每批条数：6 = 2 路 × 3 条</div>
-                            </div>
                             <div class="col-md-2">
                                 <label class="form-label">Batch Seed</label>
                                 <input type="number" class="form-control" id="batch-seed" placeholder="-1 (random)">
@@ -319,11 +313,6 @@
                         </div>
                         <div class="form-text" id="tts-gateway-note" style="display:none;">
                             网关于 70:5576，支持 CosyVoice3 / IndexTTS2 / MOSS-TTS；首次合成按模型加载，单卡同时只驻留一个模型。
-                        </div>
-                        <div class="form-text" id="tts-imagehub-note" style="display:none;">
-                            由服务端环境变量 VOICEHUB_IMAGEHUB_URL / KEY 配置；50 调用 70 的 ImageHub 批量接口。
-                            物理路数固定 2（GPU0/1），Batch Items 控制每批条数：6 = 每个 worker 3 条。
-                            批量种子当前仅在本地/外部模式生效。
                         </div>
                         <div class="row mb-3" id="tts-local-options" style="display:none;">
                             <div class="col-md-2">
