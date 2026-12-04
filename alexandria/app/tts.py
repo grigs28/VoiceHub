@@ -1258,25 +1258,8 @@ class TTSEngine:
         raise RuntimeError("当前 TTS 模式不支持两阶段音色设计")
 
     def unload_design_model(self):
-        """设计阶段结束后释放设计模型，给目标合成模型腾显存。"""
-        design_model = self._design_model or self._gateway_model
-        if design_model == self._gateway_model:
-            return
-        if design_model == "qwen3-tts":
-            try:
-                requests.post(self._imagehub_url + "/api/tts/unload",
-                              params={"apikey": self._imagehub_key},
-                              timeout=300, verify=self._imagehub_verify)
-            except Exception:
-                pass
-            return
-        if self._mode == "gateway":
-            try:
-                self._gateway_post("/api/unload", {"model": design_model},
-                                   timeout=300)
-            except Exception:
-                pass
-            self._gateway_loaded = None
+        """设计模型由 70 的模型调度管理，VoiceHub 不主动卸载。"""
+        return
 
     def speak_voice(self, voice_id, text, language=None):
         """用已有 voice_id 合成（两阶段角色生成的第二阶段）。"""
@@ -1309,14 +1292,6 @@ class TTSEngine:
             voice_id = (r.json() or {}).get("id")
             if not voice_id:
                 raise RuntimeError("ImageHub 没有返回设计音色 ID")
-            # 设计完卸载 ImageHub TTS，给网关目标模型腾显存
-            try:
-                requests.post(self._imagehub_url + "/api/tts/unload",
-                              params={"apikey": self._imagehub_key},
-                              timeout=300, verify=self._imagehub_verify)
-            except Exception:
-                pass
-            self._gateway_loaded = None
         else:
             if design_model == self._gateway_model:
                 self._gateway_ensure_model()
@@ -1335,13 +1310,6 @@ class TTSEngine:
             voice_id = (r.json() or {}).get("id")
             if not voice_id:
                 raise RuntimeError("网关没有返回设计音色 ID")
-            if design_model != self._gateway_model:
-                # 设计模型用完即卸载，给目标合成模型腾显存
-                try:
-                    self._gateway_post("/api/unload", {"model": design_model}, timeout=300)
-                except Exception:
-                    pass
-                self._gateway_loaded = None
         voice_id = self._resolve_gateway_voice_id(voice_id, sample_text)
         r = self._gateway_post("/api/speak", {
             "model": self._gateway_model,

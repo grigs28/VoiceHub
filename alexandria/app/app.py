@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.82"
+APP_VERSION = "0.1.83"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -3749,12 +3749,7 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks,
         except Exception as e:
             process_state["audio"]["logs"].append(f"Merge error: {e}")
         finally:
-            engine = project_manager.engine
-            if engine is not None:
-                try:
-                    engine.unload_models()
-                except Exception as e:
-                    process_state["audio"]["logs"].append(f"Model unload warning: {e}")
+            # 模型驻留/切换交给 70 的模型调度，VoiceHub 不主动卸载
             process_state["audio"]["running"] = False
 
     background_tasks.add_task(task)
