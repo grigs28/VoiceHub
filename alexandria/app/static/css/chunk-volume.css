@@ -3,12 +3,19 @@
 .chunk-volume-panel.is-open { display: flex !important; }
 .chunk-volume {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
     margin-top: 6px;
     font-size: 11px;
     color: var(--muted);
+}
+
+.chunk-volume-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
 }
 
 .chunk-volume input[type="range"] {
