@@ -46,7 +46,7 @@ from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapte
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.84"
+APP_VERSION = "0.1.85"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -3967,7 +3967,7 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
     def progress_callback(completed, failed, total):
         """Update logs with progress."""
         process_state["audio"]["logs"].append(
-            f"Progress: {completed + failed}/{total} ({completed} done, {failed} failed)"
+            f"Progress: {completed + failed}/{total} 渲染分段（{completed} done, {failed} failed）"
         )
 
     def cancel_check():
@@ -4035,7 +4035,7 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
 
     def progress_callback(completed, failed, total):
         process_state["audio"]["logs"].append(
-            f"Progress: {completed + failed}/{total} ({completed} done, {failed} failed)"
+            f"Progress: {completed + failed}/{total} 渲染分段（{completed} done, {failed} failed）"
         )
 
     def cancel_check():
