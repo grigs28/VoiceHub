@@ -237,6 +237,9 @@
                     if (hint) hint.textContent = data.error || '网关没有可用模型';
                     return;
                 }
+                let uiLang = 'zh';
+                try { uiLang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
+                const laneUnit = uiLang === 'en' ? ' lanes' : ' 路';
                 const labels = {
                     'qwen3-tts': 'Qwen3-TTS',
                     cosyvoice3: 'CosyVoice3 0.5B',
@@ -248,7 +251,7 @@
                 sel.innerHTML = models.map(m =>
                     '<option value="' + escapeHtml(m.id) + '">' +
                     escapeHtml(labels[m.id] || m.id) +
-                    (Number(m.configured) ? ' · ' + m.configured + ' 路' : '') +
+                    (Number(m.configured) ? ' · ' + m.configured + laneUnit : '') +
                     '</option>').join('');
                 const wantedModel = VH_TTS_CURRENT_MODEL
                     || VH_PENDING_TTS_MODEL || current;
