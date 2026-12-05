@@ -3242,6 +3242,8 @@
         let VH_COMPARE_LOADED = false;
         let VH_COMPARE_RUNNING = false;
         let VH_COMPARE_VOICES = [];
+        let VH_COMPARE_CAROUSEL = false;
+        let VH_COMPARE_CAROUSEL_INDEX = 0;
 
         function vhCompareSelectedValues(id) {
             const el = document.getElementById(id);
@@ -3264,15 +3266,15 @@
                 const el = document.getElementById(id);
                 if (el) el.style.display = on ? '' : 'none';
             };
-            show('vh-compare-model-wrap', voiceMode);
-            show('vh-compare-voices-wrap', voiceMode);
-            show('vh-compare-models-wrap', !voiceMode);
-            show('vh-compare-voice-wrap', !voiceMode);
+            show('vh-compare-model-wrap', false);
+            show('vh-compare-models-wrap', true);
+            show('vh-compare-voice-wrap', false);
+            show('vh-compare-voices-wrap', true);
             const desc = document.getElementById('vh-compare-desc');
             if (desc) {
                 desc.textContent = voiceMode
-                    ? '同一模型下比较不同音色；生成结果在下方。'
-                    : '同一音色下比较不同模型；生成结果在下方。';
+                    ? '可多选模型和音色，比较不同音色；生成结果在下方。'
+                    : '可多选模型和音色，比较不同模型；生成结果在下方。';
             }
             if (!VH_COMPARE_LOADED) vhCompareLoadOptions();
         }
@@ -3340,7 +3342,7 @@
             const box = document.getElementById('vh-compare-results');
             if (!box) return;
             const row = document.createElement('div');
-            row.className = 'border rounded p-2 mb-2';
+            row.className = 'border rounded p-2 mb-2 vh-compare-row';
             row.innerHTML =
                 '<div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">' +
                 '<strong>' + escapeHtml(data.model) + '</strong>' +
@@ -3352,6 +3354,8 @@
             box.appendChild(row);
             const playAll = document.getElementById('vh-compare-play-all');
             if (playAll) playAll.disabled = false;
+            const carousel = document.getElementById('vh-compare-carousel');
+            if (carousel) carousel.disabled = false;
         }
 
         function vhCompareError(job, message) {
@@ -3375,23 +3379,19 @@
             const instruct = document.getElementById('vh-compare-instruct').value.trim();
             const language = document.getElementById('vh-compare-language').value;
             const jobs = [];
-            if (VH_COMPARE_MODE === 'voice') {
-                const model = document.getElementById('vh-compare-model').value;
-                const voices = vhCompareSelectedValues('vh-compare-voices');
-                if (!model || !voices.length) {
-                    showToast('请选择模型和至少一个音色', 'warning');
-                    return;
-                }
-                voices.forEach(v => jobs.push({model, voice: v}));
-            } else {
-                const voice = document.getElementById('vh-compare-voice').value;
-                const models = vhCompareSelectedValues('vh-compare-models');
-                if (!voice || !models.length) {
-                    showToast('请选择音色和至少一个模型', 'warning');
-                    return;
-                }
-                models.forEach(m => jobs.push({model: m, voice}));
+            const models = vhCompareSelectedValues('vh-compare-models');
+            const voices = vhCompareSelectedValues('vh-compare-voices');
+            if (!models.length || !voices.length) {
+                showToast('请至少选择一个模型和一个音色', 'warning');
+                return;
             }
+            const total = models.length * voices.length;
+            if (total > 24) {
+                showToast('一次最多生成 24 条，请减少模型或音色', 'warning');
+                return;
+            }
+            models.forEach(m => voices.forEach(v => jobs.push({model: m, voice: v})));
+            vhCompareStopCarousel();
 
             const box = document.getElementById('vh-compare-results');
             const status = document.getElementById('vh-compare-status');
@@ -3427,19 +3427,58 @@
             }
         }
 
-        function vhComparePlayAll() {
+        function vhCompareStopCarousel() {
+            VH_COMPARE_CAROUSEL = false;
+            document.querySelectorAll('#vh-compare-results audio').forEach(audio => {
+                audio.onended = null;
+                try { audio.pause(); audio.currentTime = 0; } catch (e) {}
+            });
+            document.querySelectorAll('.vh-compare-row.is-playing')
+                .forEach(el => el.classList.remove('is-playing'));
+            const btn = document.getElementById('vh-compare-carousel');
+            if (btn) btn.innerHTML = '<i class="fas fa-repeat me-1"></i>轮播';
+        }
+
+        function vhComparePlaySequence(loop) {
             const audios = Array.from(
                 document.querySelectorAll('#vh-compare-results audio'));
             if (!audios.length) return;
-            let i = 0;
-            const playNext = () => {
-                if (i >= audios.length) return;
-                const audio = audios[i++];
-                audio.currentTime = 0;
-                audio.onended = playNext;
-                audio.play().catch(() => {});
+            audios.forEach(audio => {
+                audio.onended = null;
+                try { audio.pause(); audio.currentTime = 0; } catch (e) {}
+            });
+            VH_COMPARE_CAROUSEL = !!loop;
+            const btn = document.getElementById('vh-compare-carousel');
+            if (btn && loop) btn.innerHTML = '<i class="fas fa-stop me-1"></i>停止轮播';
+            const playAt = (i) => {
+                if (loop && !VH_COMPARE_CAROUSEL) return;
+                if (i >= audios.length) {
+                    if (!loop) return;
+                    i = 0;
+                }
+                const audio = audios[i];
+                document.querySelectorAll('.vh-compare-row.is-playing')
+                    .forEach(el => el.classList.remove('is-playing'));
+                const row = audio.closest('.vh-compare-row');
+                if (row) row.classList.add('is-playing');
+                try { audio.currentTime = 0; } catch (e) {}
+                audio.onended = () => playAt(i + 1);
+                audio.play().catch(() => playAt(i + 1));
             };
-            playNext();
+            playAt(0);
+        }
+
+        function vhComparePlayAll() {
+            vhCompareStopCarousel();
+            vhComparePlaySequence(false);
+        }
+
+        function vhCompareToggleCarousel() {
+            if (VH_COMPARE_CAROUSEL) {
+                vhCompareStopCarousel();
+                return;
+            }
+            vhComparePlaySequence(true);
         }
 
         window.generateDesignPreview = async () => {

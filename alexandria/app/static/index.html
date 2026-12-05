@@ -700,13 +700,13 @@
                     </div>
                 </div>
                 <div class="card-body">
-                    <p class="text-muted small mb-2" id="vh-compare-desc">同一模型下比较不同音色；生成结果在下方。</p>
+                    <p class="text-muted small mb-2" id="vh-compare-desc">可多选模型和音色，比较不同音色；生成结果在下方。</p>
                     <div class="row g-2 mb-2">
-                        <div class="col-md-4" id="vh-compare-model-wrap">
+                        <div class="col-md-4" id="vh-compare-model-wrap" style="display:none;">
                             <label class="form-label" for="vh-compare-model">模型</label>
                             <select class="form-select form-select-sm" id="vh-compare-model"></select>
                         </div>
-                        <div class="col-md-4" id="vh-compare-models-wrap" style="display:none;">
+                        <div class="col-md-4" id="vh-compare-models-wrap">
                             <label class="form-label" for="vh-compare-models">模型（可多选）</label>
                             <select class="form-select form-select-sm" id="vh-compare-models" multiple size="6"></select>
                         </div>
@@ -742,6 +742,10 @@
                         <button type="button" class="btn btn-outline-secondary" id="vh-compare-play-all"
                                 onclick="vhComparePlayAll()" disabled>
                             <i class="fas fa-play me-1"></i>播放全部
+                        </button>
+                        <button type="button" class="btn btn-outline-primary" id="vh-compare-carousel"
+                                onclick="vhCompareToggleCarousel()" disabled>
+                            <i class="fas fa-repeat me-1"></i>轮播
                         </button>
                         <span id="vh-compare-status" class="small text-muted"></span>
                     </div>

@@ -2680,3 +2680,9 @@
         #promptDrawer #prompt-drawer-body .form-check-label { font-size: 15.5px; }
         #promptDrawer #prompt-drawer-body code { font-size: 15px; }
         #promptDrawer #prompt-drawer-body .btn { font-size: 15px; }
+
+/* 语音合成对比：轮播时高亮当前条目 */
+.vh-compare-row.is-playing {
+    outline: 2px solid var(--cinnabar);
+    outline-offset: 2px;
+}
