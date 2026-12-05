@@ -37,6 +37,7 @@ from math import ceil
 
 # Import ProjectManager
 from project import ProjectManager
+from tts import TTSEngine
 from default_prompts import load_default_prompts
 from review_prompts import load_review_prompts
 from persona_prompts import load_persona_prompts
@@ -58,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.3"
+APP_VERSION = "0.2.4"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -432,6 +433,8 @@ UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
 SCRIPTS_DIR = os.path.join(ROOT_DIR, "scripts")
 CHUNKS_PATH = os.path.join(ROOT_DIR, "chunks.json")
 DESIGNED_VOICES_DIR = os.path.join(ROOT_DIR, "designed_voices")
+TTS_COMPARE_DIR = os.path.join(DATA_DIR, "tts_compare")
+os.makedirs(TTS_COMPARE_DIR, exist_ok=True)
 CLONE_VOICES_DIR = os.path.join(ROOT_DIR, "clone_voices")
 LORA_MODELS_DIR = os.path.join(ROOT_DIR, "lora_models")
 LORA_DATASETS_DIR = os.path.join(ROOT_DIR, "lora_datasets")
@@ -461,6 +464,7 @@ app.mount("/voicelines", StaticFiles(directory=VOICELINES_DIR), name="voicelines
 
 # Designed voices directory for voice designer feature
 app.mount("/designed_voices", StaticFiles(directory=DESIGNED_VOICES_DIR), name="designed_voices")
+app.mount("/tts_compare", StaticFiles(directory=TTS_COMPARE_DIR), name="tts_compare")
 
 # Clone voices directory for user-uploaded reference audio
 app.mount("/clone_voices", StaticFiles(directory=CLONE_VOICES_DIR), name="clone_voices")
@@ -2369,6 +2373,86 @@ async def tts_gateway_models():
     except Exception as e:  # noqa: BLE001
         return {"models": [], "error": f"连接网关失败：{e}"}
     return {"models": models, "gateway_url": gw}
+
+
+class TtsCompareRequest(BaseModel):
+    model: str
+    voice: str
+    text: str
+    instruct: str = ""
+    language: Optional[str] = None
+
+
+@app.get("/api/tts/compare/options")
+async def tts_compare_options():
+    """对比页可选的音色列表（来自当前作品的 voice_config）。"""
+    voice_config = _load_json_file(VOICE_CONFIG_PATH, {}) or {}
+    voices = []
+    for name, cfg in voice_config.items():
+        if not isinstance(cfg, dict):
+            continue
+        voices.append({
+            "name": name,
+            "type": cfg.get("type") or "custom",
+            "description": cfg.get("character_style") or cfg.get("description") or "",
+            "alias_of": cfg.get("alias_of") or "",
+            "duo_with": cfg.get("duo_with") or [],
+        })
+    voices.sort(key=lambda v: v["name"])
+    return {"voices": voices}
+
+
+@app.post("/api/tts/compare/speak")
+async def tts_compare_speak(request: TtsCompareRequest):
+    """对比页单条合成：指定模型 + 音色，返回可直接播放的 WAV 地址。"""
+    text = (request.text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="请填写合成文本")
+    if len(text) > 2000:
+        raise HTTPException(status_code=400, detail="对比文本请控制在 2000 字以内")
+    voice = (request.voice or "").strip()
+    model = (request.model or "").strip()
+    if not model:
+        raise HTTPException(status_code=400, detail="请选择模型")
+
+    voice_config = _load_json_file(VOICE_CONFIG_PATH, {}) or {}
+    if voice not in voice_config:
+        raise HTTPException(status_code=400, detail=f"音色不存在：{voice}")
+
+    config = _load_json_file(CONFIG_PATH, {}) or {}
+    tts_cfg = dict(config.get("tts") or {})
+    tts_cfg["model"] = model
+    if request.language:
+        tts_cfg["language"] = request.language
+
+    job_dir = os.path.join(TTS_COMPARE_DIR,
+                           datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
+    os.makedirs(job_dir, exist_ok=True)
+    safe = re.sub(r'[^\w\-]', '_', f"{model}_{voice}")[:80] or "compare"
+    out_path = os.path.join(job_dir, safe + ".wav")
+
+    def _run():
+        engine = TTSEngine({"tts": tts_cfg})
+        return engine.generate_voice(text, request.instruct or "", voice,
+                                     voice_config, out_path)
+
+    try:
+        ok = await asyncio.to_thread(_run)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"合成失败：{e}")
+    if not ok or not os.path.exists(out_path):
+        raise HTTPException(status_code=502, detail="合成失败，网关未返回音频")
+
+    duration = 0.0
+    try:
+        import soundfile as sf
+        duration = round(sf.info(out_path).duration, 2)
+    except Exception:
+        pass
+    rel = os.path.relpath(out_path, TTS_COMPARE_DIR).replace("\\", "/")
+    _log_event("tts_compare", f"对比合成：{model} / {voice} / {duration}s")
+    return {"ok": True, "url": "/tts_compare/" + rel,
+            "model": model, "voice": voice, "duration": duration}
 
 
 @app.post("/api/llm/test")

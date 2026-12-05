@@ -285,6 +285,23 @@
     "每行一个：别名=规范名，例如 张乡绅=张静斋": "One per line: alias=canonical, e.g. 张乡绅=张静斋",
     "生成和复查后自动替换；用于同一人物的身份、排行、昵称。": "Applied automatically after generation and review; for identities, ranks and nicknames of the same character.",
     "双人合说（可选）": "Duo speech (optional)",
+    "语音合成对比": "Speech synthesis comparison",
+    "音色对比": "Voice comparison",
+    "模型对比": "Model comparison",
+    "同一模型下比较不同音色；生成结果在下方。": "Compare different voices under the same model; results appear below.",
+    "同一音色下比较不同模型；生成结果在下方。": "Compare different models with the same voice; results appear below.",
+    "模型（可多选）": "Models (multi-select)",
+    "音色（可多选）": "Voices (multi-select)",
+    "对比文本": "Comparison text",
+    "生成对比": "Generate comparison",
+    "播放全部": "Play all",
+    "下载": "Download",
+    "请填写对比文本": "Enter comparison text",
+    "请选择模型和至少一个音色": "Select a model and at least one voice",
+    "请选择音色和至少一个模型": "Select a voice and at least one model",
+    "没有可用模型": "No models available",
+    "没有可用音色": "No voices available",
+    "加载对比选项失败：": "Failed to load comparison options: ",
     "例如：王德,王仁": "e.g. 王德,王仁",
     "第二人延迟 ms": "Second voice delay (ms)",
     "第二人音量 dB": "Second voice volume (dB)",
@@ -361,6 +378,13 @@
     [/^更新选择失败：([\s\S]*)$/, function (m) { return "Failed to update selection: " + m[1]; }],
     [/^删除失败：([\s\S]*)$/, function (m) { return "Failed to delete: " + m[1]; }],
     [/^保存失败：([\s\S]*)$/, function (m) { return "Failed to save: " + m[1]; }],
+    [/^正在生成 (\d+)\/(\d+)：([\s\S]+)$/, function (m) {
+      return "Generating " + m[1] + "/" + m[2] + ": " + m[3];
+    }],
+    [/^完成 (\d+) 条，失败 (\d+) 条$/, function (m) {
+      return "Done: " + m[1] + " succeeded, " + m[2] + " failed";
+    }],
+    [/^完成 (\d+) 条$/, function (m) { return "Done: " + m[1] + " clips"; }],
     [/^第 (\d+) 章补充已保存$/, function (m) {
       return "Chapter " + m[1] + " supplement saved";
     }],

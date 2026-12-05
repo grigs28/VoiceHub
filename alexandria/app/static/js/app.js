@@ -3237,6 +3237,211 @@
             }
         }
 
+        // --- 语音合成对比（音色对比 / 模型对比）---
+        let VH_COMPARE_MODE = 'voice';
+        let VH_COMPARE_LOADED = false;
+        let VH_COMPARE_RUNNING = false;
+        let VH_COMPARE_VOICES = [];
+
+        function vhCompareSelectedValues(id) {
+            const el = document.getElementById(id);
+            if (!el) return [];
+            return Array.from(el.selectedOptions || []).map(o => o.value);
+        }
+
+        function vhCompareSetMode(mode) {
+            VH_COMPARE_MODE = mode === 'model' ? 'model' : 'voice';
+            const voiceMode = VH_COMPARE_MODE === 'voice';
+            const tabVoice = document.getElementById('vh-compare-tab-voice');
+            const tabModel = document.getElementById('vh-compare-tab-model');
+            if (tabVoice) {
+                tabVoice.className = 'btn ' + (voiceMode ? 'btn-primary' : 'btn-outline-secondary');
+            }
+            if (tabModel) {
+                tabModel.className = 'btn ' + (voiceMode ? 'btn-outline-secondary' : 'btn-primary');
+            }
+            const show = (id, on) => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = on ? '' : 'none';
+            };
+            show('vh-compare-model-wrap', voiceMode);
+            show('vh-compare-voices-wrap', voiceMode);
+            show('vh-compare-models-wrap', !voiceMode);
+            show('vh-compare-voice-wrap', !voiceMode);
+            const desc = document.getElementById('vh-compare-desc');
+            if (desc) {
+                desc.textContent = voiceMode
+                    ? '同一模型下比较不同音色；生成结果在下方。'
+                    : '同一音色下比较不同模型；生成结果在下方。';
+            }
+            if (!VH_COMPARE_LOADED) vhCompareLoadOptions();
+        }
+
+        async function vhCompareLoadOptions(force) {
+            if (VH_COMPARE_LOADED && !force) return;
+            try {
+                const [opt, modelsData] = await Promise.all([
+                    API.get('/api/tts/compare/options'),
+                    API.get('/api/tts/models').catch(() => ({models: []}))
+                ]);
+                VH_COMPARE_VOICES = opt.voices || [];
+                const models = (modelsData.models || []).filter(m => !m.design_only);
+                const current = (typeof VH_TTS_CURRENT_MODEL !== 'undefined' && VH_TTS_CURRENT_MODEL)
+                    ? VH_TTS_CURRENT_MODEL : '';
+                const defaultModel = models.some(m => m.id === current)
+                    ? current : (models[0] ? models[0].id : '');
+
+                const modelSel = document.getElementById('vh-compare-model');
+                if (modelSel) {
+                    modelSel.innerHTML = models.length
+                        ? models.map(m => '<option value="' + escapeHtml(m.id) + '"' +
+                            (m.id === defaultModel ? ' selected' : '') + '>' +
+                            escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</option>').join('')
+                        : '<option value="">没有可用模型</option>';
+                }
+                const modelsSel = document.getElementById('vh-compare-models');
+                if (modelsSel) {
+                    modelsSel.innerHTML = models.length
+                        ? models.map(m => '<option value="' + escapeHtml(m.id) + '"' +
+                            (m.id === defaultModel ? ' selected' : '') + '>' +
+                            escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</option>').join('')
+                        : '<option value="">没有可用模型</option>';
+                }
+
+                const voiceNames = VH_COMPARE_VOICES.map(v => v.name);
+                const defaultVoice = voiceNames.includes('NARRATOR') ? 'NARRATOR'
+                    : (voiceNames[0] || '');
+                const voiceSel = document.getElementById('vh-compare-voice');
+                if (voiceSel) {
+                    voiceSel.innerHTML = VH_COMPARE_VOICES.length
+                        ? VH_COMPARE_VOICES.map(v => '<option value="' + escapeHtml(v.name) + '"' +
+                            (v.name === defaultVoice ? ' selected' : '') + '>' +
+                            escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</option>').join('')
+                        : '<option value="">没有可用音色</option>';
+                }
+                const voicesSel = document.getElementById('vh-compare-voices');
+                if (voicesSel) {
+                    const preferred = ['NARRATOR', '杜少卿', '匡超人'].filter(n => voiceNames.includes(n));
+                    const chosen = preferred.length ? preferred : voiceNames.slice(0, 1);
+                    voicesSel.innerHTML = VH_COMPARE_VOICES.length
+                        ? VH_COMPARE_VOICES.map(v => '<option value="' + escapeHtml(v.name) + '"' +
+                            (chosen.includes(v.name) ? ' selected' : '') + '>' +
+                            escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</option>').join('')
+                        : '<option value="">没有可用音色</option>';
+                }
+                VH_COMPARE_LOADED = true;
+            } catch (e) {
+                const status = document.getElementById('vh-compare-status');
+                if (status) status.textContent = '加载对比选项失败：' + e.message;
+            }
+        }
+
+        function vhCompareRow(data) {
+            const box = document.getElementById('vh-compare-results');
+            if (!box) return;
+            const row = document.createElement('div');
+            row.className = 'border rounded p-2 mb-2';
+            row.innerHTML =
+                '<div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">' +
+                '<strong>' + escapeHtml(data.model) + '</strong>' +
+                '<span class="text-muted">' + escapeHtml(data.voice) +
+                (data.duration ? ' · ' + data.duration + 's' : '') + '</span>' +
+                '</div>' +
+                '<audio controls preload="none" class="w-100" src="' + escapeHtml(data.url) + '"></audio>' +
+                '<a class="small" href="' + escapeHtml(data.url) + '" download>下载</a>';
+            box.appendChild(row);
+            const playAll = document.getElementById('vh-compare-play-all');
+            if (playAll) playAll.disabled = false;
+        }
+
+        function vhCompareError(job, message) {
+            const box = document.getElementById('vh-compare-results');
+            if (!box) return;
+            const row = document.createElement('div');
+            row.className = 'border border-danger rounded p-2 mb-2';
+            row.innerHTML = '<strong>' + escapeHtml(job.model) + '</strong> · ' +
+                escapeHtml(job.voice) + '<div class="text-danger">' +
+                escapeHtml(message) + '</div>';
+            box.appendChild(row);
+        }
+
+        async function vhCompareRun() {
+            if (VH_COMPARE_RUNNING) return;
+            const text = document.getElementById('vh-compare-text').value.trim();
+            if (!text) {
+                showToast('请填写对比文本', 'warning');
+                return;
+            }
+            const instruct = document.getElementById('vh-compare-instruct').value.trim();
+            const language = document.getElementById('vh-compare-language').value;
+            const jobs = [];
+            if (VH_COMPARE_MODE === 'voice') {
+                const model = document.getElementById('vh-compare-model').value;
+                const voices = vhCompareSelectedValues('vh-compare-voices');
+                if (!model || !voices.length) {
+                    showToast('请选择模型和至少一个音色', 'warning');
+                    return;
+                }
+                voices.forEach(v => jobs.push({model, voice: v}));
+            } else {
+                const voice = document.getElementById('vh-compare-voice').value;
+                const models = vhCompareSelectedValues('vh-compare-models');
+                if (!voice || !models.length) {
+                    showToast('请选择音色和至少一个模型', 'warning');
+                    return;
+                }
+                models.forEach(m => jobs.push({model: m, voice}));
+            }
+
+            const box = document.getElementById('vh-compare-results');
+            const status = document.getElementById('vh-compare-status');
+            const runBtn = document.getElementById('vh-compare-run');
+            box.innerHTML = '';
+            VH_COMPARE_RUNNING = true;
+            runBtn.disabled = true;
+            let failed = 0;
+            try {
+                for (let i = 0; i < jobs.length; i++) {
+                    const job = jobs[i];
+                    status.textContent = '正在生成 ' + (i + 1) + '/' + jobs.length +
+                        '：' + job.model + ' / ' + job.voice;
+                    try {
+                        const data = await API.post('/api/tts/compare/speak', {
+                            model: job.model,
+                            voice: job.voice,
+                            text,
+                            instruct,
+                            language
+                        });
+                        vhCompareRow(data);
+                    } catch (e) {
+                        failed += 1;
+                        vhCompareError(job, e.message || String(e));
+                    }
+                }
+                status.textContent = '完成 ' + (jobs.length - failed) + ' 条' +
+                    (failed ? '，失败 ' + failed + ' 条' : '');
+            } finally {
+                VH_COMPARE_RUNNING = false;
+                runBtn.disabled = false;
+            }
+        }
+
+        function vhComparePlayAll() {
+            const audios = Array.from(
+                document.querySelectorAll('#vh-compare-results audio'));
+            if (!audios.length) return;
+            let i = 0;
+            const playNext = () => {
+                if (i >= audios.length) return;
+                const audio = audios[i++];
+                audio.currentTime = 0;
+                audio.onended = playNext;
+                audio.play().catch(() => {});
+            };
+            playNext();
+        }
+
         window.generateDesignPreview = async () => {
             const description = document.getElementById('design-description').value.trim();
             const sampleText = document.getElementById('design-sample-text').value.trim();
@@ -6289,6 +6494,7 @@
             vhSetNavActive(tab);
             activateTab(tab, false);
             vhUpdateToolHead(tab);
+            if (tab === 'designer') vhCompareLoadOptions();
             try {
                 const u = new URL(location.href);
                 if (VH_ACTIVE) u.searchParams.set('novel', VH_ACTIVE);
