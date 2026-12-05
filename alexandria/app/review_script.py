@@ -14,6 +14,11 @@ def _copy_meta(dst, src):
             dst[key] = src.get(key)
 from review_prompts import REVIEW_SYSTEM_PROMPT, REVIEW_USER_PROMPT
 from generate_script import clean_json_string, repair_json_array, salvage_json_entries
+from story_arcs import (
+    load_doc as load_story_arcs,
+    compose_review_system as compose_arc_review,
+    enforce_narrator,
+)
 
 
 def _is_section_break(text):
@@ -299,6 +304,7 @@ def main():
     parser.add_argument("--source", help="Path to original source text for comparison (mode 2, not yet implemented)")
     parser.add_argument("--context-window", type=int, default=0,
                         help="If > 0, review each entry with +/- N neighboring entries for better segmentation and speaker fixes")
+    parser.add_argument("--story-arcs-file", help="story_arcs.json path for per-story review prompts.")
     args = parser.parse_args()
 
     # Locate annotated_script.json
@@ -344,6 +350,25 @@ def main():
     prompts_config = config.get("prompts", {})
     review_sys = prompts_config.get("review_system_prompt") or REVIEW_SYSTEM_PROMPT
     review_usr = prompts_config.get("review_user_prompt") or REVIEW_USER_PROMPT
+    arcs_doc = load_story_arcs(getattr(args, "story_arcs_file", None))
+
+    def review_system_for(batch):
+        if not getattr(args, "story_arcs_file", None):
+            return review_sys
+        chapters = []
+        seen = set()
+        for entry in batch or []:
+            chapter = entry.get("chapter")
+            if chapter is None:
+                continue
+            try:
+                chapter = int(chapter)
+            except (TypeError, ValueError):
+                continue
+            if chapter not in seen:
+                seen.add(chapter)
+                chapters.append(chapter)
+        return compose_arc_review(review_sys, arcs_doc, chapters)
 
     generation_config = config.get("generation", {})
     batch_size = generation_config.get("review_batch_size", 25)
@@ -403,7 +428,7 @@ def main():
                 client, model_name, batch, batch_index, total_batches,
                 previous_tail=None,  # contextual mode uses explicit before/after window instead
                 source_context="\n".join(contextual_lines),
-                system_prompt=review_sys,
+                system_prompt=review_system_for(batch),
                 user_prompt_template=review_usr,
                 max_tokens=max_tokens,
                 temperature=temperature,
@@ -456,6 +481,8 @@ def main():
                 print("  No changes")
 
             corrected = apply_chapter_meta(corrected, batch)
+            if getattr(args, "story_arcs_file", None):
+                corrected = enforce_narrator(corrected, arcs_doc)
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
     else:
@@ -474,7 +501,7 @@ def main():
                 client, model_name, batch, i, total_batches,
                 previous_tail=previous_tail,
                 source_context=None,  # Mode 2: would pass source text chunk here
-                system_prompt=review_sys,
+                system_prompt=review_system_for(batch),
                 user_prompt_template=review_usr,
                 max_tokens=max_tokens,
                 temperature=temperature,
@@ -529,6 +556,8 @@ def main():
                 print(f"  No changes")
 
             corrected = apply_chapter_meta(corrected, batch)
+            if getattr(args, "story_arcs_file", None):
+                corrected = enforce_narrator(corrected, arcs_doc)
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
 

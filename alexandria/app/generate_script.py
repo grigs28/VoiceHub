@@ -8,6 +8,14 @@ from openai import OpenAI
 from default_prompts import DEFAULT_SYSTEM_PROMPT, DEFAULT_USER_PROMPT
 from scenes.generator import (generate_scene_cards, generate_scene_lines,
                                public_scene, scene_part_path)
+from story_arcs import (
+    load_doc as load_story_arcs,
+    compose_system as compose_arc_system,
+    compose_user as compose_arc_user,
+    arc_for_chapter,
+    chapter_prompt as arc_chapter_prompt,
+    enforce_narrator,
+)
 
 # Cap for single-speaker mode: entries at this size pass through
 # group_into_chunks (MAX_CHUNK_CHARS=500) as-is without further splitting.
@@ -504,6 +512,9 @@ def run_chapter_mode(args, config):
     prompts_config = config.get("prompts", {})
     system_prompt = prompts_config.get("system_prompt") or DEFAULT_SYSTEM_PROMPT
     user_prompt_template = prompts_config.get("user_prompt") or DEFAULT_USER_PROMPT
+    arcs_doc = load_story_arcs(getattr(args, "story_arcs_file", None))
+    narrator_cfg = arcs_doc.get("narrator") or {}
+    title_instruct = narrator_cfg.get("title_instruct") or "平稳叙述章节标题"
 
     generation_config = config.get("generation", {})
     chunk_size = generation_config.get("chunk_size", 3000)
@@ -580,6 +591,15 @@ def run_chapter_mode(args, config):
         idx = int(ch.get("index", 0))
         title = ch.get("title", "")
         text = ch.get("text", "") or ""
+        arc = arc_for_chapter(arcs_doc, idx)
+        chap_prompt = arc_chapter_prompt(arcs_doc, idx)
+        if getattr(args, "story_arcs_file", None):
+            chapter_system = compose_arc_system(system_prompt, arcs_doc, arc, chap_prompt,
+                                                is_scene=getattr(args, "scene_mode", False))
+            chapter_user = compose_arc_user(user_prompt_template, arcs_doc, arc, chap_prompt)
+        else:
+            chapter_system = system_prompt
+            chapter_user = user_prompt_template
         part = _part_path(args.parts_dir, idx)
         status = progress.get(str(idx), {})
 
@@ -588,6 +608,10 @@ def run_chapter_mode(args, config):
             continue
 
         print(f"[{pos}/{len(targets)}] {title} ({len(text)} chars)")
+        if arc:
+            print(f"  故事单元：{arc.get('name') or arc.get('id')}")
+        if chap_prompt.strip():
+            print("  本章补充提示词已启用")
         if not text.strip():
             progress[str(idx)] = {"status": "done", "entries": 0, "error": ""}
             _save_json(args.progress_file,
@@ -603,7 +627,7 @@ def run_chapter_mode(args, config):
             entries = []
             if args.include_chapter_title and title:
                 entries.append({"speaker": "NARRATOR", "text": title,
-                                "instruct": "平稳叙述章节标题",
+                                "instruct": title_instruct,
                                 "chapter": idx, "chapter_title": title})
 
             scene_part = scene_part_path(scene_parts_dir, idx)
@@ -636,7 +660,7 @@ def run_chapter_mode(args, config):
                         lines = generate_scene_lines(
                             process_chunk, client, model_name, sc, title,
                             (list(global_entries) + scene_entries) or None,
-                            system_prompt, user_prompt_template,
+                            chapter_system, chapter_user,
                             max_tokens, temperature, top_p, top_k, min_p,
                             presence_penalty, banned_tokens,
                         )
@@ -665,8 +689,8 @@ def run_chapter_mode(args, config):
                 got = process_chunk(
                     client, model_name, text, 1, 1,
                     previous_entries=global_entries or None,
-                    system_prompt=system_prompt,
-                    user_prompt_template=user_prompt_template,
+                    system_prompt=chapter_system,
+                    user_prompt_template=chapter_user,
                     max_tokens=max_tokens,
                     temperature=temperature,
                     top_p=top_p,
@@ -681,6 +705,9 @@ def run_chapter_mode(args, config):
                 entry["chapter"] = idx
                 entry["chapter_title"] = title
             entries.extend(got)
+            if getattr(args, "story_arcs_file", None):
+                enforce_narrator(entries, arcs_doc,
+                                 [title] if args.include_chapter_title else [])
             global_entries.extend(got)
             generated = len(got)
 
@@ -750,6 +777,7 @@ def main():
     parser.add_argument("--scene-parts-dir",
                         help="Directory for per-chapter scene card parts.")
     parser.add_argument("--chapter-indices", help="Comma-separated chapter indices.")
+    parser.add_argument("--story-arcs-file", help="story_arcs.json path for per-story prompts.")
     parser.add_argument("--include-chapter-title", action="store_true",
                         help="Add the chapter title as a NARRATOR entry.")
     parser.add_argument("--no-resume", dest="resume", action="store_false",

@@ -41,12 +41,24 @@ from default_prompts import load_default_prompts
 from review_prompts import load_review_prompts
 from persona_prompts import load_persona_prompts
 from hf_utils import fetch_builtin_manifest, download_builtin_adapter, is_adapter_downloaded
+from story_arcs import (
+    STORY_ARCS_FILENAME,
+    default_doc as default_story_arcs,
+    load_doc as load_story_arcs,
+    save_doc as save_story_arcs,
+    arc_for_chapter,
+    chapter_prompt as arc_chapter_prompt,
+    compose_system as compose_arc_system,
+    compose_user as compose_arc_user,
+    compose_review_system as compose_arc_review,
+    compose_persona_system as compose_arc_persona,
+)
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.1.99"
+APP_VERSION = "0.2.0"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -102,6 +114,20 @@ def _active_scenes_path() -> str:
     if novel:
         return os.path.join(_novel_dir(novel["id"]), "script_scenes.json")
     return SCENES_PATH
+
+
+def _active_story_arcs_path() -> str:
+    novel = _active_novel_record()
+    if novel:
+        return os.path.join(_novel_dir(novel["id"]), STORY_ARCS_FILENAME)
+    return os.path.join(DATA_DIR, STORY_ARCS_FILENAME)
+
+
+def _with_story_arcs(cmd):
+    path = _active_story_arcs_path()
+    if os.path.exists(path):
+        cmd += ["--story-arcs-file", path]
+    return cmd
 
 
 def _scene_mode_active() -> bool:
@@ -1588,6 +1614,9 @@ def _pipeline_script_stage(doc, selected):
            "--progress-file", CHAPTER_PROGRESS_PATH,
            "--parts-dir", SCRIPT_PARTS_DIR,
            "--chapter-indices", ",".join(str(i) for i in targets)]
+    arcs_path = _active_story_arcs_path()
+    if os.path.exists(arcs_path):
+        cmd += ["--story-arcs-file", arcs_path]
     if _scene_mode_active():
         cmd += ["--scene-mode",
                 "--scenes-file", _active_scenes_path(),
@@ -1630,6 +1659,7 @@ def _pipeline_voice_stage(chapters_with_script):
         return
     _pipeline_stage("音色", f"生成角色音色：缺少 {len(missing)} 个角色（{', '.join(missing[:12])}）")
     cmd = [sys.executable, "-u", "generate_personas.py", "--new-only"]
+    cmd = _with_story_arcs(cmd)
     if chapters_with_script:
         cmd.extend(["--chapters", ",".join(str(i) for i in chapters_with_script)])
     run_process(cmd, "persona")
@@ -2780,6 +2810,7 @@ class ChapterUpdateRequest(BaseModel):
     title: Optional[str] = None
     text: Optional[str] = None
     selected: Optional[bool] = None
+    prompt_append: Optional[str] = None
 
 
 class ChapterSelectionRequest(BaseModel):
@@ -2787,6 +2818,17 @@ class ChapterSelectionRequest(BaseModel):
     indices: List[int] = []
     selected_indices: Optional[List[int]] = None
     parsed_only: bool = False
+
+
+class StoryArcsUpdate(BaseModel):
+    version: Optional[int] = 1
+    narrator: Optional[Dict] = None
+    arcs: List[Dict] = []
+    chapter_prompts: Optional[Dict[str, str]] = None
+
+
+class ChapterPromptUpdate(BaseModel):
+    prompt_append: str = ""
     selected: Optional[bool] = None
 
 
@@ -2880,11 +2922,14 @@ def _remove_chapters_from_script(indices):
 @app.get("/api/chapters/{index}/text")
 async def get_chapter_text(index: int):
     doc = _chapter_doc()
+    prompt_append = arc_chapter_prompt(
+        load_story_arcs(_active_story_arcs_path()), index)
     for ch in doc["chapters"]:
         if ch.get("index") == index:
             return {"index": index, "title": ch.get("title", ""),
                     "text": ch.get("text", ""), "chars": ch.get("chars", 0),
-                    "selected": bool(ch.get("selected", True))}
+                    "selected": bool(ch.get("selected", True)),
+                    "prompt_append": prompt_append}
     raise HTTPException(status_code=404, detail="章节不存在")
 
 
@@ -2959,6 +3004,18 @@ async def update_chapter(index: int, request: ChapterUpdateRequest):
         if ch.get("index") != index:
             continue
         invalidate = False
+        if request.prompt_append is not None:
+            arcs_path = _active_story_arcs_path()
+            arcs_doc = load_story_arcs(arcs_path)
+            prompts = arcs_doc.get("chapter_prompts") or {}
+            text = request.prompt_append.strip()
+            if text:
+                prompts[str(index)] = text
+            else:
+                prompts.pop(str(index), None)
+            arcs_doc["chapter_prompts"] = prompts
+            save_story_arcs(arcs_path, arcs_doc)
+            invalidate = True
         if request.title is not None:
             ch["title"] = request.title.strip()[:200]
             invalidate = True
@@ -3026,6 +3083,110 @@ async def select_chapters(request: ChapterSelectionRequest):
     return _chapter_payload(doc)
 
 
+@app.get("/api/story_arcs")
+async def get_story_arcs():
+    doc = load_story_arcs(_active_story_arcs_path())
+    chapter_doc = _load_json_file(CHAPTERS_PATH, {}) or {}
+    chapters = []
+    arc_by_chapter = {}
+    for ch in chapter_doc.get("chapters") or []:
+        idx = ch.get("index")
+        arc = arc_for_chapter(doc, idx)
+        if arc:
+            arc_by_chapter[str(idx)] = arc.get("id")
+        chapters.append({
+            "index": idx,
+            "title": ch.get("title", ""),
+            "selected": bool(ch.get("selected", True)),
+            "arc_id": arc.get("id") if arc else "",
+        })
+    return {"doc": doc, "chapters": chapters, "arc_by_chapter": arc_by_chapter}
+
+
+@app.put("/api/story_arcs")
+async def update_story_arcs(request: StoryArcsUpdate):
+    path = _active_story_arcs_path()
+    existing = load_story_arcs(path)
+    payload = {
+        "version": request.version or 1,
+        "narrator": request.narrator if request.narrator is not None else existing.get("narrator"),
+        "arcs": request.arcs or [],
+        "chapter_prompts": (request.chapter_prompts if request.chapter_prompts is not None
+                            else existing.get("chapter_prompts") or {}),
+    }
+    doc = save_story_arcs(path, payload)
+    _log_event("story_arcs", f"保存故事单元：{len(doc.get('arcs') or [])} 个单元")
+    return {"status": "ok", "doc": doc}
+
+
+@app.put("/api/story_arcs/chapter/{index}")
+async def update_chapter_prompt(index: int, request: ChapterPromptUpdate):
+    path = _active_story_arcs_path()
+    doc = load_story_arcs(path)
+    prompts = doc.get("chapter_prompts") or {}
+    text = (request.prompt_append or "").strip()
+    if text:
+        prompts[str(index)] = text
+    else:
+        prompts.pop(str(index), None)
+    doc["chapter_prompts"] = prompts
+    doc = save_story_arcs(path, doc)
+    if os.path.exists(SCRIPT_PATH):
+        _remove_chapters_from_script([index])
+    part = os.path.join(SCRIPT_PARTS_DIR, f"chapter_{index:05d}.json")
+    if os.path.exists(part):
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+    progress = _load_chapter_progress()
+    progress.pop(str(index), None)
+    source = (_load_json_file(CHAPTERS_PATH, {}) or {}).get("source", "")
+    _save_chapter_progress(progress, source)
+    _log_event("story_arcs", f"保存第 {index} 章提示词补充")
+    return {"status": "ok", "doc": doc}
+
+
+@app.get("/api/story_arcs/preview")
+async def preview_story_arcs(chapter: int = 1):
+    doc = load_story_arcs(_active_story_arcs_path())
+    arc = arc_for_chapter(doc, chapter)
+    chap_prompt = arc_chapter_prompt(doc, chapter)
+    config = _load_json_file(CONFIG_PATH, {}) or {}
+    prompts = config.get("prompts") or {}
+    base_system = prompts.get("system_prompt") or ""
+    base_user = prompts.get("user_prompt") or ""
+    base_review = prompts.get("review_system_prompt") or ""
+    base_persona = prompts.get("persona_system_prompt") or ""
+    arcs = [arc] if arc else []
+    return {
+        "chapter": chapter,
+        "arc": arc,
+        "system": compose_arc_system(base_system, doc, arc, chap_prompt),
+        "user": compose_arc_user(base_user, doc, arc, chap_prompt),
+        "review_system": compose_arc_review(base_review, doc, [chapter]),
+        "persona_system": compose_arc_persona(base_persona, doc, arcs),
+        "narrator": doc.get("narrator") or {},
+    }
+
+
+@app.post("/api/story_arcs/template")
+async def seed_story_arcs_template():
+    path = _active_story_arcs_path()
+    current = load_story_arcs(path)
+    if current.get("arcs"):
+        return {"status": "exists", "doc": current}
+    template_path = os.path.join(BASE_DIR, "story_arc_templates", "yulin_wai_shi.json")
+    if not os.path.exists(template_path):
+        raise HTTPException(status_code=404, detail="模板不存在")
+    template = _load_json_file(template_path, None)
+    if not isinstance(template, dict):
+        raise HTTPException(status_code=400, detail="模板格式错误")
+    doc = save_story_arcs(path, template)
+    _log_event("story_arcs", f"载入故事单元模板：{len(doc.get('arcs') or [])} 个单元")
+    return {"status": "ok", "doc": doc}
+
+
 @app.post("/api/chapters/delete")
 async def delete_chapters(request: ChapterDeleteRequest):
     doc = _chapter_doc()
@@ -3091,6 +3252,9 @@ async def generate_script(background_tasks: BackgroundTasks, request: GenerateSc
                "--progress-file", CHAPTER_PROGRESS_PATH,
                "--parts-dir", SCRIPT_PARTS_DIR,
                "--chapter-indices", ",".join(str(i) for i in indices)]
+        arcs_path = _active_story_arcs_path()
+        if os.path.exists(arcs_path):
+            cmd += ["--story-arcs-file", arcs_path]
         use_scene = (request.scene_mode if request.scene_mode is not None
                      else _scene_mode_active())
         if use_scene:
@@ -3129,7 +3293,8 @@ async def review_script(background_tasks: BackgroundTasks):
     if process_state["review"]["running"]:
         raise HTTPException(status_code=400, detail="Script review already running")
 
-    background_tasks.add_task(run_process, [sys.executable, "-u", "review_script.py"], "review")
+    background_tasks.add_task(
+        run_process, _with_story_arcs([sys.executable, "-u", "review_script.py"]), "review")
     return {"status": "started"}
 
 @app.post("/api/review_script_contextual")
@@ -3160,7 +3325,7 @@ async def review_script_contextual(request: ContextualReviewRequest, background_
     estimated_calls = ceil(total_entries / review_batch_size) if total_entries else 0
     background_tasks.add_task(
         run_process,
-        [sys.executable, "-u", "review_script.py", "--context-window", str(window_size)],
+        _with_story_arcs([sys.executable, "-u", "review_script.py", "--context-window", str(window_size)]),
         "review"
     )
     return {
@@ -3583,6 +3748,7 @@ async def generate_personas(background_tasks: BackgroundTasks, request: Generate
         gc.collect()
 
     command = [sys.executable, "-u", "generate_personas.py"]
+    command = _with_story_arcs(command)
     if request.only_missing:
         command.append("--new-only")
     if request.speakers:

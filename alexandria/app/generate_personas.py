@@ -13,6 +13,11 @@ from openai import OpenAI
 from tts import TTSEngine, sanitize_filename
 from utils import atomic_json_write as _atomic_json_write
 from persona_prompts import PERSONA_SYSTEM_PROMPT, PERSONA_USER_PROMPT, PERSONA_ADVANCED_PROMPT
+from story_arcs import (
+    load_doc as load_story_arcs,
+    arc_for_chapter,
+    compose_persona_system,
+)
 
 # 多线程生成时保护 voice_config 与 manifest 的读改写
 _PREVIEW_LOCK = threading.Lock()
@@ -704,7 +709,7 @@ def _save_generated_preview(root, engine, voice_config, speaker, description, re
                 voice_config[speaker] = previous
         return False
 
-def run_advanced_persona_generation(script, selected_speakers, samples, voice_config, client, model_name, engine, root, args, system_prompt=None, advanced_prompt=None):
+def run_advanced_persona_generation(script, selected_speakers, samples, voice_config, client, model_name, engine, root, args, system_prompt=None, advanced_prompt=None, speaker_prompts=None):
     ref_dir = os.path.join(root, "persona_refs")
     os.makedirs(ref_dir, exist_ok=True)
 
@@ -775,7 +780,7 @@ def run_advanced_persona_generation(script, selected_speakers, samples, voice_co
             response = client.chat.completions.create(
                 model=model_name,
                 messages=[
-                    {"role": "system", "content": system_prompt or "You produce concise JSON only."},
+                    {"role": "system", "content": (speaker_prompts or {}).get(speaker) or system_prompt or "You produce concise JSON only."},
                     {"role": "user", "content": _compile_character_prompt(ref, advanced_prompt)}
                 ],
                 temperature=0.25,
@@ -816,6 +821,7 @@ def main():
     parser.add_argument("--batch-size", type=int, default=40, help="Script entries per advanced discovery batch")
     parser.add_argument("--speakers", default="", help="Optional comma-separated speaker allowlist")
     parser.add_argument("--chapters", default="", help="Optional comma-separated chapter index allowlist")
+    parser.add_argument("--story-arcs-file", help="story_arcs.json path for per-story persona prompts")
     parser.add_argument("--narration-window", type=int, default=4, help="How many preceding narrator lines to include as intro context")
     parser.add_argument("--workers", type=int, default=0, help="Concurrent persona workers; 0 = auto (ImageHub: 2, local: 1)")
     args = parser.parse_args()
@@ -899,6 +905,34 @@ def main():
             voice_config = {}
     _sanitize_alias_config(voice_config)
 
+    arcs_doc = load_story_arcs(getattr(args, "story_arcs_file", None))
+    speaker_chapters = {}
+    for entry in script:
+        speaker = _entry_speaker(entry)
+        if not speaker:
+            continue
+        chapter = entry.get("chapter")
+        if chapter is None:
+            continue
+        try:
+            chapter = int(chapter)
+        except (TypeError, ValueError):
+            continue
+        speaker_chapters.setdefault(speaker, set()).add(chapter)
+    speaker_prompts = {}
+    for speaker, chapters in speaker_chapters.items():
+        arcs = []
+        seen = set()
+        for chapter in sorted(chapters):
+            arc = arc_for_chapter(arcs_doc, chapter)
+            if arc and arc.get("id") not in seen:
+                seen.add(arc.get("id"))
+                arcs.append(arc)
+        if arcs:
+            speaker_prompts[speaker] = compose_persona_system(
+                persona_system, arcs_doc, arcs,
+                include_narrator=speaker.upper() in _NARRATOR_LABELS)
+
     # Disable compile_codec for persona previews: compilation overhead
     # outweighs benefit for single generations, and subprocess context
     # can trigger HIP kernel errors on ROCm.
@@ -915,6 +949,16 @@ def main():
     if args.speakers.strip():
         allow = {s.strip() for s in args.speakers.split(",") if s.strip()}
         selected_speakers = [s for s in selected_speakers if s in allow]
+
+    if getattr(args, "story_arcs_file", None) and \
+            (arcs_doc.get("narrator") or {}).get("lock", True):
+        kept = []
+        for speaker in selected_speakers:
+            if speaker.upper() in _NARRATOR_LABELS and _voice_complete(voice_config.get(speaker, {})):
+                print(f"旁白锁定：保留现有 NARRATOR 音色，跳过 {speaker}")
+                continue
+            kept.append(speaker)
+        selected_speakers = kept
 
     if not selected_speakers:
         print("No speakers to process.")
@@ -933,6 +977,7 @@ def main():
             args=args,
             system_prompt=persona_system,
             advanced_prompt=persona_advanced,
+            speaker_prompts=speaker_prompts,
         )
         try:
             _atomic_json_write(voice_config, voice_config_path)
@@ -1067,7 +1112,7 @@ def main():
             response = client.chat.completions.create(
                 model=model_name,
                 messages=[
-                    {"role": "system", "content": persona_system},
+                    {"role": "system", "content": speaker_prompts.get(speaker) or persona_system},
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0.3,

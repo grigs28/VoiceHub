@@ -5475,6 +5475,7 @@
                 chapterEditIndex = index;
                 document.getElementById('chapter-edit-title').value = data.title || '';
                 document.getElementById('chapter-edit-text').value = data.text || '';
+                document.getElementById('chapter-edit-prompt').value = data.prompt_append || '';
                 document.getElementById('chapter-edit-meta').textContent =
                     '第 ' + index + ' 章 · ' + (data.chars || 0) + ' 字';
                 bootstrap.Modal.getOrCreateInstance(
@@ -5488,11 +5489,12 @@
             if (chapterEditIndex == null) return;
             const title = document.getElementById('chapter-edit-title').value.trim();
             const text = document.getElementById('chapter-edit-text').value;
+            const promptAppend = document.getElementById('chapter-edit-prompt').value;
             try {
                 const res = await fetch('/api/chapters/' + chapterEditIndex, {
                     method: 'PUT',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({title: title, text: text})
+                    body: JSON.stringify({title: title, text: text, prompt_append: promptAppend})
                 });
                 await API._handleError(res);
                 const data = await res.json();
@@ -7149,6 +7151,297 @@
                 document.getElementById('promptDrawer')).show();
         }
 
+        // --- 故事单元提示词 ---
+        let VH_STORY_ARCS = null;
+        let VH_STORY_ARC_INDEX = 0;
+
+        function vhParseChapterRange(text) {
+            const out = new Set();
+            (text || '').split(/[,，、\s]+/).forEach(part => {
+                const m = part.match(/^(\d+)\s*[-~—]\s*(\d+)$/);
+                if (m) {
+                    let a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+                    if (a > b) [a, b] = [b, a];
+                    for (let i = a; i <= b; i++) out.add(i);
+                } else if (/^\d+$/.test(part)) {
+                    out.add(parseInt(part, 10));
+                }
+            });
+            return Array.from(out).sort((a, b) => a - b);
+        }
+
+        function vhFormatChapterRange(list) {
+            const nums = (list || []).slice().sort((a, b) => a - b);
+            if (!nums.length) return '';
+            const parts = [];
+            let start = nums[0], prev = nums[0];
+            for (let i = 1; i < nums.length; i++) {
+                if (nums[i] === prev + 1) { prev = nums[i]; continue; }
+                parts.push(start === prev ? String(start) : start + '-' + prev);
+                start = prev = nums[i];
+            }
+            parts.push(start === prev ? String(start) : start + '-' + prev);
+            return parts.join(',');
+        }
+
+        function vhStoryArcChapters() {
+            if (VH_STORY_ARCS && Array.isArray(VH_STORY_ARCS.chapters) && VH_STORY_ARCS.chapters.length) {
+                return VH_STORY_ARCS.chapters;
+            }
+            return (typeof CHAPTERS !== 'undefined' ? CHAPTERS : []).map(c => ({
+                index: c.index, title: c.title, selected: c.selected
+            }));
+        }
+
+        function vhStoryArcChapterOptions(selected) {
+            const rows = vhStoryArcChapters();
+            if (!rows.length) return '<option value="1">1</option>';
+            return rows.map(c => {
+                const idx = c.index;
+                return '<option value="' + idx + '"' + (Number(selected) === Number(idx) ? ' selected' : '') + '>' +
+                    idx + ' · ' + escapeHtml(c.title || '') + '</option>';
+            }).join('');
+        }
+
+        function vhCurrentStoryArc() {
+            if (!VH_STORY_ARCS || !VH_STORY_ARCS.doc) return null;
+            const arcs = VH_STORY_ARCS.doc.arcs || [];
+            return arcs[VH_STORY_ARC_INDEX] || null;
+        }
+
+        function vhCollectStoryArcForm() {
+            const arc = vhCurrentStoryArc();
+            if (!arc) return;
+            const val = id => {
+                const el = document.getElementById(id);
+                return el ? el.value : '';
+            };
+            arc.name = val('vh-arc-name').trim() || '未命名故事';
+            arc.chapters = vhParseChapterRange(val('vh-arc-chapters'));
+            arc.prompts = arc.prompts || {};
+            arc.prompts.system_append = val('vh-arc-system');
+            arc.prompts.user_append = val('vh-arc-user');
+            arc.prompts.review_append = val('vh-arc-review');
+            arc.prompts.persona_append = val('vh-arc-persona');
+        }
+
+        function vhRenderStoryArcForm() {
+            const box = document.getElementById('vh-arc-form');
+            if (!box) return;
+            const arc = vhCurrentStoryArc();
+            if (!arc) {
+                box.innerHTML = '<div class="text-muted small py-3">还没有故事单元。点“新增”或载入模板。</div>';
+                return;
+            }
+            const p = arc.prompts || {};
+            box.innerHTML =
+                '<div class="row g-2">' +
+                '<div class="col-md-6"><label class="form-label small">故事单元名称</label>' +
+                '<input class="form-control form-control-sm" id="vh-arc-name" value="' + escapeHtml(arc.name || '') + '"></div>' +
+                '<div class="col-md-6"><label class="form-label small">章节范围（如 2-4,7）</label>' +
+                '<input class="form-control form-control-sm" id="vh-arc-chapters" value="' + escapeHtml(vhFormatChapterRange(arc.chapters || [])) + '"></div>' +
+                '<div class="col-12"><label class="form-label small">故事提示词（system 追加）</label>' +
+                '<textarea class="form-control form-control-sm font-monospace" id="vh-arc-system" rows="6">' + escapeHtml(p.system_append || '') + '</textarea>' +
+                '<div class="form-text">人物、关系、关键事件；不得改变旁白基调。</div></div>' +
+                '<div class="col-12"><label class="form-label small">声音与人物提示词（user 追加）</label>' +
+                '<textarea class="form-control form-control-sm font-monospace" id="vh-arc-user" rows="4">' + escapeHtml(p.user_append || '') + '</textarea></div>' +
+                '<div class="col-12"><label class="form-label small">复查重点（review 追加）</label>' +
+                '<textarea class="form-control form-control-sm font-monospace" id="vh-arc-review" rows="3">' + escapeHtml(p.review_append || '') + '</textarea></div>' +
+                '<div class="col-12"><label class="form-label small">音色设计重点（persona 追加）</label>' +
+                '<textarea class="form-control form-control-sm font-monospace" id="vh-arc-persona" rows="3">' + escapeHtml(p.persona_append || '') + '</textarea></div>' +
+                '</div>';
+        }
+
+        function vhRenderStoryArcs() {
+            const body = document.getElementById('story-arcs-body');
+            if (!body) return;
+            if (!VH_STORY_ARCS || !VH_STORY_ARCS.doc) {
+                body.innerHTML = '<div class="text-muted">加载中…</div>';
+                return;
+            }
+            const doc = VH_STORY_ARCS.doc;
+            const arcs = doc.arcs || [];
+            const narrator = doc.narrator || {};
+            const arcOptions = arcs.map((a, i) =>
+                '<option value="' + i + '"' + (i === VH_STORY_ARC_INDEX ? ' selected' : '') + '>' +
+                escapeHtml(a.name || a.id || ('故事 ' + (i + 1))) +
+                '（' + escapeHtml(vhFormatChapterRange(a.chapters || [])) + '）</option>').join('');
+            const chapterRows = vhStoryArcChapters();
+            const chOptions = vhStoryArcChapterOptions(chapterRows.length ? chapterRows[0].index : 1);
+            const chapterPrompts = doc.chapter_prompts || {};
+            const firstChapter = chapterRows.length ? chapterRows[0].index : 1;
+
+            body.innerHTML =
+                '<div class="d-flex flex-wrap gap-1 align-items-center mb-2">' +
+                '<select class="form-select form-select-sm" id="vh-arc-select" style="max-width:360px;" onchange="vhSelectStoryArc(this.value)">' +
+                (arcOptions || '<option value="">没有故事单元</option>') + '</select>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhAddStoryArc()"><i class="fas fa-plus me-1"></i>新增</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhDeleteStoryArc()"><i class="fas fa-trash me-1"></i>删除</button>' +
+                (arcs.length ? '' : '<button type="button" class="btn btn-sm btn-outline-primary" onclick="vhSeedStoryArcTemplate()"><i class="fas fa-book me-1"></i>载入《儒林外史》模板</button>') +
+                '</div>' +
+                '<div id="vh-arc-form" class="mb-3"></div>' +
+                '<hr>' +
+                '<h6 class="mb-2"><i class="fas fa-lock me-1"></i>旁白锁定（全书）</h6>' +
+                '<div class="row g-2 mb-3">' +
+                '<div class="col-md-6"><label class="form-label small">NARRATOR instruct 模板</label>' +
+                '<input class="form-control form-control-sm" id="vh-narrator-instruct" value="' + escapeHtml(narrator.instruct || '平静、克制、略带冷意的叙述。') + '"></div>' +
+                '<div class="col-md-6"><label class="form-label small">章节标题 instruct</label>' +
+                '<input class="form-control form-control-sm" id="vh-narrator-title-instruct" value="' + escapeHtml(narrator.title_instruct || '平稳叙述章节标题') + '"></div>' +
+                '<div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="vh-narrator-lock" checked disabled>' +
+                '<label class="form-check-label small" for="vh-narrator-lock">旁白锁定：生成和复查后强制使用上面的 instruct，故事单元不能覆盖</label></div></div>' +
+                '</div>' +
+                '<hr>' +
+                '<h6 class="mb-2"><i class="fas fa-pen me-1"></i>章级补充</h6>' +
+                '<div class="row g-2 mb-2">' +
+                '<div class="col-md-6"><select class="form-select form-select-sm" id="vh-chapter-prompt-select" onchange="vhLoadChapterPrompt()">' +
+                chOptions + '</select></div>' +
+                '<div class="col-md-6 d-flex align-items-center gap-2">' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhSaveChapterPrompt()">保存本章补充</button>' +
+                '<span class="small text-muted">保存后清除本章脚本</span></div>' +
+                '<div class="col-12"><textarea class="form-control form-control-sm font-monospace" id="vh-chapter-prompt-text" rows="3" placeholder="只写本章特例；不要重复人物表"></textarea></div>' +
+                '</div>' +
+                '<hr>' +
+                '<h6 class="mb-2"><i class="fas fa-eye me-1"></i>提示词预览</h6>' +
+                '<div class="d-flex gap-1 align-items-center mb-2">' +
+                '<select class="form-select form-select-sm" id="vh-preview-chapter" style="max-width:260px;">' +
+                vhStoryArcChapterOptions(firstChapter) + '</select>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhPreviewStoryArc()">预览拼装结果</button></div>' +
+                '<pre class="small bg-body-tertiary border rounded p-2" id="vh-arc-preview" style="max-height:320px;overflow:auto;white-space:pre-wrap;"></pre>';
+
+            vhRenderStoryArcForm();
+            vhUpdateArcSelect();
+            vhLoadChapterPrompt();
+        }
+
+        function vhUpdateArcSelect() {
+            const sel = document.getElementById('vh-arc-select');
+            if (!sel || !VH_STORY_ARCS) return;
+            const arcs = (VH_STORY_ARCS.doc && VH_STORY_ARCS.doc.arcs) || [];
+            sel.innerHTML = arcs.length
+                ? arcs.map((a, i) => '<option value="' + i + '"' + (i === VH_STORY_ARC_INDEX ? ' selected' : '') + '>' +
+                    escapeHtml(a.name || a.id || ('故事 ' + (i + 1))) +
+                    '（' + escapeHtml(vhFormatChapterRange(a.chapters || [])) + '）</option>').join('')
+                : '<option value="">没有故事单元</option>';
+        }
+
+        function vhSelectStoryArc(value) {
+            vhCollectStoryArcForm();
+            VH_STORY_ARC_INDEX = parseInt(value, 10) || 0;
+            vhRenderStoryArcForm();
+            vhUpdateArcSelect();
+        }
+
+        function vhAddStoryArc() {
+            vhCollectStoryArcForm();
+            const arcs = VH_STORY_ARCS.doc.arcs || (VH_STORY_ARCS.doc.arcs = []);
+            arcs.push({
+                id: 'arc-' + Date.now(),
+                name: '新故事单元',
+                chapters: [],
+                prompts: {system_append: '', user_append: '', review_append: '', persona_append: ''}
+            });
+            VH_STORY_ARC_INDEX = arcs.length - 1;
+            vhRenderStoryArcs();
+        }
+
+        function vhDeleteStoryArc() {
+            const arcs = VH_STORY_ARCS && VH_STORY_ARCS.doc && VH_STORY_ARCS.doc.arcs;
+            if (!arcs || !arcs.length) return;
+            if (!window.confirm('删除当前故事单元？保存后生效。')) return;
+            arcs.splice(VH_STORY_ARC_INDEX, 1);
+            VH_STORY_ARC_INDEX = Math.max(0, Math.min(VH_STORY_ARC_INDEX, arcs.length - 1));
+            vhRenderStoryArcs();
+        }
+
+        async function vhOpenStoryArcs() {
+            try {
+                VH_STORY_ARCS = await API.get('/api/story_arcs');
+                VH_STORY_ARC_INDEX = 0;
+                bootstrap.Offcanvas.getOrCreateInstance(
+                    document.getElementById('storyArcsDrawer')).show();
+                vhRenderStoryArcs();
+            } catch (e) {
+                showToast('加载故事单元失败：' + e.message, 'error');
+            }
+        }
+
+        async function vhSaveStoryArcs() {
+            if (!VH_STORY_ARCS || !VH_STORY_ARCS.doc) return;
+            vhCollectStoryArcForm();
+            const doc = VH_STORY_ARCS.doc;
+            const val = id => {
+                const el = document.getElementById(id);
+                return el ? el.value : '';
+            };
+            doc.narrator = {
+                lock: true,
+                instruct: val('vh-narrator-instruct').trim() || '平静、克制、略带冷意的叙述。',
+                title_instruct: val('vh-narrator-title-instruct').trim() || '平稳叙述章节标题'
+            };
+            try {
+                const res = await API.put('/api/story_arcs', doc);
+                VH_STORY_ARCS.doc = res.doc;
+                showToast('故事单元已保存', 'success');
+                vhRenderStoryArcs();
+            } catch (e) {
+                showToast('保存故事单元失败：' + e.message, 'error');
+            }
+        }
+
+        async function vhSeedStoryArcTemplate() {
+            try {
+                const res = await API.post('/api/story_arcs/template', {});
+                VH_STORY_ARCS.doc = res.doc;
+                VH_STORY_ARC_INDEX = 0;
+                vhRenderStoryArcs();
+                showToast('已载入《儒林外史》故事单元模板', 'success');
+            } catch (e) {
+                showToast('载入模板失败：' + e.message, 'error');
+            }
+        }
+
+        function vhLoadChapterPrompt() {
+            const sel = document.getElementById('vh-chapter-prompt-select');
+            const area = document.getElementById('vh-chapter-prompt-text');
+            if (!sel || !area || !VH_STORY_ARCS) return;
+            const prompts = (VH_STORY_ARCS.doc && VH_STORY_ARCS.doc.chapter_prompts) || {};
+            area.value = prompts[sel.value] || '';
+        }
+
+        async function vhSaveChapterPrompt() {
+            const sel = document.getElementById('vh-chapter-prompt-select');
+            const area = document.getElementById('vh-chapter-prompt-text');
+            if (!sel || !area) return;
+            const index = parseInt(sel.value, 10) || 1;
+            try {
+                const res = await API.put('/api/story_arcs/chapter/' + index,
+                    {prompt_append: area.value});
+                VH_STORY_ARCS.doc = res.doc;
+                showToast('第 ' + index + ' 章补充已保存', 'success');
+            } catch (e) {
+                showToast('保存本章补充失败：' + e.message, 'error');
+            }
+        }
+
+        async function vhPreviewStoryArc() {
+            const sel = document.getElementById('vh-preview-chapter');
+            const out = document.getElementById('vh-arc-preview');
+            if (!sel || !out) return;
+            const chapter = parseInt(sel.value, 10) || 1;
+            out.textContent = '加载中…';
+            try {
+                const data = await API.get('/api/story_arcs/preview?chapter=' + chapter);
+                out.textContent =
+                    '【故事单元】' + ((data.arc && (data.arc.name || data.arc.id)) || '未归属') + '\n\n' +
+                    '=== system ===\n' + (data.system || '') + '\n\n' +
+                    '=== user ===\n' + (data.user || '') + '\n\n' +
+                    '=== review_system ===\n' + (data.review_system || '') + '\n\n' +
+                    '=== persona_system ===\n' + (data.persona_system || '');
+            } catch (e) {
+                out.textContent = '预览失败：' + e.message;
+            }
+        }
+
         let VH_PROMPT_COPY_SOURCES = [];
 
         function vhRenderPromptCopySources() {
@@ -7398,6 +7691,7 @@
                 } else if (VH_STEP === 2) {
                     extra.innerHTML = '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
                         '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()" title="重新解析会清空章节选择和生成进度"><i class="fas fa-rotate me-1"></i>重新解析</button>' +
+                        '<button type="button" class="btn btn-outline-secondary" onclick="vhOpenStoryArcs()" title="按故事单元配置提示词；旁白全书锁定"><i class="fas fa-book-open me-1"></i>故事单元</button>' +
                         '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本作品生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
                     vhSetParseButtons(vhParseBusy());
                 } else if (VH_STEP === 3) {

@@ -1585,6 +1585,21 @@
         </div>
     </div>
 
+    <div class="offcanvas offcanvas-end parsed-drawer vh-story-arcs-drawer" tabindex="-1" id="storyArcsDrawer" aria-labelledby="storyArcsDrawerTitle">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="storyArcsDrawerTitle">故事单元提示词</h5>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="vh-drawer-copy" id="story-arcs-save-btn"
+                        title="保存故事单元、旁白锁定和章级补充"
+                        onclick="vhSaveStoryArcs()">
+                    <i class="fas fa-floppy-disk"></i><span>保存</span>
+                </button>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+            </div>
+        </div>
+        <div class="offcanvas-body" id="story-arcs-body"></div>
+    </div>
+
     <div class="offcanvas offcanvas-end parsed-drawer" tabindex="-1" id="promptDrawer" aria-labelledby="promptDrawerTitle">
         <div class="offcanvas-header">
             <h5 class="offcanvas-title" id="promptDrawerTitle">提示词设置（高级）</h5>
@@ -1701,6 +1716,9 @@
                     </div>
                     <label class="form-label" for="chapter-edit-text">正文</label>
                     <textarea class="form-control font-monospace" id="chapter-edit-text" rows="18"></textarea>
+                    <label class="form-label mt-3" for="chapter-edit-prompt">本章提示词补充（可选）</label>
+                    <textarea class="form-control font-monospace" id="chapter-edit-prompt" rows="4"
+                              placeholder="只写本章特例，例如：前半周进、后半范进；不要重复人物表。保存后会清除本章已生成的脚本。"></textarea>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
