@@ -23,6 +23,7 @@ def default_doc():
         "narrator": dict(DEFAULT_NARRATOR),
         "arcs": [],
         "chapter_prompts": {},
+        "speaker_aliases": {},
     }
 
 
@@ -56,6 +57,15 @@ def normalize_doc(data):
             doc["chapter_prompts"] = {
                 str(k): str(v) for k, v in chapter_prompts.items() if str(v).strip()
             }
+        aliases = data.get("speaker_aliases")
+        if isinstance(aliases, dict):
+            cleaned = {}
+            for key, value in aliases.items():
+                key = str(key or "").strip()
+                value = str(value or "").strip()
+                if key and value and key != value:
+                    cleaned[key] = value
+            doc["speaker_aliases"] = cleaned
     return doc
 
 
@@ -170,11 +180,40 @@ def reminder_block(doc):
     )
 
 
+def alias_block(doc):
+    aliases = (doc or {}).get("speaker_aliases") or {}
+    if not aliases:
+        return ""
+    lines = [f"- {alias} → {canonical}" for alias, canonical in aliases.items()]
+    return (
+        "【角色名统一（必须遵守）】\n"
+        "同一人物只使用一个规范名，不要用身份、排行或昵称代替：\n"
+        + "\n".join(lines)
+        + "\n每个条目的 speaker 只能有一个人名；不要写「甲、乙」「那两人」这类合并标签。"
+    )
+
+
+def normalize_speakers(entries, doc):
+    """按 speaker_aliases 统一角色名。"""
+    aliases = (doc or {}).get("speaker_aliases") or {}
+    if not aliases:
+        return entries
+    for entry in entries or []:
+        speaker = str(entry.get("speaker") or "").strip()
+        canonical = aliases.get(speaker)
+        if canonical:
+            entry["speaker"] = canonical
+    return entries
+
+
 def compose_system(base_system, doc, arc, chapter_prompt_text, is_scene=False):
     parts = [base_system.rstrip()]
     narrator = narrator_block(doc)
     if narrator and not is_scene:
         parts.append(narrator)
+    alias = alias_block(doc)
+    if alias:
+        parts.append(alias)
     arc_text = arc_block(arc, doc)
     if arc_text:
         parts.append(arc_text)
@@ -229,6 +268,12 @@ def compose_review_system(base_system, doc, chapter_indices):
     narrator = narrator_block(doc)
     if narrator:
         parts.append(narrator)
+    alias = alias_block(doc)
+    if alias:
+        parts.append(alias)
+    parts.append("【多播说话人规则】每个条目的 speaker 只能有一个人名；"
+                 "遇到「甲、乙」「那两人」等合并标签时，按对白归属拆成独立条目；"
+                 "不要用身份泛称代替具体人物。")
     return "\n\n".join(p for p in parts if p)
 
 

@@ -58,7 +58,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.2.2"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2825,6 +2825,7 @@ class StoryArcsUpdate(BaseModel):
     narrator: Optional[Dict] = None
     arcs: List[Dict] = []
     chapter_prompts: Optional[Dict[str, str]] = None
+    speaker_aliases: Optional[Dict[str, str]] = None
 
 
 class ChapterPromptUpdate(BaseModel):
@@ -3115,6 +3116,8 @@ async def update_story_arcs(request: StoryArcsUpdate):
         "arcs": request.arcs or [],
         "chapter_prompts": (request.chapter_prompts if request.chapter_prompts is not None
                             else existing.get("chapter_prompts") or {}),
+        "speaker_aliases": (request.speaker_aliases if request.speaker_aliases is not None
+                            else existing.get("speaker_aliases") or {}),
     }
     doc = save_story_arcs(path, payload)
     _log_event("story_arcs", f"保存故事单元：{len(doc.get('arcs') or [])} 个单元")

@@ -15,6 +15,7 @@ from story_arcs import (
     arc_for_chapter,
     chapter_prompt as arc_chapter_prompt,
     enforce_narrator,
+    normalize_speakers,
 )
 
 # Cap for single-speaker mode: entries at this size pass through
@@ -708,6 +709,7 @@ def run_chapter_mode(args, config):
             if getattr(args, "story_arcs_file", None):
                 enforce_narrator(entries, arcs_doc,
                                  [title] if args.include_chapter_title else [])
+                normalize_speakers(entries, arcs_doc)
             global_entries.extend(got)
             generated = len(got)
 

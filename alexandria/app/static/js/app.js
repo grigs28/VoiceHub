@@ -7292,6 +7292,10 @@
                 '<label class="form-check-label small" for="vh-narrator-lock">旁白锁定：生成和复查后强制使用上面的 instruct，故事单元不能覆盖</label></div></div>' +
                 '</div>' +
                 '<hr>' +
+                '<h6 class="mb-2"><i class="fas fa-users me-1"></i>角色名统一</h6>' +
+                '<div class="mb-3"><textarea class="form-control form-control-sm font-monospace" id="vh-speaker-aliases" rows="4" placeholder="每行一个：别名=规范名，例如 张乡绅=张静斋"></textarea>' +
+                '<div class="form-text">生成和复查后自动替换；用于同一人物的身份、排行、昵称。</div></div>' +
+                '<hr>' +
                 '<h6 class="mb-2"><i class="fas fa-pen me-1"></i>章级补充</h6>' +
                 '<div class="row g-2 mb-2">' +
                 '<div class="col-md-6"><select class="form-select form-select-sm" id="vh-chapter-prompt-select" onchange="vhLoadChapterPrompt()">' +
@@ -7312,6 +7316,11 @@
             vhRenderStoryArcForm();
             vhUpdateArcSelect();
             vhLoadChapterPrompt();
+            const aliasEl = document.getElementById('vh-speaker-aliases');
+            if (aliasEl) {
+                aliasEl.value = Object.entries(doc.speaker_aliases || {})
+                    .map(([k, v]) => k + '=' + v).join('\n');
+            }
         }
 
         function vhUpdateArcSelect() {
@@ -7379,6 +7388,15 @@
                 instruct: val('vh-narrator-instruct').trim() || '平静、克制、略带冷意的叙述。',
                 title_instruct: val('vh-narrator-title-instruct').trim() || '平稳叙述章节标题'
             };
+            const aliases = {};
+            val('vh-speaker-aliases').split(/\n+/).forEach(line => {
+                const m = line.split(/[=＝→>]/);
+                if (m.length < 2) return;
+                const a = (m[0] || '').trim();
+                const b = (m.slice(1).join('=') || '').trim();
+                if (a && b && a !== b) aliases[a] = b;
+            });
+            doc.speaker_aliases = aliases;
             try {
                 const res = await API.put('/api/story_arcs', doc);
                 VH_STORY_ARCS.doc = res.doc;

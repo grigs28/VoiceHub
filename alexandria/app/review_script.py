@@ -18,6 +18,7 @@ from story_arcs import (
     load_doc as load_story_arcs,
     compose_review_system as compose_arc_review,
     enforce_narrator,
+    normalize_speakers,
 )
 
 
@@ -483,6 +484,7 @@ def main():
             corrected = apply_chapter_meta(corrected, batch)
             if getattr(args, "story_arcs_file", None):
                 corrected = enforce_narrator(corrected, arcs_doc)
+                corrected = normalize_speakers(corrected, arcs_doc)
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
     else:
@@ -558,6 +560,7 @@ def main():
             corrected = apply_chapter_meta(corrected, batch)
             if getattr(args, "story_arcs_file", None):
                 corrected = enforce_narrator(corrected, arcs_doc)
+                corrected = normalize_speakers(corrected, arcs_doc)
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
 
