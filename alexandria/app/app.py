@@ -58,7 +58,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -3009,13 +3009,15 @@ async def update_chapter(index: int, request: ChapterUpdateRequest):
             arcs_doc = load_story_arcs(arcs_path)
             prompts = arcs_doc.get("chapter_prompts") or {}
             text = request.prompt_append.strip()
-            if text:
-                prompts[str(index)] = text
-            else:
-                prompts.pop(str(index), None)
-            arcs_doc["chapter_prompts"] = prompts
-            save_story_arcs(arcs_path, arcs_doc)
-            invalidate = True
+            current = (prompts.get(str(index)) or "").strip()
+            if text != current:
+                if text:
+                    prompts[str(index)] = text
+                else:
+                    prompts.pop(str(index), None)
+                arcs_doc["chapter_prompts"] = prompts
+                save_story_arcs(arcs_path, arcs_doc)
+                invalidate = True
         if request.title is not None:
             ch["title"] = request.title.strip()[:200]
             invalidate = True

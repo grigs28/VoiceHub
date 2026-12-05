@@ -7267,9 +7267,10 @@
                 escapeHtml(a.name || a.id || ('故事 ' + (i + 1))) +
                 '（' + escapeHtml(vhFormatChapterRange(a.chapters || [])) + '）</option>').join('');
             const chapterRows = vhStoryArcChapters();
-            const chOptions = vhStoryArcChapterOptions(chapterRows.length ? chapterRows[0].index : 1);
+            const firstArcRow = chapterRows.find(c => c.arc_id) || chapterRows[0];
+            const firstChapter = firstArcRow ? firstArcRow.index : 1;
+            const chOptions = vhStoryArcChapterOptions(firstChapter);
             const chapterPrompts = doc.chapter_prompts || {};
-            const firstChapter = chapterRows.length ? chapterRows[0].index : 1;
 
             body.innerHTML =
                 '<div class="d-flex flex-wrap gap-1 align-items-center mb-2">' +
