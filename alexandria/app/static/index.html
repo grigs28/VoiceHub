@@ -2092,6 +2092,22 @@ sudo update-ca-certificates</pre>
                         </div>
                         <div class="form-text">保存时会把当前角色配置复制给新名称，并把当前角色指向它。</div>
                     </div>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-6">
+                            <label class="form-label" for="ve-duo-with">双人合说（可选）</label>
+                            <input type="text" class="form-control form-control-sm" id="ve-duo-with"
+                                   placeholder="例如：王德,王仁">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="ve-duo-delay">第二人延迟 ms</label>
+                            <input type="number" class="form-control form-control-sm" id="ve-duo-delay" value="100" min="0" max="500" step="10">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="ve-duo-gain">第二人音量 dB</label>
+                            <input type="number" class="form-control form-control-sm" id="ve-duo-gain" value="-1.5" min="-12" max="6" step="0.5">
+                        </div>
+                        <div class="form-text">填两个角色名后，该角色每次渲染会用两个音色各合成一遍，再按延迟和音量混合。留空则按普通单人音色处理。</div>
+                    </div>
                     <div class="mt-3">
                         <label class="form-label">角色风格</label>
                         <input type="text" class="form-control form-control-sm" id="ve-style"

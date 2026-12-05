@@ -1455,6 +1455,12 @@
             document.getElementById('ve-ref-text').value = cfg.ref_text || '';
             document.getElementById('ve-description').value = cfg.description || '';
             document.getElementById('ve-adapter').value = cfg.adapter_id || '';
+            const duoWith = document.getElementById('ve-duo-with');
+            if (duoWith) duoWith.value = Array.isArray(cfg.duo_with) ? cfg.duo_with.join(',') : '';
+            const duoDelay = document.getElementById('ve-duo-delay');
+            if (duoDelay) duoDelay.value = cfg.duo_delay_ms != null ? cfg.duo_delay_ms : 100;
+            const duoGain = document.getElementById('ve-duo-gain');
+            if (duoGain) duoGain.value = cfg.duo_gain_db != null ? cfg.duo_gain_db : -1.5;
             const voiceSel = document.getElementById('ve-voice');
             voiceSel.innerHTML = AVAILABLE_VOICES.map(v =>
                 '<option value="' + v + '"' + (cfg.voice === v ? ' selected' : '') + '>' + v + '</option>').join('');
@@ -1489,6 +1495,20 @@
             }
             if (type === 'design') cfg.description = document.getElementById('ve-description').value.trim();
             if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
+            const duoEl = document.getElementById('ve-duo-with');
+            if (duoEl) {
+                const members = duoEl.value.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean);
+                if (members.length >= 2) {
+                    cfg.duo_with = members;
+                    cfg.duo_delay_ms = parseInt(document.getElementById('ve-duo-delay').value, 10) || 0;
+                    cfg.duo_gain_db = parseFloat(document.getElementById('ve-duo-gain').value);
+                    if (!Number.isFinite(cfg.duo_gain_db)) cfg.duo_gain_db = -1.5;
+                } else {
+                    cfg.duo_with = [];
+                    delete cfg.duo_delay_ms;
+                    delete cfg.duo_gain_db;
+                }
+            }
             let alias = document.getElementById('ve-alias').value;
             const payload = {};
             const aliasTargetCfg = Object.assign({}, cfg);

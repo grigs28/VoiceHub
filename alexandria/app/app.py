@@ -58,7 +58,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.2"
+APP_VERSION = "0.2.3"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1225,6 +1225,9 @@ class VoiceConfigItem(BaseModel):
     alias_of: Optional[str] = None
     persona_fallback: Optional[bool] = None
     persona_preview_failed: Optional[bool] = None
+    duo_with: Optional[List[str]] = None
+    duo_delay_ms: Optional[int] = None
+    duo_gain_db: Optional[float] = None
 
     @field_validator("seed", mode="before")
     @classmethod
@@ -3802,10 +3805,12 @@ async def save_voice_config(config_data: Dict[str, VoiceConfigItem]):
             except (json.JSONDecodeError, ValueError):
                 pass
 
-    # Update current config with new data
+    # Update current config with new data; keep fields the editor did not send
     for voice_name, config in config_data.items():
-        # Convert Pydantic model to dict
-        current_config[voice_name] = config.model_dump()
+        incoming = config.model_dump(exclude_none=True)
+        merged = dict(current_config.get(voice_name) or {})
+        merged.update(incoming)
+        current_config[voice_name] = merged
 
     atomic_json_write(current_config, VOICE_CONFIG_PATH)
     _log_event("voice_config", f"保存音色配置：{len(config_data)} 个角色")

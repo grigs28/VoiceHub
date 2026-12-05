@@ -1310,6 +1310,13 @@ class TTSEngine:
             print(f"Warning: No voice configuration for '{speaker}'. Skipping.")
             return False
 
+        duo = voice_data.get("duo_with")
+        if isinstance(duo, list) and len(duo) >= 2:
+            members = [m for m in duo if m and m != speaker and voice_config.get(m)]
+            if len(members) >= 2:
+                return self.generate_duo_voice(
+                    text, instruct_text, speaker, voice_config, output_path, members)
+
         voice_type = voice_data.get("type", "custom")
 
         if voice_type == "clone":
@@ -1321,6 +1328,61 @@ class TTSEngine:
             return self.generate_design_voice(text, instruct_text, voice_data, output_path)
         else:
             return self.generate_custom_voice(text, instruct_text, speaker, voice_config, output_path)
+
+    def generate_duo_voice(self, text, instruct_text, speaker, voice_config,
+                           output_path, members):
+        """双人合说：分别用每个成员的音色渲染，再按延迟/音量混成一条。"""
+        voice_data = voice_config.get(speaker) or {}
+        try:
+            delay_ms = max(0, min(int(voice_data.get("duo_delay_ms", 100)), 500))
+        except (TypeError, ValueError):
+            delay_ms = 100
+        try:
+            gain_db = float(voice_data.get("duo_gain_db", -1.5))
+        except (TypeError, ValueError):
+            gain_db = -1.5
+
+        segments = []
+        temps = []
+        try:
+            for i, member in enumerate(members):
+                tmp = f"{output_path}.duo{i}.wav"
+                temps.append(tmp)
+                ok = self.generate_voice(text, instruct_text, member, voice_config, tmp)
+                if not ok or not os.path.exists(tmp):
+                    print(f"Duo: member '{member}' failed, skipping")
+                    continue
+                seg = AudioSegment.from_file(tmp)
+                if i > 0 and delay_ms:
+                    seg = AudioSegment.silent(duration=delay_ms) + seg
+                if i > 0 and gain_db:
+                    seg = seg.apply_gain(gain_db)
+                segments.append(seg)
+            if not segments:
+                return False
+            if len(segments) == 1:
+                segments[0].export(output_path, format="wav")
+                return True
+            rate = segments[0].frame_rate
+            channels = segments[0].channels
+            segments = [s.set_frame_rate(rate).set_channels(channels) for s in segments]
+            length = max(len(s) for s in segments)
+            mix = AudioSegment.silent(duration=length, frame_rate=rate).set_channels(channels)
+            for seg in segments:
+                if len(seg) < length:
+                    seg = seg + AudioSegment.silent(duration=length - len(seg))
+                mix = mix.overlay(seg)
+            mix.export(output_path, format="wav")
+            return True
+        except Exception as e:
+            print(f"Duo generation failed for '{speaker}': {e}")
+            return False
+        finally:
+            for tmp in temps:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
 
     # ── Voice design generation ──────────────────────────────────
 
