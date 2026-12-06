@@ -300,6 +300,13 @@
     "生成对比": "Generate comparison",
     "播放全部": "Play all",
     "清空结果": "Clear results",
+    "全选": "Select all",
+    "取消全选": "Deselect all",
+    "删除选中": "Delete selected",
+    "复制到已保存音色": "Copy to saved voices",
+    "保存为音色名称": "Save voice as",
+    "已复制到已保存音色：": "Copied to saved voices: ",
+    "复制失败：": "Copy failed: ",
     "轮播": "Carousel",
     "停止轮播": "Stop carousel",
     "请至少选择一个模型和一个音色": "Select at least one model and one voice",
@@ -400,6 +407,15 @@
     }],
     [/^正在生成 (\d+)\/(\d+)：([\s\S]+)$/, function (m) {
       return "Generating " + m[1] + "/" + m[2] + ": " + m[3];
+    }],
+    [/^删除选中的 (\d+) 条对比结果？$/, function (m) {
+      return "Delete " + m[1] + " selected comparison clips?";
+    }],
+    [/^已复制到已保存音色：([\s\S]+)$/, function (m) {
+      return "Copied to saved voices: " + m[1];
+    }],
+    [/^复制失败：([\s\S]+)$/, function (m) {
+      return "Copy failed: " + m[1];
     }],
     [/^完成 (\d+) 条，失败 (\d+) 条$/, function (m) {
       return "Done: " + m[1] + " succeeded, " + m[2] + " failed";

@@ -3307,6 +3307,11 @@
                             '<label class="form-check-label small" for="vh-compare-model-' + i + '">' +
                             escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</label></div>').join('')
                         : '<div class="text-muted small">没有可用模型</div>';
+                    modelBox.querySelectorAll('input').forEach(input => {
+                        input.addEventListener('change', () => {
+                            if (!VH_COMPARE_RUNNING) vhCompareClearResults();
+                        });
+                    });
                 }
 
                 const voiceNames = VH_COMPARE_VOICES.map(v => v.name);
@@ -3322,6 +3327,11 @@
                             '<label class="form-check-label small" for="vh-compare-voice-' + i + '">' +
                             escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</label></div>').join('')
                         : '<div class="text-muted small">没有可用音色</div>';
+                    voiceBox.querySelectorAll('input').forEach(input => {
+                        input.addEventListener('change', () => {
+                            if (!VH_COMPARE_RUNNING) vhCompareClearResults();
+                        });
+                    });
                 }
                 VH_COMPARE_LOADED = true;
             } catch (e) {
@@ -3330,18 +3340,43 @@
             }
         }
 
+        function vhCompareUpdateSelectionButtons() {
+            const box = document.getElementById('vh-compare-results');
+            if (!box) return;
+            const checks = Array.from(box.querySelectorAll('.vh-compare-select'));
+            const selected = checks.filter(c => c.checked).length;
+            const selectAll = document.getElementById('vh-compare-select-all');
+            if (selectAll) {
+                selectAll.disabled = !checks.length;
+                selectAll.innerHTML = '<i class="fas fa-check-double me-1"></i>' +
+                    (checks.length && selected === checks.length ? '取消全选' : '全选');
+            }
+            const del = document.getElementById('vh-compare-delete-selected');
+            if (del) del.disabled = !selected;
+            const audios = box.querySelectorAll('audio');
+            const playAll = document.getElementById('vh-compare-play-all');
+            if (playAll) playAll.disabled = !audios.length;
+            const carousel = document.getElementById('vh-compare-carousel');
+            if (carousel) carousel.disabled = !audios.length;
+        }
+
         function vhComparePending(job) {
             const box = document.getElementById('vh-compare-results');
             if (!box) return null;
             const row = document.createElement('div');
             row.className = 'border rounded p-2 mb-2 vh-compare-row is-pending';
             row.innerHTML =
+                '<div class="d-flex align-items-start gap-2">' +
+                '<input type="checkbox" class="form-check-input mt-1 vh-compare-select">' +
+                '<div class="flex-grow-1">' +
                 '<div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">' +
                 '<strong>' + escapeHtml(job.model) + '</strong>' +
                 '<span class="text-muted">' + escapeHtml(job.voice) + '</span>' +
                 '</div>' +
-                '<div class="small text-muted vh-compare-state">等待中</div>';
+                '<div class="small text-muted vh-compare-state">等待中</div>' +
+                '</div></div>';
             box.appendChild(row);
+            vhCompareUpdateSelectionButtons();
             return row;
         }
 
@@ -3364,33 +3399,115 @@
             }
             row.classList.remove('is-pending');
             row.innerHTML =
+                '<div class="d-flex align-items-start gap-2">' +
+                '<input type="checkbox" class="form-check-input mt-1 vh-compare-select">' +
+                '<div class="flex-grow-1">' +
                 '<div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">' +
                 '<strong>' + escapeHtml(data.model) + '</strong>' +
                 '<span class="text-muted">' + escapeHtml(data.voice) +
                 (data.duration ? ' · ' + data.duration + 's' : '') + '</span>' +
                 '</div>' +
                 '<audio controls preload="none" class="w-100" src="' + escapeHtml(data.url) + '"></audio>' +
-                '<a class="small" href="' + escapeHtml(data.url) + '" download>下载</a>';
-            const playAll = document.getElementById('vh-compare-play-all');
-            if (playAll) playAll.disabled = false;
-            const carousel = document.getElementById('vh-compare-carousel');
-            if (carousel) carousel.disabled = false;
+                '<div class="d-flex gap-2 align-items-center mt-1">' +
+                '<a class="small" href="' + escapeHtml(data.url) + '" download>下载</a>' +
+                '<button type="button" class="btn btn-sm btn-outline-secondary" ' +
+                'onclick="vhCompareSaveVoice(this)">复制到已保存音色</button>' +
+                '</div>' +
+                '</div></div>';
+            vhCompareUpdateSelectionButtons();
         }
 
         function vhCompareError(job, message, row) {
             if (!row) {
                 row = document.createElement('div');
-                row.className = 'border border-danger rounded p-2 mb-2';
+                row.className = 'border border-danger rounded p-2 mb-2 vh-compare-row';
                 const box = document.getElementById('vh-compare-results');
                 if (!box) return;
                 box.appendChild(row);
             }
             row.classList.remove('is-pending');
             row.classList.add('border-danger');
-            row.innerHTML = '<strong>' + escapeHtml(job.model) + '</strong> · ' +
+            row.innerHTML =
+                '<div class="d-flex align-items-start gap-2">' +
+                '<input type="checkbox" class="form-check-input mt-1 vh-compare-select">' +
+                '<div class="flex-grow-1">' +
+                '<strong>' + escapeHtml(job.model) + '</strong> · ' +
                 escapeHtml(job.voice) + '<div class="text-danger">' +
-                escapeHtml(message) + '</div>';
+                escapeHtml(message) + '</div></div></div>';
+            vhCompareUpdateSelectionButtons();
         }
+
+        function vhCompareToggleSelectAll() {
+            const box = document.getElementById('vh-compare-results');
+            if (!box) return;
+            const checks = Array.from(box.querySelectorAll('.vh-compare-select'));
+            const all = checks.length && checks.every(c => c.checked);
+            checks.forEach(c => { c.checked = !all; });
+            vhCompareUpdateSelectionButtons();
+        }
+
+        async function vhCompareDeleteSelected() {
+            const box = document.getElementById('vh-compare-results');
+            if (!box) return;
+            const rows = Array.from(box.querySelectorAll('.vh-compare-row'))
+                .filter(row => {
+                    const c = row.querySelector('.vh-compare-select');
+                    return c && c.checked;
+                });
+            if (!rows.length) return;
+            if (!window.confirm('删除选中的 ' + rows.length + ' 条对比结果？')) return;
+            const urls = rows.map(row => {
+                const audio = row.querySelector('audio');
+                return audio ? audio.getAttribute('src') : '';
+            }).filter(Boolean);
+            try {
+                if (urls.length) {
+                    await API.post('/api/tts/compare/delete', {urls});
+                }
+            } catch (e) {
+                showToast('删除音频文件失败：' + e.message, 'error');
+            }
+            rows.forEach(row => row.remove());
+            vhCompareUpdateSelectionButtons();
+        }
+
+        async function vhCompareSaveVoice(btn) {
+            const row = btn.closest('.vh-compare-row');
+            if (!row) return;
+            const audio = row.querySelector('audio');
+            const url = audio ? audio.getAttribute('src') : '';
+            if (!url) return;
+            const model = (row.querySelector('strong') || {}).textContent || '';
+            const meta = (row.querySelector('.text-muted') || {}).textContent || '';
+            const voice = meta.split(' · ')[0].trim();
+            const defaultName = ((model + '_' + voice) || '对比音色')
+                .replace(/[\\/:*?"<>|]/g, '_');
+            const name = (window.prompt('保存为音色名称', defaultName) || '').trim();
+            if (!name) return;
+            try {
+                await API.post('/api/tts/compare/save_voice', {
+                    url,
+                    name,
+                    description: (model + ' · ' + voice).trim(),
+                    sample_text: ''
+                });
+                showToast('已复制到已保存音色：' + name, 'success');
+                if (typeof loadDesignedVoices === 'function') loadDesignedVoices();
+            } catch (e) {
+                showToast('复制失败：' + e.message, 'error');
+            }
+        }
+
+        (function () {
+            const box = document.getElementById('vh-compare-results');
+            if (box) {
+                box.addEventListener('change', function (e) {
+                    if (e.target && e.target.classList.contains('vh-compare-select')) {
+                        vhCompareUpdateSelectionButtons();
+                    }
+                });
+            }
+        })();
 
         async function vhCompareRun() {
             if (VH_COMPARE_RUNNING) return;
@@ -3532,6 +3649,9 @@
             if (text) text.textContent = '0/0';
             const status = document.getElementById('vh-compare-status');
             if (status) status.textContent = '';
+            if (typeof vhCompareUpdateSelectionButtons === 'function') {
+                vhCompareUpdateSelectionButtons();
+            }
         }
 
         function vhComparePlayAll() {
@@ -6616,7 +6736,12 @@
             vhSetNavActive(tab);
             activateTab(tab, false);
             vhUpdateToolHead(tab);
-            if (tab === 'designer') vhCompareLoadOptions();
+            if (tab === 'designer') {
+                vhCompareLoadOptions();
+                if (typeof vhCompareClearResults === 'function' && !VH_COMPARE_RUNNING) {
+                    vhCompareClearResults();
+                }
+            }
             try {
                 const u = new URL(location.href);
                 if (VH_ACTIVE) u.searchParams.set('novel', VH_ACTIVE);

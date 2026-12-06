@@ -740,6 +740,14 @@
                                 onclick="vhCompareClearResults()">
                             <i class="fas fa-trash-can me-1"></i>清空结果
                         </button>
+                        <button type="button" class="btn btn-outline-secondary" id="vh-compare-select-all"
+                                onclick="vhCompareToggleSelectAll()" disabled>
+                            <i class="fas fa-check-double me-1"></i>全选
+                        </button>
+                        <button type="button" class="btn btn-outline-danger" id="vh-compare-delete-selected"
+                                onclick="vhCompareDeleteSelected()" disabled>
+                            <i class="fas fa-trash me-1"></i>删除选中
+                        </button>
                         <span id="vh-compare-status" class="small text-muted"></span>
                     </div>
                     <div class="d-flex align-items-center gap-2 mb-2 d-none" id="vh-compare-progress-wrap">
@@ -749,7 +757,7 @@
                         </div>
                         <span class="small text-muted" id="vh-compare-progress-text">0/0</span>
                     </div>
-                    <div id="vh-compare-results" class="small"></div>
+                    <div id="vh-compare-results" class="small vh-compare-results-box"></div>
                 </div>
             </div>
             <div class="card mb-3">
@@ -817,7 +825,7 @@
                     <button class="btn btn-sm btn-outline-primary" onclick="loadDesignedVoices()"><i class="fas fa-sync me-1"></i>Refresh</button>
                 </div>
                 <div class="card-body">
-                    <div id="designed-voices-list">
+                    <div id="designed-voices-list" class="vh-designed-voices-list">
                         <p class="text-muted mb-0">No designed voices yet. Generate and save a preview above.</p>
                     </div>
                 </div>

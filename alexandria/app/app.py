@@ -59,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.11"
+APP_VERSION = "0.2.12"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2383,6 +2383,17 @@ class TtsCompareRequest(BaseModel):
     language: Optional[str] = None
 
 
+class TtsCompareDeleteRequest(BaseModel):
+    urls: List[str] = []
+
+
+class TtsCompareSaveVoiceRequest(BaseModel):
+    url: str
+    name: str
+    description: str = ""
+    sample_text: str = ""
+
+
 @app.get("/api/tts/compare/options")
 async def tts_compare_options():
     """对比页可选的音色列表（来自当前作品的 voice_config）。"""
@@ -2453,6 +2464,71 @@ async def tts_compare_speak(request: TtsCompareRequest):
     _log_event("tts_compare", f"对比合成：{model} / {voice} / {duration}s")
     return {"ok": True, "url": "/tts_compare/" + rel,
             "model": model, "voice": voice, "duration": duration}
+
+
+@app.post("/api/tts/compare/delete")
+async def tts_compare_delete(request: TtsCompareDeleteRequest):
+    """删除对比生成的音频文件（只允许 tts_compare 目录内）。"""
+    root = os.path.realpath(TTS_COMPARE_DIR)
+    deleted = 0
+    for url in request.urls or []:
+        path = str(url or "").split("?", 1)[0]
+        if not path.startswith("/tts_compare/"):
+            continue
+        rel = path[len("/tts_compare/"):]
+        target = os.path.realpath(os.path.join(root, rel))
+        if not target.startswith(root + os.sep):
+            continue
+        if os.path.isfile(target):
+            try:
+                os.remove(target)
+                deleted += 1
+            except OSError:
+                pass
+    for dirpath, _dirs, _files in os.walk(root, topdown=False):
+        if os.path.realpath(dirpath) == root:
+            continue
+        try:
+            if not os.listdir(dirpath):
+                os.rmdir(dirpath)
+        except OSError:
+            pass
+    _log_event("tts_compare", f"删除对比音频：{deleted} 个")
+    return {"status": "ok", "deleted": deleted}
+
+
+@app.post("/api/tts/compare/save_voice")
+async def tts_compare_save_voice(request: TtsCompareSaveVoiceRequest):
+    """把对比生成的音频复制为已保存音色（enrolled 到 designed_voices）。"""
+    path = str(request.url or "").split("?", 1)[0]
+    if not path.startswith("/tts_compare/"):
+        raise HTTPException(status_code=400, detail="无效的对比音频地址")
+    rel = path[len("/tts_compare/"):]
+    root = os.path.realpath(TTS_COMPARE_DIR)
+    source = os.path.realpath(os.path.join(root, rel))
+    if not source.startswith(root + os.sep) or not os.path.isfile(source):
+        raise HTTPException(status_code=404, detail="对比音频不存在")
+
+    name = (request.name or "").strip()
+    safe_name = _sanitize_name(name)
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="无效的音色名称")
+    voice_id = f"{safe_name}_{int(time.time() * 1000)}"
+    dest_filename = f"{voice_id}.wav"
+    dest_path = _safe_join(DESIGNED_VOICES_DIR, dest_filename)
+    shutil.copy2(source, dest_path)
+
+    manifest = _load_manifest(DESIGNED_VOICES_MANIFEST)
+    manifest.append({
+        "id": voice_id,
+        "name": name,
+        "description": request.description or "",
+        "sample_text": request.sample_text or "",
+        "filename": dest_filename,
+    })
+    _save_manifest(DESIGNED_VOICES_MANIFEST, manifest)
+    _log_event("tts_compare", f"复制对比音频到已保存音色：{name}（{voice_id}）")
+    return {"status": "saved", "voice_id": voice_id, "name": name}
 
 
 @app.post("/api/llm/test")

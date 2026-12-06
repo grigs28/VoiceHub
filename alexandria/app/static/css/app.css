@@ -2695,3 +2695,25 @@
 .vh-compare-check-list .form-check {
     margin-bottom: 0.15rem;
 }
+
+/* 语音合成对比：结果框固定可见并可滚动 */
+.vh-compare-results-box {
+    min-height: 180px;
+    max-height: 460px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+}
+.vh-compare-results-box:empty::before {
+    content: "还没有对比结果";
+    display: block;
+    color: var(--muted);
+    padding: 8px 0;
+}
+
+/* 已保存音色列表滚动 */
+.vh-designed-voices-list {
+    max-height: 420px;
+    overflow-y: auto;
+}
