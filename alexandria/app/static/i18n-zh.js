@@ -383,6 +383,17 @@
     [/^更新选择失败：([\s\S]*)$/, function (m) { return "Failed to update selection: " + m[1]; }],
     [/^删除失败：([\s\S]*)$/, function (m) { return "Failed to delete: " + m[1]; }],
     [/^保存失败：([\s\S]*)$/, function (m) { return "Failed to save: " + m[1]; }],
+    [/^正在生成 (\d+)\/(\d+)：([\s\S]+) · 已用 ([\s\S]+?) · (\d+)\/(\d+)(?: · 预计剩余 ([\s\S]+))?$/, function (m) {
+      const fmt = s => s.replace(/分/g, 'm').replace(/秒/g, 's');
+      return 'Generating ' + m[1] + '/' + m[2] + ': ' + m[3] +
+        ' · elapsed ' + fmt(m[4]) + ' · ' + m[5] + '/' + m[6] +
+        (m[7] ? ' · ETA ' + fmt(m[7]) : '');
+    }],
+    [/^完成 (\d+) 条(?:，失败 (\d+) 条)? · 总用时 ([\s\S]+)$/, function (m) {
+      const fmt = m[3].replace(/分/g, 'm').replace(/秒/g, 's');
+      return 'Done: ' + m[1] + ' clips' + (m[2] ? ', ' + m[2] + ' failed' : '') +
+        ' · total ' + fmt;
+    }],
     [/^正在生成 (\d+)\/(\d+)：([\s\S]+)$/, function (m) {
       return "Generating " + m[1] + "/" + m[2] + ": " + m[3];
     }],

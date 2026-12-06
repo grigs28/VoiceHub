@@ -737,6 +737,10 @@
                         </button>
                         <span id="vh-compare-status" class="small text-muted"></span>
                     </div>
+                    <div class="progress mb-2" id="vh-compare-progress-wrap" style="display:none;height:6px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated"
+                             id="vh-compare-progress" role="progressbar" style="width:0%;"></div>
+                    </div>
                     <div id="vh-compare-results" class="small"></div>
                 </div>
             </div>
@@ -765,6 +769,10 @@
                             <i class="fas fa-magic me-1"></i>Generate Preview
                         </button>
                         <span id="design-status" class="text-muted"></span>
+                    </div>
+                    <div class="progress mb-3" id="vh-design-progress-wrap" style="display:none;height:6px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-success"
+                             role="progressbar" style="width:100%;"></div>
                     </div>
 
                     <div id="design-preview-container" style="display:none;">

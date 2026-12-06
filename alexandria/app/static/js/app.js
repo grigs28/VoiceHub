@@ -3243,6 +3243,36 @@
         let VH_COMPARE_VOICES = [];
         let VH_COMPARE_CAROUSEL = false;
         let VH_COMPARE_CAROUSEL_INDEX = 0;
+        let VH_COMPARE_TIMER = null;
+        let VH_COMPARE_START = 0;
+        let VH_COMPARE_DONE = 0;
+        let VH_COMPARE_TOTAL = 0;
+        let VH_COMPARE_LABEL = '';
+
+        function vhFmtSeconds(sec) {
+            sec = Math.max(0, Math.round(sec));
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return m ? (m + '分' + s + '秒') : (s + '秒');
+        }
+
+        function vhCompareUpdateProgress() {
+            const bar = document.getElementById('vh-compare-progress');
+            const status = document.getElementById('vh-compare-status');
+            const pct = VH_COMPARE_TOTAL
+                ? Math.round(VH_COMPARE_DONE / VH_COMPARE_TOTAL * 100) : 0;
+            if (bar) bar.style.width = pct + '%';
+            if (!status) return;
+            const elapsed = (Date.now() - VH_COMPARE_START) / 1000;
+            let eta = '';
+            if (VH_COMPARE_DONE > 0 && VH_COMPARE_DONE < VH_COMPARE_TOTAL) {
+                const avg = elapsed / VH_COMPARE_DONE;
+                eta = ' · 预计剩余 ' + vhFmtSeconds(avg * (VH_COMPARE_TOTAL - VH_COMPARE_DONE));
+            }
+            status.textContent = (VH_COMPARE_LABEL ? VH_COMPARE_LABEL + ' · ' : '') +
+                '已用 ' + vhFmtSeconds(elapsed) + ' · ' +
+                VH_COMPARE_DONE + '/' + VH_COMPARE_TOTAL + eta;
+        }
 
         function vhCompareSelectedValues(id) {
             const box = document.getElementById(id);
@@ -3356,15 +3386,26 @@
             const box = document.getElementById('vh-compare-results');
             const status = document.getElementById('vh-compare-status');
             const runBtn = document.getElementById('vh-compare-run');
+            const progressWrap = document.getElementById('vh-compare-progress-wrap');
+            const progressBar = document.getElementById('vh-compare-progress');
             box.innerHTML = '';
             VH_COMPARE_RUNNING = true;
             runBtn.disabled = true;
+            VH_COMPARE_START = Date.now();
+            VH_COMPARE_DONE = 0;
+            VH_COMPARE_TOTAL = jobs.length;
+            VH_COMPARE_LABEL = '正在生成';
+            if (progressWrap) progressWrap.style.display = '';
+            if (progressBar) progressBar.style.width = '0%';
+            if (VH_COMPARE_TIMER) clearInterval(VH_COMPARE_TIMER);
+            VH_COMPARE_TIMER = setInterval(vhCompareUpdateProgress, 1000);
             let failed = 0;
             try {
                 for (let i = 0; i < jobs.length; i++) {
                     const job = jobs[i];
-                    status.textContent = '正在生成 ' + (i + 1) + '/' + jobs.length +
+                    VH_COMPARE_LABEL = '正在生成 ' + (i + 1) + '/' + jobs.length +
                         '：' + job.model + ' / ' + job.voice;
+                    vhCompareUpdateProgress();
                     try {
                         const data = await API.post('/api/tts/compare/speak', {
                             model: job.model,
@@ -3378,10 +3419,19 @@
                         failed += 1;
                         vhCompareError(job, e.message || String(e));
                     }
+                    VH_COMPARE_DONE += 1;
+                    vhCompareUpdateProgress();
                 }
+                const elapsed = (Date.now() - VH_COMPARE_START) / 1000;
                 status.textContent = '完成 ' + (jobs.length - failed) + ' 条' +
-                    (failed ? '，失败 ' + failed + ' 条' : '');
+                    (failed ? '，失败 ' + failed + ' 条' : '') +
+                    ' · 总用时 ' + vhFmtSeconds(elapsed);
+                if (progressBar) progressBar.style.width = '100%';
             } finally {
+                if (VH_COMPARE_TIMER) {
+                    clearInterval(VH_COMPARE_TIMER);
+                    VH_COMPARE_TIMER = null;
+                }
                 VH_COMPARE_RUNNING = false;
                 runBtn.disabled = false;
             }
@@ -3441,20 +3491,32 @@
             vhComparePlaySequence(true);
         }
 
+        let VH_DESIGN_TIMER = null;
+
         window.generateDesignPreview = async () => {
             const description = document.getElementById('design-description').value.trim();
             const sampleText = document.getElementById('design-sample-text').value.trim();
             const statusEl = document.getElementById('design-status');
             const previewContainer = document.getElementById('design-preview-container');
+            const progressWrap = document.getElementById('vh-design-progress-wrap');
 
             if (!description) { showToast('Please enter a voice description.', 'warning'); return; }
             if (!sampleText) { showToast('Please enter sample text.', 'warning'); return; }
 
             const btn = document.getElementById('btn-design-preview');
             btn.disabled = true;
-            statusEl.innerHTML = window._editingDesignedVoiceId
-                ? '<i class="fas fa-spinner fa-spin me-1"></i>Re-designing preview (this may take a moment)...'
-                : '<i class="fas fa-spinner fa-spin me-1"></i>Generating preview (this may take a moment on first run)...';
+            const started = Date.now();
+            const base = window._editingDesignedVoiceId
+                ? 'Re-designing preview...'
+                : 'Generating preview...';
+            const render = () => {
+                statusEl.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>' +
+                    base + ' · ' + Math.round((Date.now() - started) / 1000) + 's';
+            };
+            render();
+            if (progressWrap) progressWrap.style.display = '';
+            if (VH_DESIGN_TIMER) clearInterval(VH_DESIGN_TIMER);
+            VH_DESIGN_TIMER = setInterval(render, 1000);
             previewContainer.style.display = 'none';
 
             try {
@@ -3475,6 +3537,11 @@
             } catch (e) {
                 statusEl.innerHTML = `<span class="text-danger"><i class="fas fa-times me-1"></i>Failed: ${escapeHtml(e.message)}</span>`;
             } finally {
+                if (VH_DESIGN_TIMER) {
+                    clearInterval(VH_DESIGN_TIMER);
+                    VH_DESIGN_TIMER = null;
+                }
+                if (progressWrap) progressWrap.style.display = 'none';
                 btn.disabled = false;
             }
         };
