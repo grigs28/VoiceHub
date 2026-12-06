@@ -306,6 +306,8 @@ def main():
     parser.add_argument("--context-window", type=int, default=0,
                         help="If > 0, review each entry with +/- N neighboring entries for better segmentation and speaker fixes")
     parser.add_argument("--story-arcs-file", help="story_arcs.json path for per-story review prompts.")
+    parser.add_argument("--chapters", default="",
+                        help="Comma-separated chapter indices to review; other chapters are kept unchanged.")
     args = parser.parse_args()
 
     # Locate annotated_script.json
@@ -318,6 +320,21 @@ def main():
         entries = json.load(f)
 
     print(f"Loaded {len(entries)} script entries for review")
+
+    chapter_filter = None
+    review_entries = entries
+    if args.chapters.strip():
+        try:
+            chapter_filter = {int(x) for x in args.chapters.split(",") if x.strip()}
+        except ValueError:
+            chapter_filter = None
+        if chapter_filter:
+            review_entries = [
+                e for e in entries
+                if isinstance(e.get("chapter"), int) and e.get("chapter") in chapter_filter
+            ]
+            print(f"Chapter filter: {sorted(chapter_filter)} -> "
+                  f"{len(review_entries)}/{len(entries)} entries")
 
     # Load source text if provided (mode 2 prep)
     source_text = None
@@ -401,15 +418,15 @@ def main():
 
     if args.context_window and args.context_window > 0:
         window = max(1, args.context_window)
-        total_batches = max(1, (len(entries) + batch_size - 1) // batch_size)
+        total_batches = max(1, (len(review_entries) + batch_size - 1) // batch_size)
         print(f"Contextual review mode enabled: batching ~{batch_size} entries per LLM call with +/-{window} neighbors")
 
         previous_tail = None
-        for batch_index, start in enumerate(range(0, len(entries), batch_size), 1):
-            end = min(len(entries), start + batch_size)
-            batch = entries[start:end]
-            before = entries[max(0, start - window):start]
-            after = entries[end:min(len(entries), end + window)]
+        for batch_index, start in enumerate(range(0, len(review_entries), batch_size), 1):
+            end = min(len(review_entries), start + batch_size)
+            batch = review_entries[start:end]
+            before = review_entries[max(0, start - window):start]
+            after = review_entries[end:min(len(review_entries), end + window)]
 
             print(f"\nReviewing batch {batch_index}/{total_batches} ({len(batch)} entries)...")
 
@@ -489,7 +506,7 @@ def main():
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
     else:
         # Split entries into batches，按场景分批，避免跨场合并
-        batches = _build_review_batches(entries, batch_size)
+        batches = _build_review_batches(review_entries, batch_size)
 
         total_batches = len(batches)
         print(f"Split into {total_batches} batches of ~{batch_size} entries")
@@ -563,6 +580,17 @@ def main():
                 corrected = normalize_speakers(corrected, arcs_doc)
             all_corrected.extend(corrected)
             previous_tail = corrected[-2:] if len(corrected) >= 2 else corrected
+
+    if chapter_filter:
+        kept = [
+            e for e in entries
+            if not (isinstance(e.get("chapter"), int) and e.get("chapter") in chapter_filter)
+        ]
+        combined = all_corrected + kept
+        combined.sort(key=lambda e: e.get("chapter") if isinstance(e.get("chapter"), int) else 10**9)
+        all_corrected = combined
+        print(f"Chapter filter: kept {len(kept)} untouched entries; "
+              f"merged result has {len(all_corrected)} entries")
 
     # Post-processing: merge consecutive NARRATOR entries with same instruct
     merge_narrators_enabled = generation_config.get("merge_narrators", False)
