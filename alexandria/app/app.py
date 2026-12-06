@@ -59,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.13"
+APP_VERSION = "0.2.14"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4060,14 +4060,21 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks,
     if process_state["audio"]["running"]:
         raise HTTPException(status_code=400, detail="Audio generation already running")
 
+    merge_started = time.time()
+
     def task():
         process_state["audio"]["running"] = True
         process_state["audio"]["logs"] = TaskLog("audio")
         process_state["audio"]["logs"].append("Starting merge...")
         try:
             def merge_progress(done, total, phase):
+                elapsed = time.time() - merge_started
+                suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
+                if done > 0 and done < total:
+                    eta = elapsed * (total - done) / done
+                    suffix += f" · 预计剩余 {_fmt_progress_time(eta)}"
                 process_state["audio"]["logs"].append(
-                    f"Progress: {done}/{total} {phase}")
+                    f"Progress: {done}/{total} {phase}{suffix}")
 
             success, result = project_manager.merge_audio(
                 chapters=request.chapters,
@@ -4282,6 +4289,19 @@ async def delete_m4b_cover():
     _log_event("m4b_export", "删除 M4B 封面")
     return {"status": "removed"}
 
+def _fmt_progress_time(seconds):
+    """把秒数格式化为 1小时2分 / 3分4秒 / 5秒。"""
+    secs = int(max(0, seconds))
+    hours = secs // 3600
+    mins = (secs % 3600) // 60
+    ss = secs % 60
+    if hours:
+        return f"{hours}小时{mins}分"
+    if mins:
+        return f"{mins}分{ss}秒"
+    return f"{ss}秒"
+
+
 @app.post("/api/generate_batch")
 async def generate_batch_endpoint(request: BatchGenerateRequest, background_tasks: BackgroundTasks):
     """Generate multiple chunks in parallel using configured worker count."""
@@ -4301,10 +4321,18 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
     indices = request.indices
     total = len(indices)
 
+    started_at = time.time()
+
     def progress_callback(completed, failed, total):
-        """Update logs with progress."""
+        """Update logs with progress, elapsed and ETA."""
+        done = completed + failed
+        elapsed = time.time() - started_at
+        suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
+        if done > 0 and done < total:
+            eta = elapsed * (total - done) / done
+            suffix += f" · 预计剩余 {_fmt_progress_time(eta)}"
         process_state["audio"]["logs"].append(
-            f"Progress: {completed + failed}/{total} 渲染分段（{completed} done, {failed} failed）"
+            f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )
 
     def cancel_check():
@@ -4370,9 +4398,17 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
     indices = request.indices
     total = len(indices)
 
+    started_at = time.time()
+
     def progress_callback(completed, failed, total):
+        done = completed + failed
+        elapsed = time.time() - started_at
+        suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
+        if done > 0 and done < total:
+            eta = elapsed * (total - done) / done
+            suffix += f" · 预计剩余 {_fmt_progress_time(eta)}"
         process_state["audio"]["logs"].append(
-            f"Progress: {completed + failed}/{total} 渲染分段（{completed} done, {failed} failed）"
+            f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )
 
     def cancel_check():
