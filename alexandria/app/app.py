@@ -59,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.15"
+APP_VERSION = "0.2.16"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4067,9 +4067,13 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks,
         process_state["audio"]["logs"] = TaskLog("audio")
         process_state["audio"]["logs"].append("Starting merge...")
         try:
+            last_merge_at = [None]
+
             def merge_progress(done, total, phase):
-                elapsed = time.time() - merge_started
-                suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
+                now = time.time()
+                seg = (now - last_merge_at[0]) if last_merge_at[0] else None
+                last_merge_at[0] = now
+                suffix = f" · 本段 {_fmt_progress_time(seg)}" if seg is not None else ""
                 process_state["audio"]["logs"].append(
                     f"Progress: {done}/{total} {phase}{suffix}")
 
@@ -4318,13 +4322,15 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
     indices = request.indices
     total = len(indices)
 
-    started_at = time.time()
+    last_progress_at = [None]
 
     def progress_callback(completed, failed, total):
-        """Update logs with progress, elapsed and ETA."""
+        """Update logs with per-segment time (not cumulative)."""
         done = completed + failed
-        elapsed = time.time() - started_at
-        suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
+        now = time.time()
+        seg = (now - last_progress_at[0]) if last_progress_at[0] else None
+        last_progress_at[0] = now
+        suffix = f" · 本段 {_fmt_progress_time(seg)}" if seg is not None else ""
         process_state["audio"]["logs"].append(
             f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )
@@ -4392,12 +4398,14 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
     indices = request.indices
     total = len(indices)
 
-    started_at = time.time()
+    last_progress_at = [None]
 
     def progress_callback(completed, failed, total):
         done = completed + failed
-        elapsed = time.time() - started_at
-        suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
+        now = time.time()
+        seg = (now - last_progress_at[0]) if last_progress_at[0] else None
+        last_progress_at[0] = now
+        suffix = f" · 本段 {_fmt_progress_time(seg)}" if seg is not None else ""
         process_state["audio"]["logs"].append(
             f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )
