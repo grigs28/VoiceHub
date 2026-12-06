@@ -59,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.14"
+APP_VERSION = "0.2.15"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4070,9 +4070,6 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks,
             def merge_progress(done, total, phase):
                 elapsed = time.time() - merge_started
                 suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
-                if done > 0 and done < total:
-                    eta = elapsed * (total - done) / done
-                    suffix += f" · 预计剩余 {_fmt_progress_time(eta)}"
                 process_state["audio"]["logs"].append(
                     f"Progress: {done}/{total} {phase}{suffix}")
 
@@ -4328,9 +4325,6 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
         done = completed + failed
         elapsed = time.time() - started_at
         suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
-        if done > 0 and done < total:
-            eta = elapsed * (total - done) / done
-            suffix += f" · 预计剩余 {_fmt_progress_time(eta)}"
         process_state["audio"]["logs"].append(
             f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )
@@ -4404,9 +4398,6 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
         done = completed + failed
         elapsed = time.time() - started_at
         suffix = f" · 已用 {_fmt_progress_time(elapsed)}"
-        if done > 0 and done < total:
-            eta = elapsed * (total - done) / done
-            suffix += f" · 预计剩余 {_fmt_progress_time(eta)}"
         process_state["audio"]["logs"].append(
             f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )

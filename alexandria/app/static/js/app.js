@@ -7414,15 +7414,6 @@
                     + ':' + String(ss).padStart(2, '0');
                 detail = (detail ? detail + ' · ' : '') + '已用 ' + elapsed;
             }
-            if (elapsedSecs && doneCount > 0 && totalCount > doneCount) {
-                const remain = Math.round(elapsedSecs * (totalCount - doneCount) / doneCount);
-                const hh = Math.floor(remain / 3600);
-                const mm = Math.floor((remain % 3600) / 60);
-                const ss = remain % 60;
-                const remainText = (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm))
-                    + ':' + String(ss).padStart(2, '0');
-                detail += ' · 剩余 ' + remainText;
-            }
             return {pct, detail};
         }
 
