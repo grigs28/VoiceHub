@@ -3421,7 +3421,7 @@
             const runBtn = document.getElementById('vh-compare-run');
             const progressWrap = document.getElementById('vh-compare-progress-wrap');
             const progressBar = document.getElementById('vh-compare-progress');
-            box.innerHTML = '';
+            vhCompareClearResults();
             const pendingRows = jobs.map(job => vhComparePending(job));
             VH_COMPARE_RUNNING = true;
             runBtn.disabled = true;
@@ -3514,6 +3514,24 @@
                 audio.play().catch(() => playAt(i + 1));
             };
             playAt(0);
+        }
+
+        function vhCompareClearResults() {
+            vhCompareStopCarousel();
+            const box = document.getElementById('vh-compare-results');
+            if (box) box.innerHTML = '';
+            const playAll = document.getElementById('vh-compare-play-all');
+            if (playAll) playAll.disabled = true;
+            const carousel = document.getElementById('vh-compare-carousel');
+            if (carousel) carousel.disabled = true;
+            const wrap = document.getElementById('vh-compare-progress-wrap');
+            if (wrap) wrap.style.display = 'none';
+            const bar = document.getElementById('vh-compare-progress');
+            if (bar) bar.style.width = '0%';
+            const text = document.getElementById('vh-compare-progress-text');
+            if (text) text.textContent = '0/0';
+            const status = document.getElementById('vh-compare-status');
+            if (status) status.textContent = '';
         }
 
         function vhComparePlayAll() {

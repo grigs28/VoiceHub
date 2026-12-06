@@ -299,6 +299,7 @@
     "对比文本": "Comparison text",
     "生成对比": "Generate comparison",
     "播放全部": "Play all",
+    "清空结果": "Clear results",
     "轮播": "Carousel",
     "停止轮播": "Stop carousel",
     "请至少选择一个模型和一个音色": "Select at least one model and one voice",
