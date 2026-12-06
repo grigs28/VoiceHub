@@ -3262,6 +3262,8 @@
             const pct = VH_COMPARE_TOTAL
                 ? Math.round(VH_COMPARE_DONE / VH_COMPARE_TOTAL * 100) : 0;
             if (bar) bar.style.width = pct + '%';
+            const text = document.getElementById('vh-compare-progress-text');
+            if (text) text.textContent = VH_COMPARE_DONE + '/' + VH_COMPARE_TOTAL + ' · ' + pct + '%';
             if (!status) return;
             const elapsed = (Date.now() - VH_COMPARE_START) / 1000;
             let eta = '';
@@ -3308,8 +3310,8 @@
                 }
 
                 const voiceNames = VH_COMPARE_VOICES.map(v => v.name);
-                const preferred = ['NARRATOR', '杜少卿', '匡超人'].filter(n => voiceNames.includes(n));
-                const chosen = preferred.length ? preferred : voiceNames.slice(0, 1);
+                const chosen = voiceNames.includes('NARRATOR')
+                    ? ['NARRATOR'] : (voiceNames[0] ? [voiceNames[0]] : []);
                 const voiceBox = document.getElementById('vh-compare-voices');
                 if (voiceBox) {
                     voiceBox.innerHTML = VH_COMPARE_VOICES.length
@@ -3328,11 +3330,39 @@
             }
         }
 
-        function vhCompareRow(data) {
+        function vhComparePending(job) {
             const box = document.getElementById('vh-compare-results');
-            if (!box) return;
+            if (!box) return null;
             const row = document.createElement('div');
-            row.className = 'border rounded p-2 mb-2 vh-compare-row';
+            row.className = 'border rounded p-2 mb-2 vh-compare-row is-pending';
+            row.innerHTML =
+                '<div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">' +
+                '<strong>' + escapeHtml(job.model) + '</strong>' +
+                '<span class="text-muted">' + escapeHtml(job.voice) + '</span>' +
+                '</div>' +
+                '<div class="small text-muted vh-compare-state">等待中</div>';
+            box.appendChild(row);
+            return row;
+        }
+
+        function vhCompareSetPending(row, job, index, total) {
+            if (!row) return;
+            const state = row.querySelector('.vh-compare-state');
+            if (state) {
+                state.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>生成中 ' +
+                    (index + 1) + '/' + total;
+            }
+        }
+
+        function vhCompareRow(data, row) {
+            if (!row) {
+                row = document.createElement('div');
+                row.className = 'border rounded p-2 mb-2 vh-compare-row';
+                const box = document.getElementById('vh-compare-results');
+                if (!box) return;
+                box.appendChild(row);
+            }
+            row.classList.remove('is-pending');
             row.innerHTML =
                 '<div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">' +
                 '<strong>' + escapeHtml(data.model) + '</strong>' +
@@ -3341,22 +3371,25 @@
                 '</div>' +
                 '<audio controls preload="none" class="w-100" src="' + escapeHtml(data.url) + '"></audio>' +
                 '<a class="small" href="' + escapeHtml(data.url) + '" download>下载</a>';
-            box.appendChild(row);
             const playAll = document.getElementById('vh-compare-play-all');
             if (playAll) playAll.disabled = false;
             const carousel = document.getElementById('vh-compare-carousel');
             if (carousel) carousel.disabled = false;
         }
 
-        function vhCompareError(job, message) {
-            const box = document.getElementById('vh-compare-results');
-            if (!box) return;
-            const row = document.createElement('div');
-            row.className = 'border border-danger rounded p-2 mb-2';
+        function vhCompareError(job, message, row) {
+            if (!row) {
+                row = document.createElement('div');
+                row.className = 'border border-danger rounded p-2 mb-2';
+                const box = document.getElementById('vh-compare-results');
+                if (!box) return;
+                box.appendChild(row);
+            }
+            row.classList.remove('is-pending');
+            row.classList.add('border-danger');
             row.innerHTML = '<strong>' + escapeHtml(job.model) + '</strong> · ' +
                 escapeHtml(job.voice) + '<div class="text-danger">' +
                 escapeHtml(message) + '</div>';
-            box.appendChild(row);
         }
 
         async function vhCompareRun() {
@@ -3389,6 +3422,7 @@
             const progressWrap = document.getElementById('vh-compare-progress-wrap');
             const progressBar = document.getElementById('vh-compare-progress');
             box.innerHTML = '';
+            const pendingRows = jobs.map(job => vhComparePending(job));
             VH_COMPARE_RUNNING = true;
             runBtn.disabled = true;
             VH_COMPARE_START = Date.now();
@@ -3397,6 +3431,8 @@
             VH_COMPARE_LABEL = '正在生成';
             if (progressWrap) progressWrap.style.display = '';
             if (progressBar) progressBar.style.width = '0%';
+            const progressText = document.getElementById('vh-compare-progress-text');
+            if (progressText) progressText.textContent = '0/' + jobs.length + ' · 0%';
             if (VH_COMPARE_TIMER) clearInterval(VH_COMPARE_TIMER);
             VH_COMPARE_TIMER = setInterval(vhCompareUpdateProgress, 1000);
             let failed = 0;
@@ -3405,6 +3441,7 @@
                     const job = jobs[i];
                     VH_COMPARE_LABEL = '正在生成 ' + (i + 1) + '/' + jobs.length +
                         '：' + job.model + ' / ' + job.voice;
+                    vhCompareSetPending(pendingRows[i], job, i, jobs.length);
                     vhCompareUpdateProgress();
                     try {
                         const data = await API.post('/api/tts/compare/speak', {
@@ -3414,10 +3451,10 @@
                             instruct,
                             language
                         });
-                        vhCompareRow(data);
+                        vhCompareRow(data, pendingRows[i]);
                     } catch (e) {
                         failed += 1;
-                        vhCompareError(job, e.message || String(e));
+                        vhCompareError(job, e.message || String(e), pendingRows[i]);
                     }
                     VH_COMPARE_DONE += 1;
                     vhCompareUpdateProgress();
@@ -3427,6 +3464,7 @@
                     (failed ? '，失败 ' + failed + ' 条' : '') +
                     ' · 总用时 ' + vhFmtSeconds(elapsed);
                 if (progressBar) progressBar.style.width = '100%';
+                if (progressText) progressText.textContent = jobs.length + '/' + jobs.length + ' · 100%';
             } finally {
                 if (VH_COMPARE_TIMER) {
                     clearInterval(VH_COMPARE_TIMER);
