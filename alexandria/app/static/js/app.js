@@ -3429,7 +3429,7 @@
             VH_COMPARE_DONE = 0;
             VH_COMPARE_TOTAL = jobs.length;
             VH_COMPARE_LABEL = '正在生成';
-            if (progressWrap) progressWrap.style.display = '';
+            if (progressWrap) { progressWrap.style.display = ''; progressWrap.classList.remove('d-none'); }
             if (progressBar) progressBar.style.width = '0%';
             const progressText = document.getElementById('vh-compare-progress-text');
             if (progressText) progressText.textContent = '0/' + jobs.length + ' · 0%';
@@ -3525,7 +3525,7 @@
             const carousel = document.getElementById('vh-compare-carousel');
             if (carousel) carousel.disabled = true;
             const wrap = document.getElementById('vh-compare-progress-wrap');
-            if (wrap) wrap.style.display = 'none';
+            if (wrap) { wrap.style.display = 'none'; wrap.classList.add('d-none'); }
             const bar = document.getElementById('vh-compare-progress');
             if (bar) bar.style.width = '0%';
             const text = document.getElementById('vh-compare-progress-text');
@@ -3570,7 +3570,7 @@
                     base + ' · ' + Math.round((Date.now() - started) / 1000) + 's';
             };
             render();
-            if (progressWrap) progressWrap.style.display = '';
+            if (progressWrap) { progressWrap.style.display = ''; progressWrap.classList.remove('d-none'); }
             if (VH_DESIGN_TIMER) clearInterval(VH_DESIGN_TIMER);
             VH_DESIGN_TIMER = setInterval(render, 1000);
             previewContainer.style.display = 'none';
