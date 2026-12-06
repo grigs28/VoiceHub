@@ -529,6 +529,56 @@ class ProjectManager:
                     return None, None
         return None, None
 
+    def _concat_chapter_mp3s(self, chapters, gap_ms, output_path):
+        """用 ffmpeg concat 拼接逐章 MP3；避免超长整本触发 WAV 4GB 限制。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            silence = None
+            if gap_ms and int(gap_ms) > 0:
+                silence = os.path.join(td, "silence.mp3")
+                subprocess.run([
+                    "ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                    "-i", "anullsrc=r=48000:cl=stereo",
+                    "-t", str(int(gap_ms) / 1000.0), "-q:a", "9", silence
+                ], check=True)
+            lines = []
+            for i, item in enumerate(chapters):
+                if i and silence:
+                    lines.append(f"file {silence}")
+                lines.append("file " + os.path.join(
+                    self.chapter_audio_dir, item["filename"]))
+            list_path = os.path.join(td, "concat.txt")
+            with open(list_path, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+            subprocess.run([
+                "ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                "-i", list_path, "-c", "copy", output_path
+            ], check=True)
+
+    def _export_combined_pydub(self, chapter_segments, chapter_gap_ms,
+                               include_intro, include_outro, output_path):
+        combined = None
+        for key, audio in chapter_segments:
+            if combined is None:
+                combined = audio
+            else:
+                if chapter_gap_ms and chapter_gap_ms > 0:
+                    combined += AudioSegment.silent(
+                        duration=int(chapter_gap_ms),
+                        frame_rate=combined.frame_rate)
+                combined += audio
+        if combined is None:
+            raise RuntimeError("没有可合并的音频")
+        if include_intro:
+            intro, _ = self._load_merge_asset("intro")
+            if intro is not None:
+                combined = self._fit_audio(intro, combined) + combined
+        if include_outro:
+            outro, _ = self._load_merge_asset("outro")
+            if outro is not None:
+                combined = combined + self._fit_audio(outro, combined)
+        combined.export(output_path, format="mp3")
+
     @staticmethod
     def _fit_audio(segment, reference):
         if segment is None or reference is None:
@@ -536,6 +586,17 @@ class ProjectManager:
         return (segment.set_frame_rate(reference.frame_rate)
                 .set_channels(reference.channels)
                 .set_sample_width(reference.sample_width))
+
+    @staticmethod
+    def _chapter_audio_filename(title, index):
+        title = (title or "").strip()
+        if title.startswith("前言"):
+            return "前言.mp3"
+        m = re.match(r"^(第[一二三四五六七八九十百千万零〇两0-9]+回)", title)
+        if m:
+            return m.group(1) + ".mp3"
+        safe = re.sub(r'[\\/:*?"<>|]', "_", title)[:40].strip()
+        return (safe or f"chapter_{index}") + ".mp3"
 
     def merge_audio(self, chapters=None, include_intro=False,
                     include_outro=False, per_chapter=True,
@@ -620,7 +681,7 @@ class ProjectManager:
                 title = next((c.get("chapter_title") for c in grouped[key]
                               if c.get("chapter_title")), "") or f"chapter_{key}"
                 idx = key if key is not None else 0
-                filename = f"chapter_{int(idx):05d}.mp3"
+                filename = self._chapter_audio_filename(title, idx)
                 path = os.path.join(self.chapter_audio_dir, filename)
                 audio.export(path, format="mp3")
                 merged_chapters.append({
@@ -631,44 +692,46 @@ class ProjectManager:
         if not chapter_segments:
             return False, "没有可合并的音频"
 
-        # Combined audio: chapters in order, separated by a chapter gap
-        combined = None
-        for key, audio in chapter_segments:
-            if combined is None:
-                combined = audio
-            else:
-                if chapter_gap_ms and chapter_gap_ms > 0:
-                    combined += AudioSegment.silent(
-                        duration=int(chapter_gap_ms),
-                        frame_rate=combined.frame_rate)
-                combined += audio
-        if combined is None:
-            return False, "没有可合并的音频"
-
-        if include_intro:
-            intro, _ = self._load_merge_asset("intro")
-            if intro is not None:
-                combined = self._fit_audio(intro, combined) + combined
-        if include_outro:
-            outro, _ = self._load_merge_asset("outro")
-            if outro is not None:
-                combined = combined + self._fit_audio(outro, combined)
-
         output_filename = "cloned_audiobook.mp3"
         output_path = os.path.join(self.root_dir, output_filename)
         tick("写出整本")
-        combined.export(output_path, format="mp3")
 
+        if per_chapter and not include_intro and not include_outro and merged_chapters:
+            # 逐章 MP3 已生成；用 ffmpeg concat 直接拼整本，避免 pydub
+            # 在内存里拼 6 小时音频触发 WAV 4GB 上限。
+            try:
+                self._concat_chapter_mp3s(merged_chapters, chapter_gap_ms, output_path)
+            except Exception as e:
+                print(f"FFmpeg concat failed: {e}; falling back to pydub")
+                self._export_combined_pydub(chapter_segments, chapter_gap_ms,
+                                            include_intro, include_outro, output_path)
+        else:
+            self._export_combined_pydub(chapter_segments, chapter_gap_ms,
+                                        include_intro, include_outro, output_path)
+
+        manifest_path = os.path.join(self.chapter_audio_dir, "manifest.json")
+        try:
+            old_manifest = json.load(open(manifest_path, encoding="utf-8"))
+        except (OSError, ValueError):
+            old_manifest = {}
+        chapter_map = {}
+        for item in (old_manifest.get("chapters") or []):
+            try:
+                chapter_map[int(item.get("chapter"))] = item
+            except (TypeError, ValueError):
+                pass
+        for item in merged_chapters:
+            chapter_map[int(item.get("chapter"))] = item
         manifest = {
             "output": output_filename,
-            "chapters": merged_chapters,
-            "skipped_chapters": [k for k in incomplete if k is not None],
+            "chapters": [chapter_map[k] for k in sorted(chapter_map)],
+            "skipped_chapters": sorted({k for k in incomplete if k is not None}),
             "per_chapter": bool(per_chapter),
             "include_intro": bool(include_intro),
             "include_outro": bool(include_outro),
             "chapter_gap_ms": int(chapter_gap_ms),
         }
-        atomic_json_write(manifest, os.path.join(self.chapter_audio_dir, "manifest.json"))
+        atomic_json_write(manifest, manifest_path)
         return True, manifest
 
     def export_audacity(self):

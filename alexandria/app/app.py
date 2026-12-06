@@ -59,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.19"
+APP_VERSION = "0.2.20"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4183,12 +4183,24 @@ async def chapter_audio_manifest():
 
 @app.get("/api/chapter_audio/{index}")
 async def chapter_audio_file(index: int):
-    path = os.path.join(project_manager.chapter_audio_dir,
-                        f"chapter_{index:05d}.mp3")
+    cdir = project_manager.chapter_audio_dir
+    path = os.path.join(cdir, f"chapter_{index:05d}.mp3")
+    if not os.path.exists(path):
+        manifest = _load_json_file(os.path.join(cdir, "manifest.json"), {}) or {}
+        for item in manifest.get("chapters") or []:
+            try:
+                if int(item.get("chapter")) == index:
+                    filename = os.path.basename(item.get("filename") or "")
+                    candidate = os.path.join(cdir, filename) if filename else ""
+                    if candidate and os.path.exists(candidate):
+                        path = candidate
+                    break
+            except (TypeError, ValueError):
+                continue
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="章节音频不存在")
     return FileResponse(path, media_type="audio/mpeg",
-                        filename=f"chapter_{index:05d}.mp3")
+                        filename=os.path.basename(path))
 
 
 @app.post("/api/unload")
