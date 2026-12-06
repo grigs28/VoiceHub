@@ -59,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.12"
+APP_VERSION = "0.2.13"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4792,7 +4792,8 @@ async def voice_design_delete(voice_id: str):
 
     # Delete WAV file
     filename = os.path.basename(entry.get("filename") or "")
-    if not re.fullmatch(r"[A-Za-z0-9._-]+\.wav", filename):
+    if not filename or filename != (entry.get("filename") or "") \
+            or not filename.lower().endswith(".wav"):
         raise HTTPException(status_code=400, detail="Invalid voice filename")
     wav_path = _safe_join(DESIGNED_VOICES_DIR, filename)
     if os.path.exists(wav_path):
