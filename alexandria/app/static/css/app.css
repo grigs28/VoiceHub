@@ -2686,3 +2686,12 @@
     outline: 2px solid var(--cinnabar);
     outline-offset: 2px;
 }
+
+/* 语音合成对比：模型/音色复选框列表 */
+.vh-compare-check-list {
+    max-height: 180px;
+    overflow-y: auto;
+}
+.vh-compare-check-list .form-check {
+    margin-bottom: 0.15rem;
+}

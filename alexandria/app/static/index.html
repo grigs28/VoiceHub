@@ -690,35 +690,27 @@
         <!-- Designer Tab -->
         <div id="designer-tab" class="tab-content" style="display:none;">
             <div class="card mb-3" id="tts-compare-card">
-                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="card-header">
                     <h4 class="mb-0"><span class="step-indicator step-active">T</span>语音合成对比</h4>
-                    <div class="btn-group btn-group-sm" role="group" aria-label="对比模式">
-                        <button type="button" class="btn btn-primary" id="vh-compare-tab-voice"
-                                onclick="vhCompareSetMode('voice')">音色对比</button>
-                        <button type="button" class="btn btn-outline-secondary" id="vh-compare-tab-model"
-                                onclick="vhCompareSetMode('model')">模型对比</button>
-                    </div>
                 </div>
                 <div class="card-body">
-                    <p class="text-muted small mb-2" id="vh-compare-desc">可多选模型和音色，比较不同音色；生成结果在下方。</p>
+                    <p class="text-muted small mb-2" id="vh-compare-desc">选择模型和音色，按组合生成对比；结果在下方。</p>
                     <div class="row g-2 mb-2">
-                        <div class="col-md-4" id="vh-compare-model-wrap" style="display:none;">
-                            <label class="form-label" for="vh-compare-model">模型</label>
-                            <select class="form-select form-select-sm" id="vh-compare-model"></select>
+                        <div class="col-md-6">
+                            <label class="form-label">模型（可多选）</label>
+                            <div class="border rounded p-2 vh-compare-check-list" id="vh-compare-models"></div>
                         </div>
-                        <div class="col-md-4" id="vh-compare-models-wrap">
-                            <label class="form-label" for="vh-compare-models">模型（可多选）</label>
-                            <select class="form-select form-select-sm" id="vh-compare-models" multiple size="6"></select>
+                        <div class="col-md-6">
+                            <label class="form-label">音色（可多选）</label>
+                            <div class="border rounded p-2 vh-compare-check-list" id="vh-compare-voices"></div>
                         </div>
-                        <div class="col-md-4" id="vh-compare-voice-wrap" style="display:none;">
-                            <label class="form-label" for="vh-compare-voice">音色</label>
-                            <select class="form-select form-select-sm" id="vh-compare-voice"></select>
+                    </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-9">
+                            <label class="form-label" for="vh-compare-text">对比文本</label>
+                            <textarea class="form-control" id="vh-compare-text" rows="3">人生南北多歧路，将相神仙，也要凡人做。</textarea>
                         </div>
-                        <div class="col-md-4" id="vh-compare-voices-wrap">
-                            <label class="form-label" for="vh-compare-voices">音色（可多选）</label>
-                            <select class="form-select form-select-sm" id="vh-compare-voices" multiple size="6"></select>
-                        </div>
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <label class="form-label" for="vh-compare-language">语言</label>
                             <select class="form-select form-select-sm" id="vh-compare-language">
                                 <option value="chinese">中文</option>
@@ -726,10 +718,6 @@
                                 <option value="auto">Auto</option>
                             </select>
                         </div>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label" for="vh-compare-text">对比文本</label>
-                        <textarea class="form-control" id="vh-compare-text" rows="3">人生南北多歧路，将相神仙，也要凡人做。</textarea>
                     </div>
                     <div class="mb-2">
                         <label class="form-label" for="vh-compare-instruct">instruct</label>

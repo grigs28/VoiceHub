@@ -3237,8 +3237,7 @@
             }
         }
 
-        // --- 语音合成对比（音色对比 / 模型对比）---
-        let VH_COMPARE_MODE = 'voice';
+        // --- 语音合成对比 ---
         let VH_COMPARE_LOADED = false;
         let VH_COMPARE_RUNNING = false;
         let VH_COMPARE_VOICES = [];
@@ -3246,37 +3245,10 @@
         let VH_COMPARE_CAROUSEL_INDEX = 0;
 
         function vhCompareSelectedValues(id) {
-            const el = document.getElementById(id);
-            if (!el) return [];
-            return Array.from(el.selectedOptions || []).map(o => o.value);
-        }
-
-        function vhCompareSetMode(mode) {
-            VH_COMPARE_MODE = mode === 'model' ? 'model' : 'voice';
-            const voiceMode = VH_COMPARE_MODE === 'voice';
-            const tabVoice = document.getElementById('vh-compare-tab-voice');
-            const tabModel = document.getElementById('vh-compare-tab-model');
-            if (tabVoice) {
-                tabVoice.className = 'btn ' + (voiceMode ? 'btn-primary' : 'btn-outline-secondary');
-            }
-            if (tabModel) {
-                tabModel.className = 'btn ' + (voiceMode ? 'btn-outline-secondary' : 'btn-primary');
-            }
-            const show = (id, on) => {
-                const el = document.getElementById(id);
-                if (el) el.style.display = on ? '' : 'none';
-            };
-            show('vh-compare-model-wrap', false);
-            show('vh-compare-models-wrap', true);
-            show('vh-compare-voice-wrap', false);
-            show('vh-compare-voices-wrap', true);
-            const desc = document.getElementById('vh-compare-desc');
-            if (desc) {
-                desc.textContent = voiceMode
-                    ? '可多选模型和音色，比较不同音色；生成结果在下方。'
-                    : '可多选模型和音色，比较不同模型；生成结果在下方。';
-            }
-            if (!VH_COMPARE_LOADED) vhCompareLoadOptions();
+            const box = document.getElementById(id);
+            if (!box) return [];
+            return Array.from(box.querySelectorAll('input[type="checkbox"]:checked'))
+                .map(input => input.value);
         }
 
         async function vhCompareLoadOptions(force) {
@@ -3293,43 +3265,31 @@
                 const defaultModel = models.some(m => m.id === current)
                     ? current : (models[0] ? models[0].id : '');
 
-                const modelSel = document.getElementById('vh-compare-model');
-                if (modelSel) {
-                    modelSel.innerHTML = models.length
-                        ? models.map(m => '<option value="' + escapeHtml(m.id) + '"' +
-                            (m.id === defaultModel ? ' selected' : '') + '>' +
-                            escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</option>').join('')
-                        : '<option value="">没有可用模型</option>';
-                }
-                const modelsSel = document.getElementById('vh-compare-models');
-                if (modelsSel) {
-                    modelsSel.innerHTML = models.length
-                        ? models.map(m => '<option value="' + escapeHtml(m.id) + '"' +
-                            (m.id === defaultModel ? ' selected' : '') + '>' +
-                            escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</option>').join('')
-                        : '<option value="">没有可用模型</option>';
+                const modelBox = document.getElementById('vh-compare-models');
+                if (modelBox) {
+                    modelBox.innerHTML = models.length
+                        ? models.map((m, i) =>
+                            '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
+                            'id="vh-compare-model-' + i + '" value="' + escapeHtml(m.id) + '"' +
+                            (m.id === defaultModel ? ' checked' : '') + '>' +
+                            '<label class="form-check-label small" for="vh-compare-model-' + i + '">' +
+                            escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</label></div>').join('')
+                        : '<div class="text-muted small">没有可用模型</div>';
                 }
 
                 const voiceNames = VH_COMPARE_VOICES.map(v => v.name);
-                const defaultVoice = voiceNames.includes('NARRATOR') ? 'NARRATOR'
-                    : (voiceNames[0] || '');
-                const voiceSel = document.getElementById('vh-compare-voice');
-                if (voiceSel) {
-                    voiceSel.innerHTML = VH_COMPARE_VOICES.length
-                        ? VH_COMPARE_VOICES.map(v => '<option value="' + escapeHtml(v.name) + '"' +
-                            (v.name === defaultVoice ? ' selected' : '') + '>' +
-                            escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</option>').join('')
-                        : '<option value="">没有可用音色</option>';
-                }
-                const voicesSel = document.getElementById('vh-compare-voices');
-                if (voicesSel) {
-                    const preferred = ['NARRATOR', '杜少卿', '匡超人'].filter(n => voiceNames.includes(n));
-                    const chosen = preferred.length ? preferred : voiceNames.slice(0, 1);
-                    voicesSel.innerHTML = VH_COMPARE_VOICES.length
-                        ? VH_COMPARE_VOICES.map(v => '<option value="' + escapeHtml(v.name) + '"' +
-                            (chosen.includes(v.name) ? ' selected' : '') + '>' +
-                            escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</option>').join('')
-                        : '<option value="">没有可用音色</option>';
+                const preferred = ['NARRATOR', '杜少卿', '匡超人'].filter(n => voiceNames.includes(n));
+                const chosen = preferred.length ? preferred : voiceNames.slice(0, 1);
+                const voiceBox = document.getElementById('vh-compare-voices');
+                if (voiceBox) {
+                    voiceBox.innerHTML = VH_COMPARE_VOICES.length
+                        ? VH_COMPARE_VOICES.map((v, i) =>
+                            '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
+                            'id="vh-compare-voice-' + i + '" value="' + escapeHtml(v.name) + '"' +
+                            (chosen.includes(v.name) ? ' checked' : '') + '>' +
+                            '<label class="form-check-label small" for="vh-compare-voice-' + i + '">' +
+                            escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</label></div>').join('')
+                        : '<div class="text-muted small">没有可用音色</div>';
                 }
                 VH_COMPARE_LOADED = true;
             } catch (e) {

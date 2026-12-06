@@ -290,6 +290,7 @@
     "模型对比": "Model comparison",
     "可多选模型和音色，比较不同音色；生成结果在下方。": "Select multiple models and voices to compare voices; results appear below.",
     "可多选模型和音色，比较不同模型；生成结果在下方。": "Select multiple models and voices to compare models; results appear below.",
+    "选择模型和音色，按组合生成对比；结果在下方。": "Select models and voices to generate comparisons by combination; results appear below.",
     "模型（可多选）": "Models (multi-select)",
     "音色（可多选）": "Voices (multi-select)",
     "对比文本": "Comparison text",
