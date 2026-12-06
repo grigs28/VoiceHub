@@ -7343,8 +7343,6 @@
                             : (/场景/.test(line)
                                 ? '场景 ' + m[1] + '/' + m[2]
                                 : m[1] + '/' + m[2]);
-                        const seg = line.match(/本段\s*([0-9]+(?:\.[0-9]+)?(?:秒|分[0-9]+秒)?)/);
-                        if (seg) detail += ' · 本段 ' + seg[1];
                     }
                     break;
                 }
@@ -7397,6 +7395,31 @@
                 detail = VH_PIPELINE.stage + (detail ? ' · ' + detail : '');
             } else if (!detail) {
                 detail = lastLine.slice(0, 90) || '运行中';
+            }
+            // 任务进度显示累积已用时间与预计剩余（日志里保留每段用时）
+            const _ts = (line) => {
+                const m = String(line).match(/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/);
+                return m ? Date.parse(m[1].replace(' ', 'T')) : NaN;
+            };
+            const t0 = activeLogs.length ? _ts(activeLogs[0]) : NaN;
+            const t1 = activeLogs.length ? _ts(activeLogs[activeLogs.length - 1]) : NaN;
+            if (Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0) {
+                const secs = Math.round((t1 - t0) / 1000);
+                const hh = Math.floor(secs / 3600);
+                const mm = Math.floor((secs % 3600) / 60);
+                const ss = secs % 60;
+                const elapsed = (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm))
+                    + ':' + String(ss).padStart(2, '0');
+                detail = (detail ? detail + ' · ' : '') + '已用 ' + elapsed;
+                if (doneCount > 0 && totalCount > doneCount) {
+                    const remain = Math.round(secs * (totalCount - doneCount) / doneCount);
+                    const rh = Math.floor(remain / 3600);
+                    const rm = Math.floor((remain % 3600) / 60);
+                    const rs = remain % 60;
+                    const remainText = (rh ? rh + ':' + String(rm).padStart(2, '0') : String(rm))
+                        + ':' + String(rs).padStart(2, '0');
+                    detail += ' · 剩余 ' + remainText;
+                }
             }
             return {pct, detail};
         }
