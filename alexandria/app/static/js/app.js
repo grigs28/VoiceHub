@@ -229,24 +229,27 @@
             const current = sel.value;
             const quick = document.getElementById('vh-quick-tts-model');
             const quickCurrent = quick ? quick.value : '';
+            let uiLang = 'zh';
+            try { uiLang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
             try {
                 const data = await API.get('/api/tts/models');
-                const all = (data.models || []).filter(m => Number(m.configured) > 0);
+                const all = (data.models || []);
                 const models = all.filter(m => !m.design_only);
                 if (!models.length) {
                     if (hint) hint.textContent = data.error ||
                         (uiLang === 'en' ? 'No models available on the gateway'
                                          : '网关没有可用模型');
-                    return;
+                    return 0;
                 }
-                let uiLang = 'zh';
-                try { uiLang = localStorage.getItem('voicehub_lang') || 'zh'; } catch (e) {}
                 const labels = {
                     'qwen3-tts': 'Qwen3-TTS',
                     cosyvoice3: 'CosyVoice3 0.5B',
                     indextts2: 'IndexTTS2 1.5B',
                     moss: 'MOSS-TTS 1.7B',
                     moss15: 'MOSS-TTS v1.5 4B',
+                    'moss15-q8': 'MOSS-TTS v1.5 4B Q8',
+                    'moss15-q6': 'MOSS-TTS v1.5 4B Q6',
+                    'moss15-q4': 'MOSS-TTS v1.5 4B Q4',
                     'moss15-8b': 'MOSS-TTS v1.5 8B'
                 };
                 sel.innerHTML = models.map(m =>
@@ -256,7 +259,7 @@
                         ? ' · ' + m.configured + (uiLang === 'en'
                             ? (Number(m.configured) === 1 ? ' lane' : ' lanes')
                             : ' 路')
-                        : '') +
+                        : (uiLang === 'en' ? ' · not configured' : ' · 未配置')) +
                     '</option>').join('');
                 const wantedModel = VH_TTS_CURRENT_MODEL
                     || VH_PENDING_TTS_MODEL || current;
@@ -284,7 +287,7 @@
                 VH_PENDING_TTS_MODE = '';
                 VH_TTS_MODEL_INFO = {};
                 all.forEach(m => { VH_TTS_MODEL_INFO[m.id] = m; });
-                const designables = all.filter(m => m.design);
+                const designables = all.filter(m => m.design && Number(m.configured) > 0);
                 const wantedDesign = VH_PENDING_DESIGN_MODEL || '';
                 const fillDesignSelect = (select) => {
                     if (!select) return;
@@ -306,10 +309,22 @@
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
                 vhUpdateTtsSummary();
+                return models.length;
             } catch (e) {
                 if (hint) hint.textContent = (uiLang === 'en'
                     ? 'Failed to load models: '
                     : '获取模型失败：') + (e.message || e);
+                return 0;
+            }
+        };
+
+        window.vhFetchTtsModels = async function () {
+            const n = await vhLoadTtsModels(true);
+            const hint = document.getElementById('tts-gateway-model-hint');
+            if (n > 0) {
+                showToast('模型列表已更新：' + n + ' 个', 'success');
+            } else {
+                showToast((hint && hint.textContent) || '未获取到模型', 'warning');
             }
         };
 

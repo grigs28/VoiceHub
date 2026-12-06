@@ -262,14 +262,17 @@
                             <div class="col-md-3" id="tts-gateway-model-group" style="display:none;">
                                 <label class="form-label">TTS Model</label>
                                 <select class="form-select" id="tts-gateway-model">
+                                    <option value="qwen3-tts">Qwen3-TTS</option>
                                     <option value="cosyvoice3">CosyVoice3 0.5B</option>
                                     <option value="indextts2">IndexTTS2 1.5B</option>
                                     <option value="moss">MOSS-TTS 1.7B</option>
+                                    <option value="moss15">MOSS-TTS v1.5 4B</option>
+                                    <option value="moss15-8b">MOSS-TTS v1.5 8B</option>
                                 </select>
                                 <div class="form-text d-flex align-items-center gap-2">
                                     <span id="tts-gateway-model-hint">同一时间只驻留一个模型</span>
                                     <button type="button" class="btn btn-sm btn-outline-secondary py-0"
-                                            onclick="vhLoadTtsModels(true)">刷新</button>
+                                            onclick="vhFetchTtsModels()">自动获取</button>
                                 </div>
                             </div>
                             <div class="col-md-3" id="tts-design-model-group" style="display:none;">
@@ -1613,15 +1616,21 @@
         <div class="offcanvas-body">
             <div class="mb-3">
                 <label class="form-label">TTS 模型</label>
-                <select class="form-select form-select-sm" id="vh-quick-tts-model"
-                        title="切换 TTS 模型（会保存配置）"
-                        onchange="vhQuickSetTtsModel(this.value)">
-                    <option value="qwen3-tts">Qwen3-TTS</option>
-                    <option value="cosyvoice3">CosyVoice3</option>
-                    <option value="indextts2">IndexTTS2</option>
-                    <option value="moss">MOSS-TTS</option>
-                </select>
-                <div class="form-text">同时影响角色音色生成和音频渲染</div>
+                <div class="input-group input-group-sm">
+                    <select class="form-select form-select-sm" id="vh-quick-tts-model"
+                            title="切换 TTS 模型（会保存配置）"
+                            onchange="vhQuickSetTtsModel(this.value)">
+                        <option value="qwen3-tts">Qwen3-TTS</option>
+                        <option value="cosyvoice3">CosyVoice3</option>
+                        <option value="indextts2">IndexTTS2</option>
+                        <option value="moss">MOSS-TTS</option>
+                        <option value="moss15">MOSS-TTS v1.5 4B</option>
+                        <option value="moss15-8b">MOSS-TTS v1.5 8B</option>
+                    </select>
+                    <button class="btn btn-outline-secondary" type="button"
+                            onclick="vhFetchTtsModels()" title="从网关自动获取模型列表">自动获取</button>
+                </div>
+                <div class="form-text">同时影响角色音色生成和音频渲染；模型列表可从网关自动获取</div>
             </div>
             <div class="mb-3">
                 <label class="form-label">设计模型</label>

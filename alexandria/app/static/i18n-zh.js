@@ -300,6 +300,11 @@
     "生成对比": "Generate comparison",
     "播放全部": "Play all",
     "清空结果": "Clear results",
+    "自动获取": "Auto-fetch",
+    "从网关自动获取模型列表": "Fetch the model list from the gateway",
+    "同时影响角色音色生成和音频渲染；模型列表可从网关自动获取": "Affects voice generation and audio rendering; the model list can be fetched from the gateway.",
+    "未获取到模型": "No models fetched",
+    "未配置": "Not configured",
     "全选": "Select all",
     "取消全选": "Deselect all",
     "删除选中": "Delete selected",
@@ -410,6 +415,9 @@
     }],
     [/^删除选中的 (\d+) 条对比结果？$/, function (m) {
       return "Delete " + m[1] + " selected comparison clips?";
+    }],
+    [/^模型列表已更新：(\d+) 个$/, function (m) {
+      return "Model list updated: " + m[1];
     }],
     [/^已复制到已保存音色：([\s\S]+)$/, function (m) {
       return "Copied to saved voices: " + m[1];
