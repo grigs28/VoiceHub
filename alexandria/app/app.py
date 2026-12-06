@@ -59,7 +59,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.18"
+APP_VERSION = "0.2.19"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2275,8 +2275,13 @@ async def save_config(config: AppConfig):
 
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
-    # Reset engine so it picks up new TTS settings on next use
-    project_manager.engine = None
+    # Reset engine so it picks up new TTS settings on next use.
+    # 音频渲染进行中不重置，避免在途分段切换模型/被网关卸载打断。
+    if process_state["audio"].get("running"):
+        process_state["audio"]["reset_engine_after"] = True
+        _log_event("config", "配置已保存；音频渲染中，模型引擎在任务结束后再重置")
+    else:
+        project_manager.engine = None
     llm_model = ((data.get("llm") or {}).get("model_name") or "")[:80]
     tts_mode = (data.get("tts") or {}).get("mode", "")
     _log_event("config", f"保存模型配置：LLM {llm_model or '未设置'} / TTS {tts_mode or '未设置'}")
@@ -4096,6 +4101,8 @@ async def merge_audio_endpoint(background_tasks: BackgroundTasks,
         finally:
             # 模型驻留/切换交给 70 的模型调度，VoiceHub 不主动卸载
             process_state["audio"]["running"] = False
+            if process_state["audio"].pop("reset_engine_after", False):
+                project_manager.engine = None
 
     background_tasks.add_task(task)
     return {"status": "started"}
@@ -4186,7 +4193,13 @@ async def chapter_audio_file(index: int):
 
 @app.post("/api/unload")
 async def unload_models_endpoint():
-    """Manually free cached TTS models from VRAM."""
+    """Manually free cached TTS models from VRAM.
+
+    音频渲染进行中不允许卸载，避免打断在途合成。
+    """
+    if process_state["audio"].get("running"):
+        _log_event("config", "拒绝卸载 TTS 模型：音频渲染进行中")
+        raise HTTPException(status_code=409, detail="音频渲染进行中，暂不卸载模型")
     engine = project_manager.engine
     if engine is None:
         return {"status": "noop", "unloaded": []}
@@ -4364,6 +4377,8 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
         finally:
             process_state["audio"]["running"] = False
             process_state["audio"]["cancel"] = False
+            if process_state["audio"].pop("reset_engine_after", False):
+                project_manager.engine = None
 
     background_tasks.add_task(task)
     return {"status": "started", "workers": workers, "total_chunks": total}
@@ -4441,6 +4456,8 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
         finally:
             process_state["audio"]["running"] = False
             process_state["audio"]["cancel"] = False
+            if process_state["audio"].pop("reset_engine_after", False):
+                project_manager.engine = None
 
     background_tasks.add_task(task)
     return {"status": "started", "batch_seed": batch_seed, "batch_size": batch_size, "total_chunks": total}
