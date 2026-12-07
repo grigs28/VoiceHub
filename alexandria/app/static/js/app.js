@@ -1131,6 +1131,7 @@
         function createVoiceCard(voice, index) {
             const config = voice.config || {};
             const voiceType = config.type || 'custom';
+            const gainDb = Number(config.gain_db || 0);
 
             return `
                 <div class="card voice-card mb-3" data-voice="${escapeHtml(voice.name)}">
@@ -1142,6 +1143,14 @@
                             </h5>
                             ${(config.description || config.character_style || config.ref_audio || config.adapter_id || (config.type && config.type !== 'custom') || voice.synthetic) ? `<button type="button" class="btn btn-sm btn-outline-secondary voice-card-edit" onclick="vhOpenVoiceEdit('${escapeHtml(voice.name)}')">编辑</button>` : ''}
                             ${config.ref_audio ? `<button type="button" class="btn btn-sm btn-outline-primary ms-1" onclick="vhLibraryAddFromVoice('${escapeHtml(voice.name)}')" title="把当前角色参考音加入资源库音色"><i class="fas fa-box-archive me-1"></i>入库</button>` : ''}
+                        </div>
+                        <div class="d-flex align-items-center gap-2 mt-1 mb-2">
+                            <span class="small text-muted">音量</span>
+                            <input type="range" class="form-range voice-gain-range" style="max-width:180px;"
+                                   min="-12" max="12" step="0.5" value="${gainDb}"
+                                   oninput="vhVoiceGainInput(this)"
+                                   onchange="vhSetVoiceGain('${escapeHtml(voice.name)}', this.value)">
+                            <span class="small text-muted voice-gain-label">${gainDb > 0 ? '+' : ''}${gainDb} dB</span>
                         </div>
                         <div class="row">
                             <div class="col-md-3">
@@ -8379,6 +8388,12 @@
                         ' title="按当前提示词生成标注脚本">' +
                         '<i class="fas fa-magic me-1"></i>生成标注脚本</button>';
                 } else if (VH_STEP === 4 && genBtn) {
+                    const balanceBtn = document.createElement('button');
+                    balanceBtn.type = 'button';
+                    balanceBtn.className = 'btn btn-outline-primary';
+                    balanceBtn.innerHTML = '<i class="fas fa-sliders me-1"></i>音量平衡';
+                    balanceBtn.onclick = () => vhOpenBalanceModal();
+                    extra.appendChild(balanceBtn);
                     const playAllBtn = document.createElement('button');
                     playAllBtn.type = 'button';
                     playAllBtn.className = 'btn btn-secondary';

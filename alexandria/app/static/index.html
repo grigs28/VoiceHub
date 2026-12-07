@@ -1471,6 +1471,7 @@
     <script src="/static/js/scenes.js"></script>
     <script src="/static/js/merged-audio.js"></script>
     <script src="/static/js/chunk-volume.js"></script>
+    <script src="/static/js/balance.js"></script>
     <script src="/static/js/sfx-library.js"></script>
     <script src="/static/js/voice-library.js"></script>
     <div class="modal fade" id="mergeModal" tabindex="-1" aria-hidden="true">
@@ -2292,6 +2293,44 @@ sudo update-ca-certificates</pre>
                     <button type="button" class="btn btn-outline-primary me-auto" id="ve-regenerate" onclick="vhRegenerateVoice()">重新生成音色</button>
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
                     <button type="button" class="btn btn-primary" onclick="vhSaveVoiceEdit()">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <div class="modal fade" id="voiceBalanceModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">角色音量自动平衡</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="small text-muted mb-2" id="balance-summary">正在测量 LUFS…</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                                <tr><th>角色</th><th>段数</th><th>中位 LUFS</th><th style="width:48%;">角色增益</th></tr>
+                            </thead>
+                            <tbody id="balance-speakers"></tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between mt-3 mb-1">
+                        <h6 class="mb-0">离群分段修正</h6>
+                        <span class="small text-muted" id="balance-segment-info"></span>
+                    </div>
+                    <div id="balance-segments" class="small"></div>
+                    <div class="form-text mt-2">第一级按角色中位数平衡；第二级只修偏离角色中位数超过 2 dB 的分段，单段最多 ±3 dB。实际增益在合并时应用，不改原音频。</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" onclick="vhLoadBalance()">
+                        <i class="fas fa-rotate me-1"></i>重新分析
+                    </button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" onclick="vhApplyBalance()">
+                        <i class="fas fa-check me-1"></i>应用
+                    </button>
                 </div>
             </div>
         </div>

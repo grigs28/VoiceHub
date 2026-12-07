@@ -538,9 +538,29 @@ class ProjectManager:
         audio_segments = [seg for _, seg, _ in timeline]
         speakers = [chunk["speaker"] for chunk, _, _ in timeline]
         pause_overrides = [chunk.get("pause_after") for chunk, _, _ in timeline]
+        voice_cfg = {}
+        try:
+            with open(self.voice_config_path, "r", encoding="utf-8") as f:
+                voice_cfg = json.load(f)
+        except (OSError, ValueError):
+            voice_cfg = {}
+        gains = []
+        for chunk, _, _ in timeline:
+            speaker = chunk.get("speaker") or "NARRATOR"
+            canonical = self._resolve_alias(speaker, voice_cfg)
+            cfg = voice_cfg.get(canonical) or {}
+            try:
+                base = float(cfg.get("gain_db") or 0)
+            except (TypeError, ValueError):
+                base = 0.0
+            try:
+                extra = float(chunk.get("auto_gain_db") or 0)
+            except (TypeError, ValueError):
+                extra = 0.0
+            gains.append(base + extra)
         return combine_audio_with_pauses(
             audio_segments, speakers, pause_ms, same_speaker_pause_ms,
-            pause_overrides)
+            pause_overrides, gains=gains)
 
     def _load_merge_asset(self, kind):
         for ext in (".mp3", ".wav", ".m4a", ".flac", ".ogg"):
@@ -868,8 +888,28 @@ class ProjectManager:
         audio_segments = [seg for _, seg, _ in timeline]
         speakers = [chunk["speaker"] for chunk, _, _ in timeline]
         pause_overrides = [chunk.get("pause_after") for chunk, _, _ in timeline]
+        voice_cfg = {}
+        try:
+            with open(self.voice_config_path, "r", encoding="utf-8") as f:
+                voice_cfg = json.load(f)
+        except (OSError, ValueError):
+            voice_cfg = {}
+        gains = []
+        for chunk, _, _ in timeline:
+            canonical = self._resolve_alias(chunk.get("speaker") or "NARRATOR", voice_cfg)
+            cfg = voice_cfg.get(canonical) or {}
+            try:
+                base = float(cfg.get("gain_db") or 0)
+            except (TypeError, ValueError):
+                base = 0.0
+            try:
+                extra = float(chunk.get("auto_gain_db") or 0)
+            except (TypeError, ValueError):
+                extra = 0.0
+            gains.append(base + extra)
         final_audio = combine_audio_with_pauses(
-            audio_segments, speakers, pause_ms, same_speaker_pause_ms, pause_overrides
+            audio_segments, speakers, pause_ms, same_speaker_pause_ms, pause_overrides,
+            gains=gains
         )
 
         temp_wav = os.path.join(self.root_dir, "temp_m4b_combined.wav")

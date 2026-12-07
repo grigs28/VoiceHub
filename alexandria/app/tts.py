@@ -25,16 +25,24 @@ def sanitize_filename(name):
 
 def combine_audio_with_pauses(audio_segments, speakers, pause_ms=DEFAULT_PAUSE_MS,
                               same_speaker_pause_ms=SAME_SPEAKER_PAUSE_MS,
-                              pause_overrides=None):
+                              pause_overrides=None, gains=None):
     """Combine audio segments with pauses between them.
 
     Args:
         pause_overrides: Optional list aligned with audio_segments. Each entry is
             the pause (ms) to insert *after* that segment, or None to use the
             default speaker-change logic. The last entry is ignored.
+        gains: Optional list of dB gains aligned with audio_segments. Applied
+            before concatenation; positive gains are protected by a final
+            peak-reduction pass.
     """
     if not audio_segments:
         return None
+
+    if gains:
+        audio_segments = [
+            seg.apply_gain(float(g or 0)) for seg, g in zip(audio_segments, gains)
+        ]
 
     combined = audio_segments[0]
     prev_speaker = speakers[0]
@@ -49,6 +57,15 @@ def combine_audio_with_pauses(audio_segments, speakers, pause_ms=DEFAULT_PAUSE_M
             gap = AudioSegment.silent(duration=pause_ms)
         combined += gap + segment
         prev_speaker = speaker
+
+    # 正增益可能削波：整体回调到 -0.3 dBFS 以下，保持相对音量不变
+    if gains and any(float(g or 0) > 0 for g in gains):
+        try:
+            max_db = combined.max_dBFS
+            if max_db is not None and max_db > -0.3:
+                combined = combined.apply_gain(-0.3 - max_db)
+        except Exception:
+            pass
 
     return combined
 
