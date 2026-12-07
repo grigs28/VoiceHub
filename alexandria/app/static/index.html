@@ -33,7 +33,8 @@
             <button type="button" class="vh-nav-item" data-nav="preparer" onclick="vhShowTool('preparer')"><i class="fas fa-file-audio"></i>预处理</button>
         </nav>
         <div class="vh-sidebar-footer">
-            <button type="button" class="vh-nav-item" onclick="vhOpenMergedAudio()"><i class="fas fa-headphones"></i>播放列表</button>
+            <button type="button" class="vh-nav-item" onclick="vhOpenMergedAudio('audition')"><i class="fas fa-headphones"></i>试听</button>
+            <button type="button" class="vh-nav-item" onclick="vhOpenMergedAudio('playlist')"><i class="fas fa-list"></i>播放列表</button>
             <button type="button" class="vh-nav-item" onclick="vhOpenSfxLibrary()"><i class="fas fa-music"></i>资源库</button>
             <button type="button" class="vh-nav-item" onclick="vhToggleTheme()"><i class="fas fa-circle-half-stroke"></i>主题切换</button>
             <button type="button" class="vh-sidebar-version" id="vh-sidebar-version" onclick="showChangelog(event)" title="查看更新日志">v—</button>
@@ -2002,10 +2003,28 @@
     <div class="offcanvas offcanvas-end merged-audio-drawer" tabindex="-1" id="mergedAudioDrawer"
          aria-labelledby="mergedAudioDrawerTitle">
         <div class="offcanvas-header">
-            <h5 class="offcanvas-title" id="mergedAudioDrawerTitle">播放列表</h5>
+            <h5 class="offcanvas-title" id="mergedAudioDrawerTitle">音频</h5>
+            <div class="btn-group btn-group-sm ms-auto me-2" role="tablist" aria-label="音频视图">
+                <button type="button" class="btn btn-secondary" id="merged-tab-audition"
+                        onclick="vhMergedAudioTab('audition')">试听</button>
+                <button type="button" class="btn btn-outline-secondary" id="merged-tab-playlist"
+                        onclick="vhMergedAudioTab('playlist')">播放列表</button>
+            </div>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
         </div>
-        <div class="offcanvas-body d-flex flex-column h-100">
+        <div class="offcanvas-body d-flex flex-column h-100" id="merged-audio-body">
+            <div class="merged-audio-toolbar" id="merged-audio-toolbar">
+                <label class="form-check d-inline-flex align-items-center gap-2 mb-0">
+                    <input class="form-check-input" type="checkbox" id="merged-select-all"
+                           onchange="vhMergedSelectAll(this.checked)">
+                    <span class="small">全选</span>
+                </label>
+                <button type="button" class="btn btn-sm btn-outline-danger" id="merged-delete-selected"
+                        onclick="vhMergedDeleteSelected()" disabled><i class="fas fa-trash me-1"></i>删除选中</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="merged-download-selected"
+                        onclick="vhMergedDownloadSelected()" disabled><i class="fas fa-download me-1"></i>下载选中</button>
+                <span class="small text-muted ms-auto" id="merged-selection-info"></span>
+            </div>
             <div class="merged-audio-speed">
                 <span class="small text-muted">倍速</span>
                 <select class="form-select form-select-sm" id="merged-audio-rate" title="播放速度，保持音调">

@@ -23,6 +23,7 @@ import datetime
 import queue
 import threading
 import zipfile
+import io
 import subprocess
 import aiofiles
 import requests
@@ -59,7 +60,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.20"
+APP_VERSION = "0.2.21"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4171,6 +4172,70 @@ async def merge_asset_audio(kind: str):
         if os.path.exists(path):
             return FileResponse(path, filename=os.path.basename(path))
     raise HTTPException(status_code=404, detail="未上传")
+
+
+class MergedAudioFilesRequest(BaseModel):
+    files: List[str] = []
+
+
+@app.post("/api/merged_audio/delete")
+async def delete_merged_audio(request: MergedAudioFilesRequest):
+    cdir = project_manager.chapter_audio_dir
+    manifest_path = os.path.join(cdir, "manifest.json")
+    try:
+        manifest = json.load(open(manifest_path, encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    removed = 0
+    keep = []
+    wanted = {os.path.basename(f) for f in (request.files or []) if f}
+    for item in (manifest.get("chapters") or []):
+        filename = os.path.basename(item.get("filename") or "")
+        if filename in wanted:
+            path = _safe_join(cdir, filename)
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+                    removed += 1
+            except OSError:
+                pass
+        else:
+            keep.append(item)
+    manifest["chapters"] = keep
+    atomic_json_write(manifest, manifest_path)
+    if "cloned_audiobook.mp3" in wanted and os.path.exists(AUDIOBOOK_PATH):
+        try:
+            os.remove(AUDIOBOOK_PATH)
+            removed += 1
+        except OSError:
+            pass
+    _log_event("media", f"删除合并音频：{removed} 个")
+    return {"status": "ok", "deleted": removed}
+
+
+@app.post("/api/merged_audio/download")
+async def download_merged_audio(request: MergedAudioFilesRequest):
+    cdir = project_manager.chapter_audio_dir
+    wanted = {os.path.basename(f) for f in (request.files or []) if f}
+    if not wanted:
+        raise HTTPException(status_code=400, detail="未选择音频")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in wanted:
+            if name == "cloned_audiobook.mp3":
+                path = AUDIOBOOK_PATH
+            else:
+                try:
+                    path = _safe_join(cdir, name)
+                except HTTPException:
+                    continue
+            if os.path.isfile(path):
+                zf.write(path, arcname=name)
+    data = buf.getvalue()
+    if not data:
+        raise HTTPException(status_code=404, detail="选中的音频不存在")
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="voicehub-audio.zip"'})
 
 
 @app.get("/api/chapter_audio/manifest")

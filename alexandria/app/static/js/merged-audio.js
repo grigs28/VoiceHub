@@ -4,6 +4,7 @@
     const RATES = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     let mergedData = null;
     let activeUrl = '';
+    let currentTab = 'audition';
 
     function rate() {
         try {
@@ -43,6 +44,8 @@
             fmtSize(item.size),
         ].filter(Boolean).join(' · ');
         return '<div class="merged-audio-row" data-url="' + url + '" data-title="' + title + '">' +
+            '<input type="checkbox" class="form-check-input merged-audio-select" data-filename="' +
+                escapeHtml(item.filename || '') + '">' +
             '<button type="button" class="merged-audio-play" data-play="1" title="播放/暂停">' +
                 '<i class="fas fa-play"></i></button>' +
             '<div class="merged-audio-main">' +
@@ -70,6 +73,7 @@
         list.innerHTML = rows.length ? rows.join('') :
             '<div class="merged-audio-empty">还没有合并音频。先在 STEP 06 执行合并。</div>';
         if (now) now.textContent = rows.length ? '共 ' + rows.length + ' 个可播放文件' : '';
+        updateSelection();
         highlight();
     }
 
@@ -86,6 +90,82 @@
             }
         });
     }
+
+    function setTab(tab) {
+        currentTab = tab === 'playlist' ? 'playlist' : 'audition';
+        const body = document.getElementById('merged-audio-body');
+        if (body) {
+            body.classList.toggle('merged-tab-audition', currentTab === 'audition');
+            body.classList.toggle('merged-tab-playlist', currentTab === 'playlist');
+        }
+        const a = document.getElementById('merged-tab-audition');
+        const p = document.getElementById('merged-tab-playlist');
+        if (a) a.className = 'btn ' + (currentTab === 'audition' ? 'btn-secondary' : 'btn-outline-secondary');
+        if (p) p.className = 'btn ' + (currentTab === 'playlist' ? 'btn-secondary' : 'btn-outline-secondary');
+    }
+
+    function selectedFiles() {
+        const list = document.getElementById('merged-audio-list');
+        if (!list) return [];
+        return Array.from(list.querySelectorAll('.merged-audio-select:checked'))
+            .map(c => c.dataset.filename).filter(Boolean);
+    }
+
+    function updateSelection() {
+        const files = selectedFiles();
+        const boxes = document.querySelectorAll('#merged-audio-list .merged-audio-select');
+        const all = document.getElementById('merged-select-all');
+        if (all) all.checked = boxes.length > 0 && files.length === boxes.length;
+        const del = document.getElementById('merged-delete-selected');
+        const dl = document.getElementById('merged-download-selected');
+        if (del) del.disabled = !files.length;
+        if (dl) dl.disabled = !files.length;
+        const info = document.getElementById('merged-selection-info');
+        if (info) info.textContent = files.length ? '已选 ' + files.length + ' 个' : '';
+    }
+
+    window.vhMergedAudioTab = function (tab) {
+        setTab(tab);
+    };
+
+    window.vhMergedSelectAll = function (checked) {
+        document.querySelectorAll('#merged-audio-list .merged-audio-select')
+            .forEach(c => { c.checked = !!checked; });
+        updateSelection();
+    };
+
+    window.vhMergedDeleteSelected = async function () {
+        const files = selectedFiles();
+        if (!files.length) return;
+        if (!window.confirm('删除选中的 ' + files.length + ' 个音频文件？')) return;
+        try {
+            await API.post('/api/merged_audio/delete', {files});
+            await load();
+        } catch (e) {
+            alert('删除失败：' + e.message);
+        }
+    };
+
+    window.vhMergedDownloadSelected = async function () {
+        const files = selectedFiles();
+        if (!files.length) return;
+        try {
+            const res = await fetch('/api/merged_audio/download', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({files})
+            });
+            await API._handleError(res);
+            const blob = await res.blob();
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'voicehub-audio.zip';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        } catch (e) {
+            alert('下载失败：' + e.message);
+        }
+    };
 
     async function load() {
         const list = document.getElementById('merged-audio-list');
@@ -120,7 +200,8 @@
         highlight();
     }
 
-    window.vhOpenMergedAudio = function () {
+    window.vhOpenMergedAudio = function (tab) {
+        setTab(tab || 'audition');
         const drawer = document.getElementById('mergedAudioDrawer');
         if (drawer) bootstrap.Offcanvas.getOrCreateInstance(drawer).show();
         load();
@@ -154,6 +235,10 @@
             list.addEventListener('click', function (e) {
                 const row = e.target.closest('.merged-audio-row');
                 if (!row) return;
+                if (e.target.closest('.merged-audio-select')) {
+                    updateSelection();
+                    return;
+                }
                 if (e.target.closest('[data-play]') || !e.target.closest('a')) {
                     e.preventDefault();
                     play(row.dataset.url, row.dataset.title || '音频');
