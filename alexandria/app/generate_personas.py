@@ -1200,9 +1200,12 @@ def main():
                 speak_done += 1
                 print(f"  Progress: {speak_done}/{total_speakers} 生成预览")
 
+        # 严格串行：先把全部音色设计完，再统一生成预览。
+        # 设计（moss-vg）和预览（moss15/qwen）不交错，避免模型来回切换和
+        # “设计出的 voice_id 在另一个模型里找不到”的 404。
+        plans = []
         for start in range(0, total_speakers, batch_size):
             batch = unique_speakers[start:start + batch_size]
-            plans = []
             design_workers = max(1, min(workers, len(batch)))
             with ThreadPoolExecutor(max_workers=design_workers) as pool:
                 futures = {pool.submit(design_one, s): s for s in batch}
@@ -1212,23 +1215,25 @@ def main():
                         plans.append(fut.result())
                     except Exception as e:
                         print(f"Design failed for {speaker}: {e}")
-            # 设计阶段结束，卸载设计模型，给目标合成模型腾显存
-            try:
-                engine.unload_design_model()
-            except Exception as e:
-                print(f"Warning: unload design model failed: {e}")
-            if not plans:
-                continue
-            speak_workers = max(1, min(workers, len(plans)))
-            with ThreadPoolExecutor(max_workers=speak_workers) as pool:
-                futures = {pool.submit(speak_one, plan): plan for plan in plans}
-                for fut in as_completed(futures):
-                    plan = futures[fut]
-                    try:
-                        fut.result()
-                    except Exception as e:
-                        print(f"Speak failed for {plan[0]}: {e}")
-                    _persist()
+
+        # 设计全部结束，卸载设计模型，给目标合成模型腾显存
+        try:
+            engine.unload_design_model()
+        except Exception as e:
+            print(f"Warning: unload design model failed: {e}")
+
+        if not plans:
+            return
+        speak_workers = max(1, min(workers, len(plans)))
+        with ThreadPoolExecutor(max_workers=speak_workers) as pool:
+            futures = {pool.submit(speak_one, plan): plan for plan in plans}
+            for fut in as_completed(futures):
+                plan = futures[fut]
+                try:
+                    fut.result()
+                except Exception as e:
+                    print(f"Speak failed for {plan[0]}: {e}")
+                _persist()
         return
 
     if workers <= 1:
