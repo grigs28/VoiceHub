@@ -2246,6 +2246,8 @@
                 tbody.innerHTML = '<tr><td colspan="7" class="text-center">Loading chunks...</td></tr>';
                 forceFullRedraw = true;
             }
+            const prevGroup = editorPageGroups[editorPage];
+            const prevChapter = prevGroup ? prevGroup.chapter : null;
             try {
                 const allChunks = await API.get('/api/chunks');
                 editorAllChunks = allChunks;
@@ -2253,6 +2255,14 @@
                 const chunks = filterEditorChunks(allChunks);
                 updateEditorScopeInfo(allChunks, chunks);
                 renderEditorChunks(allChunks, chunks, forceFullRedraw);
+                // 自动刷新时保持在当前章节页，不跳回第一页
+                if (prevChapter != null) {
+                    const idx = editorPageGroups.findIndex(g => g.chapter === prevChapter);
+                    if (idx >= 0 && idx !== editorPage) {
+                        editorPage = idx;
+                        renderEditorChunks(allChunks, chunks, true);
+                    }
+                }
             } catch (e) {
                 console.error("Error loading chunks:", e);
             }
