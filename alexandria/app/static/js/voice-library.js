@@ -62,6 +62,9 @@
             '</div>' +
             '<div class="sfx-actions">' +
                 '<a class="btn btn-sm btn-outline-secondary" href="' + escapeHtml(item.url) + '" download title="下载"><i class="fas fa-download"></i></a>' +
+                '<button class="btn btn-sm btn-outline-danger" data-id="' + escapeHtml(item.id) +
+                    '" data-name="' + escapeHtml(item.name || '') +
+                    '" onclick="event.stopPropagation();vhLibraryDelete(this.dataset.id,this.dataset.name)" title="删除"><i class="fas fa-trash"></i></button>' +
             '</div>' +
         '</div>';
     }
@@ -212,5 +215,269 @@
                 play(row.dataset.url);
             });
         }
+    });
+
+    // ---------- 入库 / 从库选择 ----------
+    function toast(msg, type) {
+        if (typeof showToast === 'function') showToast(msg, type || 'info');
+        else alert(msg);
+    }
+
+    function guessTags(text) {
+        const s = String(text || '');
+        let gender = '';
+        if (/男/.test(s)) gender = 'male';
+        else if (/女/.test(s)) gender = 'female';
+        else if (/群/.test(s)) gender = 'group';
+        let age = '';
+        if (/童/.test(s)) age = 'child';
+        else if (/少年|青年/.test(s)) age = 'young';
+        else if (/中年/.test(s)) age = 'middle';
+        else if (/老年|老/.test(s)) age = 'old';
+        const known = ['说书人', '评书', '沉稳', '醇厚', '清亮', '沙哑',
+            '官腔', '市井', '腐儒', '粗豪', '尖细', '温柔', '刚烈', '书卷气'];
+        const style = known.filter(k => s.indexOf(k) >= 0);
+        const ageCn = {child: '童声', young: '青年', middle: '中年', old: '老年'}[age] || '';
+        const genderCn = {male: '男声', female: '女声', group: '群声'}[gender] || '';
+        let base = ageCn + genderCn;
+        if (!base) base = genderCn || '音色';
+        return {gender, age, style, label: base + (style.length ? '·' + style[0] : '')};
+    }
+
+    window.vhLibraryAdd = function (opts) {
+        opts = opts || {};
+        window._vlAddOpts = opts;
+        const pathEl = document.getElementById('vl-add-audio-path');
+        const srcEl = document.getElementById('vl-add-source');
+        if (pathEl) pathEl.value = opts.audio_path || '';
+        if (srcEl) srcEl.value = opts.source || '';
+        const desc = opts.description || '';
+        const tags = guessTags(desc);
+        const nameEl = document.getElementById('vl-add-name');
+        if (nameEl) nameEl.value = opts.name || tags.label || '';
+        document.getElementById('vl-add-gender').value = opts.gender || tags.gender || '';
+        document.getElementById('vl-add-age').value = opts.age || tags.age || '';
+        document.getElementById('vl-add-style').value =
+            (opts.style && opts.style.length ? opts.style : tags.style).join(', ');
+        document.getElementById('vl-add-ref-text').value = opts.ref_text || '';
+        document.getElementById('vl-add-notes').value = opts.notes || '';
+        document.getElementById('vl-add-status').textContent = '正在检查音频…';
+        document.getElementById('vl-add-submit').disabled = true;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceLibraryAddModal')).show();
+        setTimeout(vhLibraryCheck, 80);
+    };
+
+    window.vhLibraryCheck = async function () {
+        const path = document.getElementById('vl-add-audio-path').value;
+        const ref = document.getElementById('vl-add-ref-text').value.trim();
+        const status = document.getElementById('vl-add-status');
+        const submit = document.getElementById('vl-add-submit');
+        if (!path) { status.innerHTML = '<span class="text-danger">没有音频路径</span>'; submit.disabled = true; return; }
+        status.textContent = '检查中…';
+        try {
+            const r = await API.post('/api/voice_library/check', {audio_path: path, ref_text: ref});
+            const bits = [];
+            if (r.duration) bits.push('时长 ' + Number(r.duration).toFixed(1) + 's');
+            if (r.sample_rate) bits.push('采样率 ' + r.sample_rate + 'Hz');
+            if (r.channels) bits.push(r.channels + ' 声道');
+            const cls = r.clone_ready ? 'text-success' : 'text-danger';
+            status.innerHTML = '<span class="' + cls + '"><i class="fas fa-' +
+                (r.clone_ready ? 'check' : 'times') + ' me-1"></i>' +
+                (r.clone_ready ? '可作为 clone 源' : '不能作为 clone 源') +
+                (bits.length ? ' · ' + escapeHtml(bits.join(' · ')) : '') + '</span>' +
+                ((r.warnings || []).length ? '<div class="text-warning small mt-1">' +
+                    r.warnings.map(w => escapeHtml(w)).join('<br>') + '</div>' : '');
+            submit.disabled = !r.clone_ready;
+        } catch (e) {
+            status.innerHTML = '<span class="text-danger">检查失败：' + escapeHtml(e.message || String(e)) + '</span>';
+            submit.disabled = true;
+        }
+    };
+
+    window.vhLibrarySubmit = async function () {
+        const opts = window._vlAddOpts || {};
+        const payload = {
+            audio_path: document.getElementById('vl-add-audio-path').value,
+            ref_text: document.getElementById('vl-add-ref-text').value.trim(),
+            name: document.getElementById('vl-add-name').value.trim(),
+            gender: document.getElementById('vl-add-gender').value,
+            age: document.getElementById('vl-add-age').value,
+            style: document.getElementById('vl-add-style').value,
+            notes: document.getElementById('vl-add-notes').value.trim(),
+            description: opts.description || '',
+            source: document.getElementById('vl-add-source').value || '',
+            license: '本书生成'
+        };
+        try {
+            const r = await API.post('/api/voice_library/add', payload);
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceLibraryAddModal')).hide();
+            toast(r.duplicate ? '已在库中，已更新标签' : '已入库：' + (r.name || payload.name), 'success');
+            if (typeof opts.onAdded === 'function') opts.onAdded(r);
+            load();
+        } catch (e) {
+            toast('入库失败：' + (e.message || String(e)), 'error');
+        }
+    };
+
+    window.vhLibraryAddFromDesign = function () {
+        const file = window._currentPreviewFile;
+        if (!file) { toast('先生成预览，再入库', 'warning'); return; }
+        const description = document.getElementById('design-description').value.trim();
+        vhLibraryAdd({
+            audio_path: 'designed_voices/' + file,
+            ref_text: document.getElementById('design-sample-text').value.trim(),
+            name: document.getElementById('design-voice-name').value.trim(),
+            description: description,
+            source: '音色设计'
+        });
+    };
+
+    window.vhLibraryAddFromVoice = async function (name) {
+        try {
+            const voices = await API.get('/api/voices');
+            const entry = (voices || []).find(v => v.name === name);
+            const cfg = (entry && entry.config) || {};
+            if (!cfg.ref_audio) { toast('该角色没有参考音频，无法入库', 'warning'); return; }
+            const description = cfg.description || cfg.character_style || cfg.default_style || '';
+            const tags = guessTags(description);
+            vhLibraryAdd({
+                audio_path: cfg.ref_audio,
+                ref_text: cfg.ref_text || '',
+                name: name + (tags.label ? '·' + tags.label : ''),
+                description: description,
+                source: '角色音色'
+            });
+        } catch (e) {
+            toast('读取角色音色失败：' + (e.message || String(e)), 'error');
+        }
+    };
+
+    window.vhLibraryAddFromChunk = async function (id) {
+        try {
+            const [chunks, voices] = await Promise.all([
+                API.get('/api/chunks'), API.get('/api/voices')]);
+            const chunk = (chunks || []).find(c => c.id === id);
+            if (!chunk) { toast('找不到该分段', 'warning'); return; }
+            const speaker = chunk.speaker || 'NARRATOR';
+            const entry = (voices || []).find(v => v.name === speaker);
+            const cfg = (entry && entry.config) || {};
+            const description = cfg.description || cfg.character_style || cfg.default_style || '';
+            const tags = guessTags(description);
+            const audioPath = cfg.ref_audio || chunk.audio_path;
+            const refText = cfg.ref_text || chunk.text || '';
+            if (!audioPath) { toast('该分段没有音频，角色也没有参考音', 'warning'); return; }
+            vhLibraryAdd({
+                audio_path: audioPath,
+                ref_text: refText,
+                name: speaker + (tags.label ? '·' + tags.label : ''),
+                description: description,
+                source: cfg.ref_audio ? '音频编辑·角色参考音' : '音频编辑·分段音频',
+                notes: cfg.ref_audio ? '来自 STEP 05，使用角色参考音' : '来自 STEP 05 分段音频'
+            });
+        } catch (e) {
+            toast('读取分段失败：' + (e.message || String(e)), 'error');
+        }
+    };
+
+    window.vhLibraryPick = async function (cb) {
+        window._vlPickCallback = cb;
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceLibraryPickModal')).show();
+        const list = document.getElementById('vl-pick-list');
+        list.innerHTML = '<div class="sfx-empty">加载中…</div>';
+        try {
+            const data = await API.get('/api/voice_library');
+            window._vlPickItems = data.items || [];
+            renderPick();
+        } catch (e) {
+            list.innerHTML = '<div class="sfx-empty text-danger">加载失败：' + escapeHtml(e.message || String(e)) + '</div>';
+        }
+    };
+
+    function renderPick() {
+        const list = document.getElementById('vl-pick-list');
+        if (!list) return;
+        const q = (document.getElementById('vl-pick-search').value || '').trim().toLowerCase();
+        const items = (window._vlPickItems || []).filter(it =>
+            !q || ((it.name || '') + ' ' + (it.tags || []).join(' ')).toLowerCase().includes(q));
+        if (!items.length) {
+            list.innerHTML = '<div class="sfx-empty">没有匹配的音色</div>';
+            return;
+        }
+        list.innerHTML = items.map(it => {
+            const meta = [it.site_label, (it.duration ? Number(it.duration).toFixed(1) + 's' : ''),
+                (it.tags || []).join(' / ')].filter(Boolean).join(' · ');
+            const disabled = !it.has_ref_text;
+            return '<div class="sfx-row' + (disabled ? ' opacity-50' : '') + '" data-id="' + it.id + '"' +
+                (disabled ? ' title="缺少参考文本，不能用于克隆"' : '') + '>' +
+                '<div class="sfx-main"><div class="sfx-name">' + escapeHtml(it.name) + '</div>' +
+                '<div class="sfx-meta">' + escapeHtml(meta) +
+                (disabled ? ' <span class="voice-badge warn">缺少参考文本</span>' : ' <span class="voice-badge ready">可克隆</span>') +
+                '</div></div></div>';
+        }).join('');
+        list.querySelectorAll('.sfx-row').forEach(row => {
+            if (row.classList.contains('opacity-50')) return;
+            row.addEventListener('click', function () {
+                const item = (window._vlPickItems || []).find(x => x.id === row.dataset.id);
+                if (!item) return;
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceLibraryPickModal')).hide();
+                if (typeof window._vlPickCallback === 'function') window._vlPickCallback(item);
+            });
+        });
+    }
+
+    window.vhLibraryPickForCard = function (btn) {
+        const card = btn.closest('.voice-card');
+        if (!card) return;
+        vhLibraryPick(function (item) {
+            const ref = card.querySelector('.ref-audio');
+            const text = card.querySelector('.ref-text');
+            if (ref) {
+                ref.value = item.abs_path || item.path;
+                ref.dispatchEvent(new Event('input', {bubbles: true}));
+                ref.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+            if (text) {
+                text.value = item.ref_text || '';
+                text.dispatchEvent(new Event('input', {bubbles: true}));
+                text.dispatchEvent(new Event('change', {bubbles: true}));
+            }
+            const sel = card.querySelector('.designed-voice-select');
+            if (sel) {
+                const opt = Array.from(sel.options).find(o => o.value === '__manual__');
+                if (opt) sel.value = '__manual__';
+            }
+            if (typeof debouncedSaveVoices === 'function') debouncedSaveVoices();
+            toast('已选择音色：' + item.name, 'success');
+        });
+    };
+
+    window.vhLibraryPickForEdit = function () {
+        vhLibraryPick(function (item) {
+            const ref = document.getElementById('ve-ref-audio');
+            const text = document.getElementById('ve-ref-text');
+            if (ref) ref.value = item.abs_path || item.path;
+            if (text) text.value = item.ref_text || '';
+            toast('已选择音色：' + item.name, 'success');
+        });
+    };
+
+    window.vhLibraryDelete = async function (id, name) {
+        if (!window.confirm('从音色库删除“' + (name || '') + '”？')) return;
+        try {
+            const res = await fetch('/api/voice_library/' + encodeURIComponent(id), {method: 'DELETE'});
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.detail || '删除失败');
+            }
+            toast('已删除', 'success');
+            load();
+        } catch (e) {
+            toast('删除失败：' + (e.message || String(e)), 'error');
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const q = document.getElementById('vl-pick-search');
+        if (q) q.addEventListener('input', renderPick);
     });
 })();

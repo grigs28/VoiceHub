@@ -813,9 +813,13 @@
                                     <option value="">-- None --</option>
                                 </select>
                             </div>
-                            <div class="col-md-2">
-                                <button class="btn btn-success w-100" onclick="saveDesignedVoice()">
+                            <div class="col-md-3 d-flex gap-2">
+                                <button class="btn btn-success flex-grow-1" onclick="saveDesignedVoice()">
                                     <i class="fas fa-save me-1"></i>Save Voice
+                                </button>
+                                <button class="btn btn-outline-primary" onclick="vhLibraryAddFromDesign()"
+                                        title="把当前设计音色加入资源库音色">
+                                    <i class="fas fa-box-archive me-1"></i>入库
                                 </button>
                             </div>
                         </div>
@@ -2261,7 +2265,13 @@ sudo update-ca-certificates</pre>
                     <div class="row g-2 mt-1" id="ve-clone-group">
                         <div class="col-md-7">
                             <label class="form-label">参考音频路径</label>
-                            <input type="text" class="form-control form-control-sm" id="ve-ref-audio">
+                            <div class="input-group input-group-sm">
+                                <input type="text" class="form-control form-control-sm" id="ve-ref-audio">
+                                <button class="btn btn-outline-secondary" type="button"
+                                        onclick="vhLibraryPickForEdit()" title="从资源库音色选择">
+                                    <i class="fas fa-box-archive me-1"></i>音色库
+                                </button>
+                            </div>
                         </div>
                         <div class="col-md-5">
                             <label class="form-label">参考文本</label>
@@ -2282,6 +2292,89 @@ sudo update-ca-certificates</pre>
                     <button type="button" class="btn btn-outline-primary me-auto" id="ve-regenerate" onclick="vhRegenerateVoice()">重新生成音色</button>
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
                     <button type="button" class="btn btn-primary" onclick="vhSaveVoiceEdit()">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="voiceLibraryAddModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">入库到资源库音色</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="vl-add-audio-path">
+                    <input type="hidden" id="vl-add-source">
+                    <div class="row g-2">
+                        <div class="col-md-8">
+                            <label class="form-label">中文名称</label>
+                            <input type="text" class="form-control form-control-sm" id="vl-add-name"
+                                   placeholder="例如：中年男声·说书人">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">性别</label>
+                            <select class="form-select form-select-sm" id="vl-add-gender">
+                                <option value="">—</option>
+                                <option value="male">男声</option>
+                                <option value="female">女声</option>
+                                <option value="group">群声</option>
+                                <option value="other">其他</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">年龄</label>
+                            <select class="form-select form-select-sm" id="vl-add-age">
+                                <option value="">—</option>
+                                <option value="child">童声</option>
+                                <option value="young">青年</option>
+                                <option value="middle">中年</option>
+                                <option value="old">老年</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label">风格标签（逗号分隔）</label>
+                        <input type="text" class="form-control form-control-sm" id="vl-add-style"
+                               placeholder="说书人, 醇厚, 中速">
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label">参考文本（必须与音频逐字一致）</label>
+                        <textarea class="form-control form-control-sm" id="vl-add-ref-text" rows="2"></textarea>
+                    </div>
+                    <div class="mt-2">
+                        <label class="form-label">备注</label>
+                        <input type="text" class="form-control form-control-sm" id="vl-add-notes">
+                    </div>
+                    <div class="mt-2 small" id="vl-add-status">正在检查音频…</div>
+                    <div class="form-text">入库后为全局共享，所有用户都可使用；只存音频和参考文本，不绑定模型。</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" onclick="vhLibraryCheck()">
+                        <i class="fas fa-stethoscope me-1"></i>重新检查
+                    </button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" id="vl-add-submit"
+                            onclick="vhLibrarySubmit()" disabled>
+                        <i class="fas fa-box-archive me-1"></i>入库
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="voiceLibraryPickModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">从资源库选择音色</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="search" class="form-control form-control-sm mb-2" id="vl-pick-search"
+                           placeholder="搜索音色名称 / 标签">
+                    <div id="vl-pick-list" class="d-flex flex-column gap-1"></div>
                 </div>
             </div>
         </div>

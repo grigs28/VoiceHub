@@ -1141,6 +1141,7 @@
                                 ${config.alias_of ? `<span class="badge bg-info" title="Alias of ${escapeHtml(config.alias_of)}">${escapeHtml(config.alias_of)}</span>` : ''}
                             </h5>
                             ${(config.description || config.character_style || config.ref_audio || config.adapter_id || (config.type && config.type !== 'custom') || voice.synthetic) ? `<button type="button" class="btn btn-sm btn-outline-secondary voice-card-edit" onclick="vhOpenVoiceEdit('${escapeHtml(voice.name)}')">编辑</button>` : ''}
+                            ${config.ref_audio ? `<button type="button" class="btn btn-sm btn-outline-primary ms-1" onclick="vhLibraryAddFromVoice('${escapeHtml(voice.name)}')" title="把当前角色参考音加入资源库音色"><i class="fas fa-box-archive me-1"></i>入库</button>` : ''}
                         </div>
                         <div class="row">
                             <div class="col-md-3">
@@ -1241,6 +1242,7 @@
                                         </div>
                                         <div class="col-auto">
                                             <button class="btn btn-sm btn-outline-primary" onclick="uploadCloneVoice(this)" title="Upload audio file"><i class="fas fa-upload"></i> Upload</button>
+                                            <button class="btn btn-sm btn-outline-secondary" onclick="vhLibraryPickForCard(this)" title="从资源库音色选择"><i class="fas fa-box-archive"></i> 音色库</button>
                                             <input type="file" class="clone-voice-file-input" accept=".wav,.mp3,.flac,.ogg" style="display:none" onchange="handleCloneVoiceUpload(this)">
                                         </div>
                                     </div>
@@ -1922,7 +1924,8 @@
                          </div>` :
                         `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>` +
                         `<button class="btn btn-sm btn-outline-secondary ms-1" id="chunk-adjust-btn-${chunk.id}"` +
-                        ` onclick="vhToggleChunkAdjust(this, ${chunk.id})" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>`;
+                        ` onclick="vhToggleChunkAdjust(this, ${chunk.id})" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>` +
+                        `<button class="btn btn-sm btn-outline-secondary ms-1" onclick="vhLibraryAddFromChunk(${chunk.id})" title="把该角色参考音加入资源库音色"><i class="fas fa-box-archive"></i> 入库</button>`;
 
                     return `
                         <tr data-id="${chunk.id}" class="chunk-row" onclick="vhSelectChunkRow(event, ${chunk.id})">
