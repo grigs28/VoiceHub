@@ -665,6 +665,15 @@
                                 style="max-width:260px;" onchange="vhChapterPickerChange(this, 4)"></select>
                         <button type="button" class="btn btn-sm btn-secondary" onclick="vhOpenChapterDrawer(4)">选择章节…</button>
                         <span class="vh-range-info" id="vh-range-info-4"></span>
+                        <select class="form-select form-select-sm" id="voice-status-filter"
+                                style="max-width:160px;" onchange="vhVoicePage = 0; vhRenderVoicesPage()"
+                                title="按音色生成状态筛选角色">
+                            <option value="">全部状态</option>
+                            <option value="issues">未生成或出错</option>
+                            <option value="pending">未生成</option>
+                            <option value="error">出错</option>
+                            <option value="ready">已生成</option>
+                        </select>
                         <button type="button" class="btn btn-sm btn-secondary ms-auto vh-tts-settings-btn" onclick="vhOpenTtsSettings()"
                                 title="TTS 模型、设计模型、每批角色数与并发数">
                             <i class="fas fa-sliders"></i>
@@ -678,15 +687,6 @@
                         <input type="search" class="form-control form-control-sm" id="voice-search"
                                placeholder="搜索角色名" style="max-width:240px;"
                                oninput="vhVoicePage = 0; vhRenderVoicesPage()">
-                        <select class="form-select form-select-sm" id="voice-status-filter"
-                                style="max-width:160px;" onchange="vhVoicePage = 0; vhRenderVoicesPage()"
-                                title="按音色生成状态筛选角色">
-                            <option value="">全部状态</option>
-                            <option value="issues">未生成或出错</option>
-                            <option value="pending">未生成</option>
-                            <option value="error">出错</option>
-                            <option value="ready">已生成</option>
-                        </select>
                         <select class="form-select form-select-sm" id="voice-page-size"
                                 style="max-width:110px;" onchange="vhVoicePage = 0; vhRenderVoicesPage()">
                             <option value="20" selected>20 / 页</option>
