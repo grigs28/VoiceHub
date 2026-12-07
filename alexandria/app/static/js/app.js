@@ -1957,6 +1957,20 @@
             }
             const chapter = group.chapter;
             const draft = vhDraftFor(chapter, group.chunks);
+            // 保存前把当前可见行里还没触发 change 的输入同步进草稿
+            document.querySelectorAll('#chunks-table-body .chunk-row').forEach(row => {
+                const id = parseInt(row.dataset.id, 10);
+                const chunk = draft.chunks.find(c => c.id === id);
+                if (!chunk) return;
+                const text = row.querySelector('.chunk-text');
+                const instruct = row.querySelector('.chunk-instruct');
+                const model = row.querySelector('.chunk-model-select');
+                const pause = row.querySelector('.chunk-pause-after');
+                if (text) chunk.text = text.value;
+                if (instruct) chunk.instruct = instruct.value;
+                if (model) chunk.model = model.value;
+                if (pause) chunk.pause_after = pause.value === '' ? null : parseInt(pause.value, 10);
+            });
             const payload = draft.chunks.map(c => ({
                 id: c.id > 0 ? c.id : null,
                 speaker: c.speaker || '',
