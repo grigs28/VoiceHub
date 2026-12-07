@@ -60,7 +60,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.22"
+APP_VERSION = "0.2.23"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4174,6 +4174,10 @@ async def merge_asset_audio(kind: str):
     raise HTTPException(status_code=404, detail="未上传")
 
 
+class AuditionFilesRequest(BaseModel):
+    files: List[str] = []
+
+
 @app.get("/api/auditions")
 async def list_auditions():
     """列出音色设计/章节名试听文件（designed_voices/audition_*.mp3）。"""
@@ -4205,6 +4209,51 @@ async def list_auditions():
             "duration": duration,
         })
     return {"files": items}
+
+
+def _audition_path(name):
+    base = os.path.basename(name or "")
+    if not (base.startswith("audition_") and base.lower().endswith(".mp3")):
+        raise HTTPException(status_code=400, detail="非法试听文件名")
+    path = _safe_join(DESIGNED_VOICES_DIR, base)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="试听文件不存在")
+    return path
+
+
+@app.post("/api/auditions/delete")
+async def delete_auditions(request: AuditionFilesRequest):
+    removed = 0
+    for name in request.files or []:
+        try:
+            path = _audition_path(name)
+            os.remove(path)
+            removed += 1
+        except HTTPException:
+            continue
+        except OSError:
+            pass
+    _log_event("media", f"删除试听文件：{removed} 个")
+    return {"status": "ok", "deleted": removed}
+
+
+@app.post("/api/auditions/download")
+async def download_auditions(request: AuditionFilesRequest):
+    if not request.files:
+        raise HTTPException(status_code=400, detail="未选择试听文件")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in request.files:
+            try:
+                path = _audition_path(name)
+            except HTTPException:
+                continue
+            zf.write(path, arcname=os.path.basename(path))
+    data = buf.getvalue()
+    if not data:
+        raise HTTPException(status_code=404, detail="选中的试听文件不存在")
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="voicehub-auditions.zip"'})
 
 
 class MergedAudioFilesRequest(BaseModel):

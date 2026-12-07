@@ -6,6 +6,8 @@
     let auditionData = null;
     let activeUrl = '';
     let currentTab = 'playlist';
+    let carousel = false;
+    let carouselIndex = 0;
 
     function rate() {
         try {
@@ -65,6 +67,8 @@
         const title = escapeHtml(item.filename || '试听');
         const meta = [fmtDuration(item.duration), fmtSize(item.size)].filter(Boolean).join(' · ');
         return '<div class="merged-audio-row" data-url="' + url + '" data-title="' + title + '">' +
+            '<input type="checkbox" class="form-check-input merged-audio-select" data-filename="' +
+                escapeHtml(item.filename || '') + '">' +
             '<button type="button" class="merged-audio-play" data-play="1" title="播放/暂停">' +
                 '<i class="fas fa-play"></i></button>' +
             '<div class="merged-audio-main">' +
@@ -78,7 +82,41 @@
         '</div>';
     }
 
+    function carouselRows() {
+        return Array.from(document.querySelectorAll('#merged-audio-list .merged-audio-row'))
+            .map(row => ({url: row.dataset.url, title: row.dataset.title || '音频'}))
+            .filter(item => item.url);
+    }
+
+    function updateCarouselButton() {
+        const btn = document.getElementById('merged-carousel');
+        if (!btn) return;
+        const hasRows = carouselRows().length > 0;
+        btn.disabled = !hasRows;
+        btn.innerHTML = '<i class="fas fa-' + (carousel ? 'stop' : 'repeat') + ' me-1"></i>' +
+            (carousel ? '停止轮播' : '轮播');
+    }
+
+    function stopCarousel() {
+        carousel = false;
+        updateCarouselButton();
+    }
+
+    window.vhMergedToggleCarousel = function () {
+        if (carousel) {
+            stopCarousel();
+            return;
+        }
+        const rows = carouselRows();
+        if (!rows.length) return;
+        carousel = true;
+        carouselIndex = 0;
+        updateCarouselButton();
+        play(rows[0].url, rows[0].title);
+    };
+
     function render() {
+        if (carousel) stopCarousel();
         const list = document.getElementById('merged-audio-list');
         const now = document.getElementById('merged-audio-now');
         if (!list) return;
@@ -105,6 +143,7 @@
             ? '共 ' + rows.length + ' 个' + (currentTab === 'audition' ? '试听文件' : '可播放文件')
             : '';
         updateSelection();
+        updateCarouselButton();
         highlight();
     }
 
@@ -138,7 +177,7 @@
 
     function selectedFiles() {
         const list = document.getElementById('merged-audio-list');
-        if (!list || currentTab !== 'playlist') return [];
+        if (!list) return [];
         return Array.from(list.querySelectorAll('.merged-audio-select:checked'))
             .map(c => c.dataset.filename).filter(Boolean);
     }
@@ -149,7 +188,7 @@
         const all = document.getElementById('merged-select-all');
         if (all) {
             all.checked = boxes.length > 0 && files.length === boxes.length;
-            all.disabled = currentTab !== 'playlist' || boxes.length === 0;
+            all.disabled = boxes.length === 0;
         }
         const del = document.getElementById('merged-delete-selected');
         const dl = document.getElementById('merged-download-selected');
@@ -157,6 +196,7 @@
         if (dl) dl.disabled = !files.length;
         const info = document.getElementById('merged-selection-info');
         if (info) info.textContent = files.length ? '已选 ' + files.length + ' 个' : '';
+        updateCarouselButton();
     }
 
     window.vhMergedAudioTab = function (tab) {
@@ -174,7 +214,9 @@
         if (!files.length) return;
         if (!window.confirm('删除选中的 ' + files.length + ' 个音频文件？')) return;
         try {
-            await API.post('/api/merged_audio/delete', {files});
+            const endpoint = currentTab === 'audition'
+                ? '/api/auditions/delete' : '/api/merged_audio/delete';
+            await API.post(endpoint, {files});
             await load();
         } catch (e) {
             alert('删除失败：' + e.message);
@@ -185,7 +227,9 @@
         const files = selectedFiles();
         if (!files.length) return;
         try {
-            const res = await fetch('/api/merged_audio/download', {
+            const endpoint = currentTab === 'audition'
+                ? '/api/auditions/download' : '/api/merged_audio/download';
+            const res = await fetch(endpoint, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({files})
@@ -262,7 +306,14 @@
         if (audio) {
             audio.addEventListener('play', highlight);
             audio.addEventListener('pause', highlight);
-            audio.addEventListener('ended', highlight);
+            audio.addEventListener('ended', function () {
+                highlight();
+                if (!carousel) return;
+                const rows = carouselRows();
+                if (!rows.length) { stopCarousel(); return; }
+                carouselIndex = (carouselIndex + 1) % rows.length;
+                play(rows[carouselIndex].url, rows[carouselIndex].title);
+            });
             audio.addEventListener('loadedmetadata', function () {
                 audio.playbackRate = rate();
                 applyPitch(audio);

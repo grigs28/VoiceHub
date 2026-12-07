@@ -104,10 +104,6 @@
     color: var(--muted);
 }
 
-.merged-tab-audition .merged-audio-toolbar,
-.merged-tab-audition .merged-audio-select {
-    display: none;
-}
 .merged-audio-select {
     flex: 0 0 auto;
 }
