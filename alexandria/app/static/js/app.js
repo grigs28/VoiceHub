@@ -1315,9 +1315,10 @@
 
         let vhVoiceDirty = false;
 
-        async function loadVoices() {
+        async function loadVoices(options = {}) {
+            const auto = !!options.auto;
             // 旁路缓存不阻塞角色列表：先拿 voices 渲染，缓存完成后按需补刷新。
-            const cachesReady = (async () => {
+            const cachesReady = auto ? Promise.resolve() : (async () => {
                 try {
                     window._designedVoicesCache = await API.get('/api/voice_design/list');
                 } catch (e) { /* ignore if designer not available */ }
@@ -1334,16 +1335,20 @@
             }
             const selected = CHAPTERS.filter(c => c.selected).map(c => c.index);
             const allSelected = !CHAPTERS.length || selected.length === CHAPTERS.length;
-            const namesPromise = API.get('/api/voices?names_only=1').catch(() => []);
+            const namesPromise = auto
+                ? Promise.resolve(window._voicesNames || [])
+                : API.get('/api/voices?names_only=1').catch(() => []);
             const voicesUrl = (!allSelected && selected.length)
                 ? '/api/voices?chapters=' + selected.join(',')
                 : '/api/voices';
             const voices = await API.get(voicesUrl);
             VH_VOICES = voices;
             // 别名下拉需要全书角色名，不受章节筛选影响
-            window._voicesNames = await namesPromise;
-            if (!window._voicesNames || !window._voicesNames.length) {
-                window._voicesNames = voices.map(v => v.name);
+            if (!auto || !window._voicesNames || !window._voicesNames.length) {
+                window._voicesNames = await namesPromise;
+                if (!window._voicesNames || !window._voicesNames.length) {
+                    window._voicesNames = voices.map(v => v.name);
+                }
             }
             const toolbar = document.getElementById('voice-toolbar');
             if (toolbar) toolbar.style.display = voices.length ? '' : 'none';
@@ -1352,17 +1357,41 @@
                     '<div class="alert alert-info">当前章节范围没有识别到角色。</div>';
                 return;
             }
-            vhVoicePage = 0;
+            if (!options.preservePage) vhVoicePage = 0;
             vhRenderVoicesPage();
 
             // If any voice has no saved config, save defaults immediately
-            if (voices.some(v => !v.config || Object.keys(v.config).length === 0)) {
+            if (!auto && voices.some(v => !v.config || Object.keys(v.config).length === 0)) {
                 debouncedSaveVoices();
             }
             cachesReady.then(() => {
                 if (!vhVoiceDirty && VH_VOICES.length) vhRenderVoicesPage();
             });
         }
+
+        // STEP 04 自动刷新：音色生成运行期间轮询，结束后再刷一次
+        let vhLastPersonaRunning = false;
+        async function vhVoicesAutoRefresh() {
+            if (typeof VH_STEP === 'undefined' || VH_STEP !== 4) return;
+            const tab = document.getElementById('voices-tab');
+            if (!tab || tab.style.display === 'none') return;
+            if (vhVoiceDirty) return;
+            const active = document.activeElement;
+            if (active && active.closest && active.closest('#voices-list')
+                && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) {
+                return;
+            }
+            try {
+                const st = await API.get('/api/status/persona');
+                const running = !!st.running;
+                if (running || vhLastPersonaRunning) {
+                    await loadVoices({auto: true, preservePage: true});
+                    if (typeof vhUpdateStepHead === 'function') vhUpdateStepHead();
+                }
+                vhLastPersonaRunning = running;
+            } catch (e) { /* ignore */ }
+        }
+        setInterval(vhVoicesAutoRefresh, 3000);
 
         function vhVoicePageSize() {
             const el = document.getElementById('voice-page-size');
