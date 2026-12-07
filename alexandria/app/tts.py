@@ -994,12 +994,14 @@ class TTSEngine:
 
     # ── Core generation methods ──────────────────────────────────
 
-    def generate_custom_voice(self, text, instruct_text, speaker, voice_config, output_path):
+    def generate_custom_voice(self, text, instruct_text, speaker, voice_config, output_path,
+                              model=None):
         """Generate audio using CustomVoice model. Returns True on success."""
         if self._mode == "gateway":
             try:
                 return self._gateway_speak(
-                    text, instruct_text, speaker, voice_config.get(speaker, {}), output_path)
+                    text, instruct_text, speaker, voice_config.get(speaker, {}), output_path,
+                    model=model)
             except Exception as e:
                 print(f"Gateway custom 失败: {e}")
                 return False
@@ -1012,12 +1014,13 @@ class TTSEngine:
             return self._external_generate_custom(text, instruct_text, speaker, voice_config, output_path)
 
     def generate_clone_voice(self, text, speaker, voice_config, output_path,
-                             instruct_text=""):
+                             instruct_text="", model=None):
         """Generate audio using voice cloning. Returns True on success."""
         if self._mode == "gateway":
             try:
                 return self._gateway_speak(
-                    text, instruct_text, speaker, voice_config.get(speaker, {}), output_path)
+                    text, instruct_text, speaker, voice_config.get(speaker, {}), output_path,
+                    model=model)
             except Exception as e:
                 print(f"Gateway clone 失败: {e}")
                 return False
@@ -1053,18 +1056,20 @@ class TTSEngine:
             return "chinese"
         return lang
 
-    def _gateway_ensure_model(self):
+    def _gateway_ensure_model(self, model=None):
+        target = (model or self._gateway_model or "").strip() or self._gateway_model
         with self._gateway_lock:
-            if self._gateway_loaded == self._gateway_model:
-                return
-            print(f"TTS gateway: loading model {self._gateway_model} ...")
-            r = self._gateway_post("/api/load", {"model": self._gateway_model},
+            if self._gateway_loaded == target:
+                return target
+            print(f"TTS gateway: loading model {target} ...")
+            r = self._gateway_post("/api/load", {"model": target},
                                    timeout=900)
             if r.status_code != 200:
                 raise RuntimeError(f"网关加载模型失败: {r.status_code} {r.text[:300]}")
-            self._gateway_loaded = self._gateway_model
+            self._gateway_loaded = target
+            return target
 
-    def _gateway_register_clone(self, speaker, voice_data):
+    def _gateway_register_clone(self, speaker, voice_data, model=None):
         ref = self._imagehub_ref_path(voice_data.get("ref_audio"))
         ref_text = (voice_data.get("ref_text") or "").strip()
         if not ref:
@@ -1075,15 +1080,16 @@ class TTSEngine:
         with open(ref, "rb") as f:
             raw = f.read()
         key = hashlib.sha256(raw).hexdigest()
+        target = (model or self._gateway_model).strip() or self._gateway_model
         with self._gateway_voice_lock:
             cached = self._gateway_voice_ids.get(key)
             if cached:
                 return cached
-            self._gateway_ensure_model()
+            self._gateway_ensure_model(target)
             files = {"file": (os.path.basename(ref), raw, "audio/wav")}
             r = self._gateway_post(
                 "/api/voices/clone",
-                {"model": self._gateway_model, "name": speaker, "ref_text": ref_text},
+                {"model": target, "name": speaker, "ref_text": ref_text},
                 files=files, timeout=300)
             if r.status_code != 200:
                 raise RuntimeError(f"网关注册克隆音色失败: {r.status_code} {r.text[:300]}")
@@ -1093,22 +1099,23 @@ class TTSEngine:
             self._gateway_voice_ids[key] = voice_id
             return voice_id
 
-    def _gateway_speak(self, text, instruct_text, speaker, voice_data, output_path):
-        self._gateway_ensure_model()
+    def _gateway_speak(self, text, instruct_text, speaker, voice_data, output_path, model=None):
+        target = (model or self._gateway_model).strip() or self._gateway_model
+        self._gateway_ensure_model(target)
         payload = {
-            "model": self._gateway_model,
+            "model": target,
             "text": text,
             "language": self._gateway_language(),
         }
         instruct = (instruct_text or voice_data.get("default_style")
                     or voice_data.get("character_style") or "").strip()
         if voice_data.get("type") == "clone":
-            payload["voice_id"] = self._gateway_register_clone(speaker, voice_data)
+            payload["voice_id"] = self._gateway_register_clone(speaker, voice_data, model=target)
         elif voice_data.get("type") == "design":
-            payload["voice_id"] = self._gateway_register_design(speaker, voice_data)
+            payload["voice_id"] = self._gateway_register_design(speaker, voice_data, model=target)
         # CosyVoice3 worker 当前带 instruct 会 500（ImageHub 侧问题，待协调）；
         # VoiceHub 先不发 instruct，避免整章渲染失败。
-        if instruct and self._gateway_model != "cosyvoice3":
+        if instruct and target != "cosyvoice3":
             payload["instruct"] = instruct
         r = self._gateway_post("/api/speak", payload)
         if r.status_code != 200:
@@ -1117,18 +1124,19 @@ class TTSEngine:
             f.write(r.content)
         return True
 
-    def _gateway_register_design(self, speaker, voice_data):
-        key = "design:" + speaker + ":" + (voice_data.get("description") or "")
+    def _gateway_register_design(self, speaker, voice_data, model=None):
+        target = (model or self._gateway_model).strip() or self._gateway_model
+        key = "design:" + target + ":" + speaker + ":" + (voice_data.get("description") or "")
         with self._gateway_voice_lock:
             cached = self._gateway_voice_ids.get(key)
             if cached:
                 return cached
-            self._gateway_ensure_model()
+            self._gateway_ensure_model(target)
             description = (voice_data.get("description") or "").strip()
             if not description:
                 raise RuntimeError(f"设计音色 '{speaker}' 缺少描述")
             r = self._gateway_post("/api/voices/design", {
-                "model": self._gateway_model,
+                "model": target,
                 "description": description,
                 "text": voice_data.get("ref_text") or "你好。",
                 "name": speaker,
@@ -1262,15 +1270,12 @@ class TTSEngine:
             return r.content
         raise RuntimeError("当前 TTS 模式不支持两阶段音色预览")
 
-    def _gateway_generate_design(self, description, sample_text, language=None, seed=-1):
-        design_model = self._design_model or self._gateway_model
+    def _gateway_generate_design(self, description, sample_text, language=None, seed=-1, model=None):
+        design_model = (model or self._design_model or self._gateway_model).strip() or self._gateway_model
         if design_model == self._gateway_model:
-            self._gateway_ensure_model()
+            self._gateway_ensure_model(design_model)
         else:
-            r = self._gateway_post("/api/load", {"model": design_model}, timeout=900)
-            if r.status_code != 200:
-                raise RuntimeError(
-                    f"网关加载设计模型失败: {r.status_code} {r.text[:300]}")
+            self._gateway_ensure_model(design_model)
         r = self._gateway_post("/api/voices/design", {
             "model": design_model,
             "description": description,
@@ -1283,7 +1288,7 @@ class TTSEngine:
             raise RuntimeError("网关没有返回设计音色 ID")
         voice_id = self._resolve_gateway_voice_id(voice_id, sample_text)
         r = self._gateway_post("/api/speak", {
-            "model": self._gateway_model,
+            "model": design_model,
             "text": sample_text,
             "language": self._gateway_language(language),
             "voice_id": voice_id,
@@ -1303,7 +1308,8 @@ class TTSEngine:
             sr = 24000
         return path, sr
 
-    def generate_voice(self, text, instruct_text, speaker, voice_config, output_path):
+    def generate_voice(self, text, instruct_text, speaker, voice_config, output_path,
+                       model=None):
         """Generate audio using the appropriate method based on voice type config."""
         voice_data = voice_config.get(speaker)
         if not voice_data:
@@ -1315,22 +1321,25 @@ class TTSEngine:
             members = [m for m in duo if m and m != speaker and voice_config.get(m)]
             if len(members) >= 2:
                 return self.generate_duo_voice(
-                    text, instruct_text, speaker, voice_config, output_path, members)
+                    text, instruct_text, speaker, voice_config, output_path, members,
+                    model=model)
 
         voice_type = voice_data.get("type", "custom")
 
         if voice_type == "clone":
             return self.generate_clone_voice(
-                text, speaker, voice_config, output_path, instruct_text)
+                text, speaker, voice_config, output_path, instruct_text, model=model)
         elif voice_type in ("lora", "builtin_lora"):
             return self.generate_lora_voice(text, instruct_text, voice_data, output_path)
         elif voice_type == "design":
-            return self.generate_design_voice(text, instruct_text, voice_data, output_path)
+            return self.generate_design_voice(text, instruct_text, voice_data, output_path,
+                                              model=model)
         else:
-            return self.generate_custom_voice(text, instruct_text, speaker, voice_config, output_path)
+            return self.generate_custom_voice(text, instruct_text, speaker, voice_config,
+                                              output_path, model=model)
 
     def generate_duo_voice(self, text, instruct_text, speaker, voice_config,
-                           output_path, members):
+                           output_path, members, model=None):
         """双人合说：分别用每个成员的音色渲染，再按延迟/音量混成一条。"""
         voice_data = voice_config.get(speaker) or {}
         try:
@@ -1348,7 +1357,8 @@ class TTSEngine:
             for i, member in enumerate(members):
                 tmp = f"{output_path}.duo{i}.wav"
                 temps.append(tmp)
-                ok = self.generate_voice(text, instruct_text, member, voice_config, tmp)
+                ok = self.generate_voice(text, instruct_text, member, voice_config, tmp,
+                                         model=model)
                 if not ok or not os.path.exists(tmp):
                     print(f"Duo: member '{member}' failed, skipping")
                     continue
@@ -1386,7 +1396,7 @@ class TTSEngine:
 
     # ── Voice design generation ──────────────────────────────────
 
-    def generate_voice_design(self, description, sample_text, language=None, seed=-1):
+    def generate_voice_design(self, description, sample_text, language=None, seed=-1, model=None):
         """Generate a voice from a text description using the VoiceDesign model.
 
         Args:
@@ -1403,7 +1413,7 @@ class TTSEngine:
         """
         if self._mode == "gateway":
             return self._gateway_generate_design(
-                description, sample_text, language=language, seed=seed)
+                description, sample_text, language=language, seed=seed, model=model)
         if self._mode == "imagehub":
             return self._imagehub_generate_design(
                 description, sample_text, language=language, seed=seed)
@@ -1448,7 +1458,7 @@ class TTSEngine:
 
         return wav_path, sr
 
-    def generate_design_voice(self, text, instruct_text, voice_data, output_path):
+    def generate_design_voice(self, text, instruct_text, voice_data, output_path, model=None):
         """Generate audio using VoiceDesign model with combined description + instruct.
 
         The voice_data 'description' field provides the base voice identity,
@@ -1469,7 +1479,8 @@ class TTSEngine:
             print("Warning: Design voice has no description or instruct. Using generic.")
             description = "A clear, natural speaking voice"
 
-        wav_path, sr = self.generate_voice_design(description=description, sample_text=text)
+        wav_path, sr = self.generate_voice_design(description=description, sample_text=text,
+                                                  model=model)
         shutil.copy2(wav_path, output_path)
         return True
 

@@ -1845,6 +1845,96 @@
             renderEditorChunks(editorAllChunks, editorFilteredChunks, true);
         }
 
+        const VH_MODEL_LABELS = {
+            'qwen3-tts': 'Qwen3-TTS',
+            cosyvoice3: 'CosyVoice3 0.5B',
+            indextts2: 'IndexTTS2 1.5B',
+            moss: 'MOSS-TTS 1.7B',
+            moss15: 'MOSS-TTS v1.5 4B',
+            'moss15-q8': 'MOSS-TTS v1.5 Q8',
+            'moss15-q6': 'MOSS-TTS v1.5 Q6',
+            'moss15-q4': 'MOSS-TTS v1.5 Q4',
+            'moss15-8b': 'MOSS-TTS v1.5 8B'
+        };
+        const VH_MODEL_FALLBACK = Object.keys(VH_MODEL_LABELS).map(id => ({id}));
+
+        function vhChunkModelOptionsHtml(current) {
+            const models = (window._chunkModels && window._chunkModels.length)
+                ? window._chunkModels : VH_MODEL_FALLBACK;
+            const cur = current || '';
+            let html = '<option value="">默认（当前模型）</option>';
+            html += models.map(m => {
+                const id = m.id || m;
+                const label = VH_MODEL_LABELS[id] || id;
+                return '<option value="' + escapeHtml(id) + '"' +
+                    (id === cur ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+            }).join('');
+            if (cur && !models.some(m => (m.id || m) === cur)) {
+                html += '<option value="' + escapeHtml(cur) + '" selected>' +
+                    escapeHtml(cur) + '</option>';
+            }
+            return html;
+        }
+
+        async function vhLoadChunkModels() {
+            if (window._chunkModelsLoaded) return;
+            try {
+                const data = await API.get('/api/tts/models');
+                window._chunkModels = (data.models || []).filter(m => !m.design_only);
+            } catch (e) {
+                window._chunkModels = [];
+            }
+            window._chunkModelsLoaded = true;
+            document.querySelectorAll('.chunk-model-select').forEach(sel => {
+                const cur = sel.value;
+                sel.innerHTML = vhChunkModelOptionsHtml(cur);
+            });
+        }
+
+        window.vhSetChunkModel = async (id, value) => {
+            try {
+                await API.post(`/api/chunks/${id}`, {model: value});
+                showToast(value ? ('模型已切换：' + (VH_MODEL_LABELS[value] || value))
+                                : '已恢复默认模型，需重新生成', 'info');
+                await loadChunks(false);
+            } catch (e) {
+                showToast('保存模型失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
+        window.vhSaveChunkModels = async () => {
+            const updates = {};
+            document.querySelectorAll('#chunks-table-body .chunk-row').forEach(row => {
+                const id = parseInt(row.dataset.id, 10);
+                const sel = row.querySelector('.chunk-model-select');
+                if (!Number.isNaN(id) && sel) updates[id] = sel.value || '';
+            });
+            if (!Object.keys(updates).length) { showToast('本页没有可保存的分段', 'warning'); return; }
+            try {
+                const r = await API.post('/api/chunks/models', {updates});
+                showToast(`模型设置已保存：${r.changed || 0} 段有变化`, 'success');
+                await loadChunks(false);
+            } catch (e) {
+                showToast('保存设置失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
+        window.vhResetCurrentChapter = async () => {
+            const group = editorPageGroups[editorPage];
+            const chapter = group ? group.chapter : null;
+            if (chapter == null) { showToast('当前没有可重置的章节', 'warning'); return; }
+            if (!await showConfirm(`重置第 ${chapter} 章的全部分段音频？旧音频会被删除，状态变为 pending。`)) return;
+            try {
+                const r = await API.post(`/api/chapters/${chapter}/reset`, {});
+                showToast(`第 ${chapter} 章已重置：${r.reset || 0} 段`, 'success');
+                await loadChunks(false);
+            } catch (e) {
+                showToast('重置失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
+        vhLoadChunkModels();
+
         function renderEditorChunks(allChunks, chunks, forceFullRedraw = false) {
             const tbody = document.getElementById('chunks-table-body');
             if (!tbody) return;
@@ -1942,7 +2032,14 @@
                                     <input type="number" class="form-control form-control-sm chunk-pause-after" style="width:80px;" value="${chunk.pause_after ?? ''}" placeholder="default" min="0" step="50" onchange="updateChunk(${chunk.id}, 'pause_after', this.value === '' ? null : parseInt(this.value))">
                                 </div>
                             </td>
-                            <td><span class="badge bg-${statusColor}">${escapeHtml(chunk.status)}</span></td>
+                            <td>
+                                <span class="badge bg-${statusColor}">${escapeHtml(chunk.status)}</span>
+                                <select class="form-select form-select-sm mt-1 chunk-model-select"
+                                        title="该分段使用的 TTS 模型；默认跟随全局设置"
+                                        onchange="vhSetChunkModel(${chunk.id}, this.value)">
+                                    ${vhChunkModelOptionsHtml(chunk.model || '')}
+                                </select>
+                            </td>
                             <td>
                                 <div class="d-flex align-items-center gap-2">
                                     ${actionArea}

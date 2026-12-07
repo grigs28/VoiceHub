@@ -61,7 +61,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.26"
+APP_VERSION = "0.2.27"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1248,6 +1248,7 @@ class ChunkUpdate(BaseModel):
     text: Optional[str] = None
     instruct: Optional[str] = None
     speaker: Optional[str] = None
+    model: Optional[str] = None
     pause_after: Optional[int] = None
 
 class BatchGenerateRequest(BaseModel):
@@ -4014,12 +4015,80 @@ async def restore_chunk(request: ChunkRestoreRequest):
 async def update_chunk(index: int, update: ChunkUpdate):
     data = update.model_dump(exclude_unset=True)
     logger.info(f"Updating chunk {index} with data: {data}")
+    old_chunks = project_manager.load_chunks()
+    old_chunk = old_chunks[index] if 0 <= index < len(old_chunks) else {}
     chunk = project_manager.update_chunk(index, data)
     if not chunk:
         raise HTTPException(status_code=404, detail="Chunk not found")
+    if "model" in data:
+        old_model = str(old_chunk.get("model") or "").strip()
+        new_model = str(data.get("model") or "").strip()
+        if old_model != new_model:
+            _drop_chunk_audio(old_chunk.get("audio_path"))
+            chunk = project_manager.update_chunk(
+                index, {"status": "pending", "audio_path": None})
     logger.info(f"Chunk {index} updated, instruct is now: '{chunk.get('instruct', '')}'")
     _log_event("script_edit", f"编辑分段 #{index}：{chunk.get('speaker', '')}「{str(chunk.get('text', ''))[:24]}」")
     return chunk
+
+
+def _drop_chunk_audio(audio_path):
+    """删除分段旧音频；只允许 voicelines 目录内的文件名。"""
+    if not audio_path:
+        return
+    name = os.path.basename(str(audio_path))
+    path = os.path.realpath(os.path.join(project_manager.voicelines_dir, name))
+    try:
+        if os.path.commonpath([os.path.realpath(project_manager.voicelines_dir), path]) \
+                == os.path.realpath(project_manager.voicelines_dir) and os.path.isfile(path):
+            os.remove(path)
+    except (OSError, ValueError):
+        pass
+
+
+class ChunkModelsRequest(BaseModel):
+    updates: Dict[int, Optional[str]] = {}
+
+
+@app.post("/api/chunks/models")
+async def update_chunk_models(request: ChunkModelsRequest):
+    chunks = project_manager.load_chunks()
+    changed = 0
+    for raw_index, model in (request.updates or {}).items():
+        try:
+            index = int(raw_index)
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= index < len(chunks)):
+            continue
+        old = chunks[index]
+        old_model = str(old.get("model") or "").strip()
+        new_model = str(model or "").strip()
+        if old_model == new_model:
+            continue
+        _drop_chunk_audio(old.get("audio_path"))
+        project_manager.update_chunk(index, {
+            "model": new_model, "status": "pending", "audio_path": None})
+        changed += 1
+    _log_event("script_edit", f"保存分段模型设置：{changed} 段")
+    return {"status": "ok", "changed": changed}
+
+
+@app.post("/api/chapters/{chapter}/reset")
+async def reset_chapter_audio(chapter: int):
+    chunks = project_manager.load_chunks()
+    count = 0
+    for chunk in chunks:
+        if chunk.get("chapter") != chapter:
+            continue
+        _drop_chunk_audio(chunk.get("audio_path"))
+        chunk["status"] = "pending"
+        chunk["audio_path"] = None
+        count += 1
+    if count:
+        project_manager.save_chunks(chunks)
+    _log_event("script_edit", f"重置本章分段音频：第 {chapter} 章，共 {count} 段")
+    return {"status": "ok", "chapter": chapter, "reset": count}
 
 @app.post("/api/chunks/{index}/insert")
 async def insert_chunk(index: int):

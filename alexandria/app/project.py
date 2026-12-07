@@ -392,8 +392,14 @@ class ProjectManager:
             # Generate to temp file (unique per chunk for parallel processing)
             temp_path = os.path.join(self.root_dir, f"temp_chunk_{index}.wav")
 
+            # Per-chunk model override (empty = use the global configured model)
+            model_override = (chunk.get("model") or "").strip() or None
+            if model_override:
+                print(f"Chunk {index}: model override = {model_override}")
+
             # Pass canonical speaker to the TTS engine so it uses the aliased config
-            success = engine.generate_voice(text, instruct, speaker_to_use, voice_config, temp_path)
+            success = engine.generate_voice(text, instruct, speaker_to_use, voice_config,
+                                            temp_path, model=model_override)
 
             if success:
                 # Check file size
@@ -1017,46 +1023,58 @@ class ProjectManager:
 
         print(f"Starting parallel generation of {total} chunks with {max_workers} workers...")
 
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = {
-                executor.submit(self.generate_chunk_audio, idx): idx
-                for idx in indices
-            }
+        # 按分段指定的模型分组；网关同一时间只驻留一个模型，
+        # 同组内并行、组间串行，避免并发切模型互相打断。
+        from collections import OrderedDict
+        groups = OrderedDict()
+        for idx in indices:
+            m = (chunks[idx].get("model") or "").strip() or "__default__"
+            groups.setdefault(m, []).append(idx)
 
-            cancelled = False
-            for future in as_completed(futures):
-                if cancel_check and cancel_check():
-                    cancelled = True
-                    print("[CANCEL] Cancellation requested — stopping parallel generation")
-                    executor.shutdown(wait=False, cancel_futures=True)
-                    break
-
-                idx = futures[future]
-                try:
-                    success, msg = future.result()
-                    if success:
-                        results["completed"].append(idx)
-                        print(f"Chunk {idx} completed: {msg}")
-                    else:
-                        results["failed"].append((idx, msg))
-                        print(f"Chunk {idx} failed: {msg}")
-                except Exception as e:
-                    results["failed"].append((idx, str(e)))
-                    print(f"Chunk {idx} error: {e}")
-
-                if progress_callback:
-                    progress_callback(len(results["completed"]), len(results["failed"]), total)
-
-            # Reset remaining "generating" chunks to "pending"
+        cancelled = False
+        for model, group in groups.items():
             if cancelled:
-                done_indices = set(results["completed"]) | {idx for idx, _ in results["failed"]}
-                chunks = self.load_chunks()
-                if chunks:
-                    for idx in indices:
-                        if idx not in done_indices and 0 <= idx < len(chunks) and chunks[idx].get("status") == "generating":
-                            chunks[idx]["status"] = "pending"
-                            results["cancelled"] += 1
-                    self.save_chunks(chunks)
+                break
+            if model != "__default__":
+                print(f"Model group '{model}': {len(group)} chunks")
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                futures = {
+                    executor.submit(self.generate_chunk_audio, idx): idx
+                    for idx in group
+                }
+                for future in as_completed(futures):
+                    if cancel_check and cancel_check():
+                        cancelled = True
+                        print("[CANCEL] Cancellation requested — stopping parallel generation")
+                        executor.shutdown(wait=False, cancel_futures=True)
+                        break
+
+                    idx = futures[future]
+                    try:
+                        success, msg = future.result()
+                        if success:
+                            results["completed"].append(idx)
+                            print(f"Chunk {idx} completed: {msg}")
+                        else:
+                            results["failed"].append((idx, msg))
+                            print(f"Chunk {idx} failed: {msg}")
+                    except Exception as e:
+                        results["failed"].append((idx, str(e)))
+                        print(f"Chunk {idx} error: {e}")
+
+                    if progress_callback:
+                        progress_callback(len(results["completed"]), len(results["failed"]), total)
+
+        # Reset remaining "generating" chunks to "pending"
+        if cancelled:
+            done_indices = set(results["completed"]) | {idx for idx, _ in results["failed"]}
+            chunks = self.load_chunks()
+            if chunks:
+                for idx in indices:
+                    if idx not in done_indices and 0 <= idx < len(chunks) and chunks[idx].get("status") == "generating":
+                        chunks[idx]["status"] = "pending"
+                        results["cancelled"] += 1
+                self.save_chunks(chunks)
 
         print(f"Parallel generation complete: {len(results['completed'])} succeeded, "
               f"{len(results['failed'])} failed, {results['cancelled']} cancelled")
@@ -1167,6 +1185,15 @@ class ProjectManager:
 
         if total == 0:
             return results
+
+        # 有分段指定了模型：批处理无法按模型拆批，退回按模型分组的并行生成，
+        # 避免并发切模型互相打断。
+        if chunks and any((chunks[i].get("model") or "").strip()
+                          for i in indices if 0 <= i < len(chunks)):
+            print("Per-chunk model overrides present; using grouped parallel generation")
+            return self.generate_chunks_parallel(
+                indices, max_workers=max(1, int(batch_size or 4)),
+                progress_callback=progress_callback, cancel_check=cancel_check)
 
         print(f"Starting batch generation of {total} chunks (batch_size={batch_size}, seed={batch_seed}, "
               f"group_by_type={batch_group_by_type})...")
