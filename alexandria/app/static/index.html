@@ -1468,6 +1468,7 @@
     <script src="/static/js/merged-audio.js"></script>
     <script src="/static/js/chunk-volume.js"></script>
     <script src="/static/js/sfx-library.js"></script>
+    <script src="/static/js/voice-library.js"></script>
     <div class="modal fade" id="mergeModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-scrollable">
             <div class="modal-content">
@@ -1982,22 +1983,61 @@
          aria-labelledby="sfxDrawerTitle">
         <div class="offcanvas-header">
             <h5 class="offcanvas-title" id="sfxDrawerTitle">资源库</h5>
+            <div class="btn-group btn-group-sm res-tabs" role="tablist" aria-label="资源类型">
+                <button type="button" class="btn btn-secondary" id="res-tab-sfx"
+                        onclick="vhResourceTab('sfx')">音效</button>
+                <button type="button" class="btn btn-outline-secondary" id="res-tab-voice"
+                        onclick="vhResourceTab('voice')">音色</button>
+            </div>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
         </div>
         <div class="offcanvas-body d-flex flex-column h-100">
-            <div class="sfx-sites" id="sfx-sites" aria-label="素材站点"></div>
-            <div class="sfx-toolbar">
-                <input type="search" class="form-control form-control-sm" id="sfx-search" placeholder="搜索名称 / 标签 / 路径">
-                <select class="form-select form-select-sm" id="sfx-site">
-                    <option value="">全部站点</option>
-                </select>
-                <select class="form-select form-select-sm" id="sfx-category">
-                    <option value="">全部分类</option>
-                </select>
-                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenSfxLibrary()">刷新</button>
+            <div class="res-pane" id="res-pane-sfx">
+                <div class="sfx-sites" id="sfx-sites" aria-label="素材站点"></div>
+                <div class="sfx-toolbar">
+                    <input type="search" class="form-control form-control-sm" id="sfx-search" placeholder="搜索名称 / 标签 / 路径">
+                    <select class="form-select form-select-sm" id="sfx-site">
+                        <option value="">全部站点</option>
+                    </select>
+                    <select class="form-select form-select-sm" id="sfx-category">
+                        <option value="">全部分类</option>
+                    </select>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhOpenSfxLibrary()">刷新</button>
+                </div>
+                <div class="sfx-list" id="sfx-list"></div>
+                <audio id="sfx-audio" controls class="w-100 mt-3"></audio>
             </div>
-            <div class="sfx-list" id="sfx-list"></div>
-            <audio id="sfx-audio" controls class="w-100 mt-3"></audio>
+            <div class="res-pane" id="res-pane-voice" hidden>
+                <div class="sfx-sites" id="voice-sites" aria-label="音色来源站点"></div>
+                <div class="sfx-toolbar">
+                    <input type="search" class="form-control form-control-sm" id="voice-search"
+                           placeholder="搜索音色 / 标签 / 路径">
+                    <select class="form-select form-select-sm" id="voice-site">
+                        <option value="">全部站点</option>
+                    </select>
+                    <select class="form-select form-select-sm" id="voice-gender">
+                        <option value="">全部性别</option>
+                        <option value="male">男声</option>
+                        <option value="female">女声</option>
+                        <option value="group">群声</option>
+                        <option value="other">其他</option>
+                    </select>
+                    <select class="form-select form-select-sm" id="voice-age">
+                        <option value="">全部年龄</option>
+                        <option value="child">童声</option>
+                        <option value="young">青年</option>
+                        <option value="middle">中年</option>
+                        <option value="old">老年</option>
+                    </select>
+                    <select class="form-select form-select-sm" id="voice-tag">
+                        <option value="">全部风格</option>
+                    </select>
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            onclick="vhOpenVoiceLibrary()">刷新</button>
+                </div>
+                <div class="sfx-list" id="voice-list"></div>
+                <audio id="voice-audio" controls class="w-100 mt-3"></audio>
+            </div>
         </div>
     </div>
     <div class="offcanvas offcanvas-end merged-audio-drawer" tabindex="-1" id="mergedAudioDrawer"

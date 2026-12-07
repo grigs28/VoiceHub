@@ -21,6 +21,8 @@ from story_arcs import (
 # Cap for single-speaker mode: entries at this size pass through
 # group_into_chunks (MAX_CHUNK_CHARS=500) as-is without further splitting.
 SINGLE_SPEAKER_MAX_CHARS = 500
+# 章节标题读完后、正文开始前的停顿（毫秒）
+TITLE_PAUSE_AFTER_MS = 800
 
 def clean_json_string(text):
     """Clean and extract valid JSON array from LLM response."""
@@ -629,7 +631,8 @@ def run_chapter_mode(args, config):
             if args.include_chapter_title and title:
                 entries.append({"speaker": "NARRATOR", "text": title,
                                 "instruct": title_instruct,
-                                "chapter": idx, "chapter_title": title})
+                                "chapter": idx, "chapter_title": title,
+                                "pause_after": TITLE_PAUSE_AFTER_MS})
 
             scene_part = scene_part_path(scene_parts_dir, idx)
             got = []
