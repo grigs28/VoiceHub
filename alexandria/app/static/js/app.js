@@ -1813,6 +1813,12 @@
                     chunks: (chunks || []).map(c => Object.assign({}, c)),
                     dirty: false
                 });
+            } else {
+                const draft = editorDrafts.get(chapter);
+                // 没有未保存修改时，跟随服务端状态/音频自动刷新
+                if (!draft.dirty) {
+                    draft.chunks = (chunks || []).map(c => Object.assign({}, c));
+                }
             }
             return editorDrafts.get(chapter);
         }
@@ -2010,6 +2016,28 @@
         };
 
         vhLoadChunkModels();
+
+        // STEP 05 自动刷新：渲染任务运行期间轮询状态，结束后再刷一次
+        let vhLastAudioRunning = false;
+        async function vhEditorAutoRefresh() {
+            if (typeof VH_STEP === 'undefined' || VH_STEP !== 5) return;
+            const tab = document.getElementById('editor-tab');
+            if (!tab || tab.style.display === 'none') return;
+            const active = document.activeElement;
+            if (active && active.closest && active.closest('#chunks-table-body')
+                && ['TEXTAREA', 'INPUT', 'SELECT'].includes(active.tagName)) {
+                return; // 正在输入时不刷新，避免打断
+            }
+            try {
+                const st = await API.get('/api/status/audio');
+                const running = !!st.running;
+                if (running || vhLastAudioRunning) {
+                    await loadChunks(false);
+                }
+                vhLastAudioRunning = running;
+            } catch (e) { /* ignore */ }
+        }
+        setInterval(vhEditorAutoRefresh, 3000);
 
         function renderEditorChunks(allChunks, chunks, forceFullRedraw = false) {
             const tbody = document.getElementById('chunks-table-body');
