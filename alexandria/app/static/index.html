@@ -148,12 +148,12 @@
                 <div class="ms-auto small text-muted" id="vh-workspace-stats"></div>
             </div>
             <nav class="vh-phase-bar" aria-label="制作阶段">
-                <button class="vh-phase-step" data-step="1" onclick="vhShowStep(1)"><span class="vh-phase-index">1</span><span class="t">解析配置</span><span class="vh-phase-status">待进行</span></button>
-                <button class="vh-phase-step" data-step="2" onclick="vhShowStep(2)"><span class="vh-phase-index">2</span><span class="t">上传拆分章节</span><span class="vh-phase-status">待进行</span></button>
-                <button class="vh-phase-step" data-step="3" onclick="vhShowStep(3)"><span class="vh-phase-index">3</span><span class="t">生成脚本</span><span class="vh-phase-status">待进行</span></button>
-                <button class="vh-phase-step" data-step="4" onclick="vhShowStep(4)"><span class="vh-phase-index">4</span><span class="t">角色音色</span><span class="vh-phase-status">待进行</span></button>
-                <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)"><span class="vh-phase-index">5</span><span class="t">音频编辑</span><span class="vh-phase-status">待进行</span></button>
-                <button class="vh-phase-step" data-step="6" onclick="vhShowStep(6)"><span class="vh-phase-index">6</span><span class="t">合并与导出</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="1" onclick="vhShowStep(1)" title="STEP 01 解析配置：LLM / TTS / 提示词"><span class="vh-phase-index">1</span><span class="t">解析配置</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="2" onclick="vhShowStep(2)" title="STEP 02 上传拆分章节：上传原文并按关键字拆分"><span class="vh-phase-index">2</span><span class="t">上传拆分章节</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="3" onclick="vhShowStep(3)" title="STEP 03 生成脚本：逐章生成标注脚本"><span class="vh-phase-index">3</span><span class="t">生成脚本</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="4" onclick="vhShowStep(4)" title="STEP 04 角色音色：生成和调整角色音色"><span class="vh-phase-index">4</span><span class="t">角色音色</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="5" onclick="vhShowStep(5)" title="STEP 05 音频编辑：逐段渲染、试听和调整"><span class="vh-phase-index">5</span><span class="t">音频编辑</span><span class="vh-phase-status">待进行</span></button>
+                <button class="vh-phase-step" data-step="6" onclick="vhShowStep(6)" title="STEP 06 合并与导出：合并章节、片头片尾和下载"><span class="vh-phase-index">6</span><span class="t">合并与导出</span><span class="vh-phase-status">待进行</span></button>
             </nav>
             <section class="vh-step-head" aria-label="当前步骤">
                 <span class="vh-step-kicker" id="vh-step-kicker">STEP 01</span>
@@ -164,11 +164,11 @@
                 <div class="vh-step-extra" id="vh-step-extra"></div>
             </section>
             <div class="vh-step-actions" id="vh-step-actions" aria-label="步骤导航">
-                <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)"><i class="fas fa-1 me-1"></i>第一步</button>
+                <button type="button" class="btn btn-secondary" onclick="vhShowStep(1)" title="回到 STEP 01 解析配置"><i class="fas fa-1 me-1"></i>第一步</button>
                 <button type="button" class="btn btn-secondary" id="vh-scroll-top" onclick="vhScrollPageTop()" title="到达页顶"><i class="fas fa-angles-up me-1"></i>页顶</button>
                 <button type="button" class="btn btn-secondary" id="vh-scroll-bottom" onclick="vhScrollPageBottom()" title="到达页底"><i class="fas fa-angles-down me-1"></i>页底</button>
-                <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()"><i class="fas fa-arrow-left me-1"></i>上一步</button>
-                <button type="button" class="btn btn-primary" id="vh-step-next" onclick="vhStepNext()">下一步<i class="fas fa-arrow-right ms-1"></i></button>
+                <button type="button" class="btn btn-secondary" id="vh-step-prev" onclick="vhStepPrev()" title="返回上一步"><i class="fas fa-arrow-left me-1"></i>上一步</button>
+                <button type="button" class="btn btn-primary" id="vh-step-next" onclick="vhStepNext()" title="进入下一步">下一步<i class="fas fa-arrow-right ms-1"></i></button>
                 <button type="button" class="btn btn-danger" id="vh-global-stop" onclick="vhGlobalStop()" disabled
                         style="display:none;" title="停止当前播放、渲染或合并任务"><i class="fas fa-stop me-1"></i>停止</button>
             </div>
@@ -489,7 +489,8 @@
 
                         <span id="vh-save-config-origin" class="d-none">
                             <button type="button" class="btn btn-primary" id="btn-save-config"
-                                    onclick="document.getElementById('config-form').requestSubmit()">
+                                    onclick="document.getElementById('config-form').requestSubmit()"
+                                    title="保存当前作品全部设置：LLM、TTS、提示词和生成参数">
                                 <i class="fas fa-save me-2"></i>Save Configuration
                             </button>
                         </span>

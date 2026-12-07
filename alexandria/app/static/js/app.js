@@ -8376,7 +8376,7 @@
                 if (VH_STEP === 1 && saveConfigBtn) {
                     extra.appendChild(saveConfigBtn);
                 } else if (VH_STEP === 2) {
-                    extra.innerHTML = '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
+                    extra.innerHTML = '<button type="button" class="btn btn-primary" data-parse-action onclick="vhParseChaptersClick()" title="按关键字拆分章节；已有章节会保留"><i class="fas fa-layer-group me-1"></i>解析章节</button>' +
                         '<button type="button" class="btn btn-primary" data-parse-action onclick="vhConfirmReparseChapters()" title="重新解析会清空章节选择和生成进度"><i class="fas fa-rotate me-1"></i>重新解析</button>' +
                         '<button type="button" class="btn btn-outline-secondary" onclick="vhOpenStoryArcs()" title="按故事单元配置提示词；旁白全书锁定"><i class="fas fa-book-open me-1"></i>故事单元</button>' +
                         '<button type="button" class="btn btn-outline-danger" onclick="vhResetNovel()" title="清除本作品生成的章节、脚本、音色和音频，保留源文件与配置"><i class="fas fa-broom me-1"></i>重置</button>';
@@ -8398,6 +8398,7 @@
                     balanceBtn.type = 'button';
                     balanceBtn.className = 'btn btn-outline-primary';
                     balanceBtn.innerHTML = '<i class="fas fa-sliders me-1"></i>音量平衡';
+                    balanceBtn.title = '按 LUFS 自动平衡角色和分段音量，可手动微调';
                     balanceBtn.onclick = () => vhOpenBalanceModal();
                     extra.appendChild(balanceBtn);
                     const playAllBtn = document.createElement('button');
@@ -8405,13 +8406,16 @@
                     playAllBtn.className = 'btn btn-secondary';
                     playAllBtn.id = 'btn-play-voices';
                     playAllBtn.innerHTML = '<i class="fas fa-play me-1"></i>顺序播放';
+                    playAllBtn.title = '按音色列表顺序播放所有试听';
                     playAllBtn.onclick = () => vhPlayAllVoices();
                     extra.appendChild(playAllBtn);
                     if (regenPersonaBtn) {
                         regenPersonaBtn.innerHTML = '<i class="fas fa-rotate me-1"></i>重新生成全部音色';
+                        regenPersonaBtn.title = '重新生成全部角色音色，覆盖现有配置和预览';
                         extra.appendChild(regenPersonaBtn);
                     }
                     genBtn.innerHTML = '<i class="fas fa-user-robot me-1"></i>生成缺失音色';
+                    genBtn.title = '只为还没有音色配置的角色生成';
                     extra.appendChild(genBtn);
                 } else if (VH_STEP === 5) {
                     const allChunks = (typeof editorAllChunks !== 'undefined' && editorAllChunks.length)
