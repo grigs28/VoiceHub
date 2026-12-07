@@ -1911,7 +1911,7 @@
             });
             if (!Object.keys(updates).length) { showToast('本页没有可保存的分段', 'warning'); return; }
             try {
-                const r = await API.post('/api/chunks/models', {updates});
+                const r = await API.post('/api/chunks/models/bulk', {updates});
                 showToast(`模型设置已保存：${r.changed || 0} 段有变化`, 'success');
                 await loadChunks(false);
             } catch (e) {

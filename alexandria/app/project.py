@@ -343,6 +343,24 @@ class ProjectManager:
             if "instruct" in data: chunk["instruct"] = data["instruct"]
             if "speaker" in data: chunk["speaker"] = data["speaker"]
 
+            # 分段级模型覆盖；空值表示跟随全局模型
+            if "model" in data:
+                model = str(data.get("model") or "").strip()
+                if model:
+                    chunk["model"] = model
+                else:
+                    chunk.pop("model", None)
+                chunk["status"] = "pending"
+
+            # 内部状态更新（重置/重新生成）
+            if "status" in data and data["status"]:
+                chunk["status"] = data["status"]
+            if "audio_path" in data:
+                if data["audio_path"]:
+                    chunk["audio_path"] = data["audio_path"]
+                else:
+                    chunk.pop("audio_path", None)
+
             # pause_after: set or clear (None removes the key)
             if "pause_after" in data:
                 if data["pause_after"] is not None:

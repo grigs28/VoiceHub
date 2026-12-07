@@ -61,7 +61,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.27"
+APP_VERSION = "0.2.28"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4050,7 +4050,7 @@ class ChunkModelsRequest(BaseModel):
     updates: Dict[int, Optional[str]] = {}
 
 
-@app.post("/api/chunks/models")
+@app.post("/api/chunks/models/bulk")
 async def update_chunk_models(request: ChunkModelsRequest):
     chunks = project_manager.load_chunks()
     changed = 0
