@@ -60,7 +60,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.21"
+APP_VERSION = "0.2.22"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4172,6 +4172,39 @@ async def merge_asset_audio(kind: str):
         if os.path.exists(path):
             return FileResponse(path, filename=os.path.basename(path))
     raise HTTPException(status_code=404, detail="未上传")
+
+
+@app.get("/api/auditions")
+async def list_auditions():
+    """列出音色设计/章节名试听文件（designed_voices/audition_*.mp3）。"""
+    folder = DESIGNED_VOICES_DIR
+    items = []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        names = []
+    for name in names:
+        if not (name.startswith("audition_") and name.lower().endswith(".mp3")):
+            continue
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            continue
+        duration = None
+        try:
+            out = subprocess.check_output(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=nw=1:nk=1", path],
+                stderr=subprocess.DEVNULL, timeout=10)
+            duration = round(float(out.decode().strip() or 0), 2)
+        except Exception:
+            duration = None
+        items.append({
+            "filename": name,
+            "url": "/designed_voices/" + name,
+            "size": os.path.getsize(path),
+            "duration": duration,
+        })
+    return {"files": items}
 
 
 class MergedAudioFilesRequest(BaseModel):

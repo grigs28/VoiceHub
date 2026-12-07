@@ -1,10 +1,11 @@
-/* 合并音频播放抽匣：列表 + 倍速播放 */
+/* 合并音频播放抽匣：播放列表（管理）与试听（测试文件） */
 (function () {
     const RATE_KEY = 'voicehub_audio_rate';
     const RATES = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
     let mergedData = null;
+    let auditionData = null;
     let activeUrl = '';
-    let currentTab = 'audition';
+    let currentTab = 'playlist';
 
     function rate() {
         try {
@@ -59,20 +60,50 @@
         '</div>';
     }
 
+    function auditionRowHtml(item) {
+        const url = escapeHtml(item.url || '');
+        const title = escapeHtml(item.filename || '试听');
+        const meta = [fmtDuration(item.duration), fmtSize(item.size)].filter(Boolean).join(' · ');
+        return '<div class="merged-audio-row" data-url="' + url + '" data-title="' + title + '">' +
+            '<button type="button" class="merged-audio-play" data-play="1" title="播放/暂停">' +
+                '<i class="fas fa-play"></i></button>' +
+            '<div class="merged-audio-main">' +
+                '<div class="merged-audio-title">' + title + '</div>' +
+                '<div class="merged-audio-meta">' + escapeHtml(meta) + '</div>' +
+            '</div>' +
+            '<div class="merged-audio-actions">' +
+                '<a class="btn btn-sm btn-outline-secondary" href="' + url + '" download="' +
+                    escapeHtml(item.filename || 'audio.mp3') + '" title="下载"><i class="fas fa-download"></i></a>' +
+            '</div>' +
+        '</div>';
+    }
+
     function render() {
         const list = document.getElementById('merged-audio-list');
         const now = document.getElementById('merged-audio-now');
         if (!list) return;
-        if (!mergedData) {
-            list.innerHTML = '<div class="merged-audio-empty">加载中…</div>';
-            return;
+        let rows = [];
+        if (currentTab === 'audition') {
+            if (!auditionData) {
+                list.innerHTML = '<div class="merged-audio-empty">加载中…</div>';
+                return;
+            }
+            rows = auditionData.map(auditionRowHtml);
+            list.innerHTML = rows.length ? rows.join('') :
+                '<div class="merged-audio-empty">还没有试听文件。</div>';
+        } else {
+            if (!mergedData) {
+                list.innerHTML = '<div class="merged-audio-empty">加载中…</div>';
+                return;
+            }
+            if (mergedData.combined) rows.push(rowHtml(mergedData.combined, true));
+            (mergedData.chapters || []).forEach(item => rows.push(rowHtml(item, false)));
+            list.innerHTML = rows.length ? rows.join('') :
+                '<div class="merged-audio-empty">还没有合并音频。先在 STEP 06 执行合并。</div>';
         }
-        const rows = [];
-        if (mergedData.combined) rows.push(rowHtml(mergedData.combined, true));
-        (mergedData.chapters || []).forEach(item => rows.push(rowHtml(item, false)));
-        list.innerHTML = rows.length ? rows.join('') :
-            '<div class="merged-audio-empty">还没有合并音频。先在 STEP 06 执行合并。</div>';
-        if (now) now.textContent = rows.length ? '共 ' + rows.length + ' 个可播放文件' : '';
+        if (now) now.textContent = rows.length
+            ? '共 ' + rows.length + ' 个' + (currentTab === 'audition' ? '试听文件' : '可播放文件')
+            : '';
         updateSelection();
         highlight();
     }
@@ -92,7 +123,7 @@
     }
 
     function setTab(tab) {
-        currentTab = tab === 'playlist' ? 'playlist' : 'audition';
+        currentTab = tab === 'audition' ? 'audition' : 'playlist';
         const body = document.getElementById('merged-audio-body');
         if (body) {
             body.classList.toggle('merged-tab-audition', currentTab === 'audition');
@@ -102,11 +133,12 @@
         const p = document.getElementById('merged-tab-playlist');
         if (a) a.className = 'btn ' + (currentTab === 'audition' ? 'btn-secondary' : 'btn-outline-secondary');
         if (p) p.className = 'btn ' + (currentTab === 'playlist' ? 'btn-secondary' : 'btn-outline-secondary');
+        render();
     }
 
     function selectedFiles() {
         const list = document.getElementById('merged-audio-list');
-        if (!list) return [];
+        if (!list || currentTab !== 'playlist') return [];
         return Array.from(list.querySelectorAll('.merged-audio-select:checked'))
             .map(c => c.dataset.filename).filter(Boolean);
     }
@@ -115,7 +147,10 @@
         const files = selectedFiles();
         const boxes = document.querySelectorAll('#merged-audio-list .merged-audio-select');
         const all = document.getElementById('merged-select-all');
-        if (all) all.checked = boxes.length > 0 && files.length === boxes.length;
+        if (all) {
+            all.checked = boxes.length > 0 && files.length === boxes.length;
+            all.disabled = currentTab !== 'playlist' || boxes.length === 0;
+        }
         const del = document.getElementById('merged-delete-selected');
         const dl = document.getElementById('merged-download-selected');
         if (del) del.disabled = !files.length;
@@ -171,13 +206,15 @@
         const list = document.getElementById('merged-audio-list');
         if (list) list.innerHTML = '<div class="merged-audio-empty">加载中…</div>';
         try {
-            const data = await API.get('/api/merged_audio');
-            mergedData = data || {};
+            const [m, a] = await Promise.all([
+                API.get('/api/merged_audio').catch(() => ({combined: null, chapters: []})),
+                API.get('/api/auditions').catch(() => ({files: []}))
+            ]);
+            mergedData = m || {combined: null, chapters: []};
+            auditionData = (a && a.files) || [];
         } catch (e) {
             mergedData = {combined: null, chapters: []};
-            if (list) list.innerHTML = '<div class="merged-audio-empty text-danger">加载失败：' +
-                escapeHtml(e.message || String(e)) + '</div>';
-            return;
+            auditionData = [];
         }
         render();
     }
@@ -201,7 +238,7 @@
     }
 
     window.vhOpenMergedAudio = function (tab) {
-        setTab(tab || 'audition');
+        setTab(tab || 'playlist');
         const drawer = document.getElementById('mergedAudioDrawer');
         if (drawer) bootstrap.Offcanvas.getOrCreateInstance(drawer).show();
         load();
