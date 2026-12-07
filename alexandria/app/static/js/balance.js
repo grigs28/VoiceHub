@@ -110,6 +110,13 @@
     window.vhVoiceGainInput = function (el) {
         const label = el.parentElement.querySelector('.voice-gain-label');
         if (label) label.textContent = fmtDb(el.value);
+        const card = el.closest('.voice-card');
+        const badge = card ? card.querySelector('.voice-gain-badge') : null;
+        if (badge) {
+            const n = Number(el.value) || 0;
+            badge.textContent = fmtDb(n);
+            badge.style.display = Math.abs(n) < 0.05 ? 'none' : '';
+        }
     };
 
     window.vhSetVoiceGain = async function (name, value) {

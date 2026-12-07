@@ -1142,6 +1142,9 @@
                             <h5 class="card-title d-flex align-items-center gap-2 flex-wrap">
                                 <span>${escapeHtml(voice.name)}</span>
                                 ${config.alias_of ? `<span class="badge bg-info" title="Alias of ${escapeHtml(config.alias_of)}">${escapeHtml(config.alias_of)}</span>` : ''}
+                                <span class="badge bg-secondary voice-gain-badge"
+                                      title="音量平衡增益"
+                                      style="${Math.abs(gainDb) < 0.05 ? 'display:none;' : ''}">${gainDb > 0 ? '+' : ''}${gainDb.toFixed(1)} dB</span>
                             </h5>
                             ${(config.description || config.character_style || config.ref_audio || config.adapter_id || (config.type && config.type !== 'custom') || voice.synthetic) ? `<button type="button" class="btn btn-sm btn-outline-secondary voice-card-edit" onclick="vhOpenVoiceEdit('${escapeHtml(voice.name)}')">编辑</button>` : ''}
                             ${config.ref_audio ? `<button type="button" class="btn btn-sm btn-outline-primary ms-1" onclick="vhLibraryAddFromVoice('${escapeHtml(voice.name)}')" title="把当前角色参考音加入资源库音色"><i class="fas fa-box-archive me-1"></i>入库</button>` : ''}
