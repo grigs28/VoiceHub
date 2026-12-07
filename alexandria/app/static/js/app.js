@@ -1358,20 +1358,18 @@
                     '<div class="alert alert-info">当前章节范围没有识别到角色。</div>';
                 return;
             }
-            if (!options.preservePage) {
-                if (!vhVoicePageRestored) {
-                    // 整页刷新后恢复上次页码和状态筛选
-                    try {
-                        const savedPage = parseInt(localStorage.getItem('voicehub_voice_page'), 10);
-                        if (Number.isFinite(savedPage) && savedPage >= 0) vhVoicePage = savedPage;
-                        const savedStatus = localStorage.getItem('voicehub_voice_status');
-                        const statusEl = document.getElementById('voice-status-filter');
-                        if (statusEl && savedStatus !== null) statusEl.value = savedStatus;
-                    } catch (e) { /* ignore */ }
-                    vhVoicePageRestored = true;
-                } else {
-                    vhVoicePage = 0;
-                }
+            if (!vhVoicePageRestored) {
+                // 整页刷新后恢复上次页码和状态筛选
+                try {
+                    const savedPage = parseInt(localStorage.getItem('voicehub_voice_page'), 10);
+                    if (Number.isFinite(savedPage) && savedPage >= 0) vhVoicePage = savedPage;
+                    const savedStatus = localStorage.getItem('voicehub_voice_status');
+                    const statusEl = document.getElementById('voice-status-filter');
+                    if (statusEl && savedStatus !== null) statusEl.value = savedStatus;
+                } catch (e) { /* ignore */ }
+                vhVoicePageRestored = true;
+            } else if (options.resetPage) {
+                vhVoicePage = 0;
             }
             vhRenderVoicesPage();
 
@@ -6028,7 +6026,7 @@
                     loadChunks(true);
                 }
                 if (typeof loadVoices === 'function' && VH_STEP === 4) {
-                    loadVoices();
+                    loadVoices({resetPage: true});
                 }
                 const modalScope = document.getElementById('merge-scope');
                 if (modalScope) modalScope.value = select.value === 'all' ? 'all' : 'selected';
@@ -6220,7 +6218,7 @@
                     loadChunks(true);
                 }
                 if (VH_STEP === 4 && typeof loadVoices === 'function') {
-                    loadVoices();
+                    loadVoices({resetPage: true});
                 }
                 showToast('已更新章节选择：' + data.selected + '/' + data.total, 'success');
             } catch (e) {
