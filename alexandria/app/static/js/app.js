@@ -1982,7 +1982,8 @@
             }));
             try {
                 const r = await API.post(`/api/chapters/${chapter}/chunks/save`, {chunks: payload});
-                editorDrafts.delete(chapter);
+                // 保存会全量重建 ID，其他章节的草稿 ID 也会失效，统一清掉
+                editorDrafts.clear();
                 showToast(`第 ${chapter} 章已保存：${r.saved || payload.length} 段`, 'success');
                 await loadChunks(true);
             } catch (e) {
@@ -2224,34 +2225,6 @@
             draft.dirty = true;
             renderEditorChunks(editorAllChunks, editorFilteredChunks, true);
             showToast('已从草稿删除，点“保存”后生效', 'info');
-        };
-
-        window.undoDeleteChunk = async (toastId) => {
-            if (!_lastDeleted) {
-                showToast('Nothing to undo', 'warning');
-                return;
-            }
-
-            try {
-                await API.post('/api/chunks/restore', {
-                    chunk: _lastDeleted.chunk,
-                    at_index: _lastDeleted.at_index
-                });
-
-                // Dismiss the toast
-                const el = document.getElementById(toastId);
-                if (el) {
-                    const toast = bootstrap.Toast.getInstance(el);
-                    if (toast) toast.hide();
-                }
-
-                _lastDeleted = null;
-                clearTimeout(_undoTimer);
-                showToast('Line restored', 'success');
-                await loadChunks(true);
-            } catch (e) {
-                showToast('Undo failed: ' + e.message, 'error');
-            }
         };
 
         window.stopOthers = (id) => {

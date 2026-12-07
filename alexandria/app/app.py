@@ -61,7 +61,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.31"
+APP_VERSION = "0.2.32"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4165,14 +4165,10 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
                 continue
         result[pos:pos] = new_items
 
-    # 只给新增分段分配 ID，已有分段保持原 ID；
-    # 这样保存某一章不会让其他章节的未保存草稿 ID 失效。
-    used = [c.get("id") for c in result if isinstance(c.get("id"), int)]
-    next_id = (max(used) + 1) if used else 0
-    for c in result:
-        if not isinstance(c.get("id"), int) or c.get("id") < 0:
-            c["id"] = next_id
-            next_id += 1
+    # 全量重建 ID：项目里很多接口把 id 当列表下标用，
+    # 必须保持 id == 列表索引，否则会报 Invalid chunk index。
+    for i, c in enumerate(result):
+        c["id"] = i
     project_manager.save_chunks(result)
     _log_event("script_edit", f"保存 STEP 05 章节草稿：第 {chapter} 章，共 {len(new_items)} 段")
     return {"status": "ok", "chapter": chapter, "saved": len(new_items),
