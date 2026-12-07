@@ -2031,7 +2031,8 @@
             try {
                 const st = await API.get('/api/status/audio');
                 const running = !!st.running;
-                if (running || vhLastAudioRunning) {
+                const force = Date.now() < (window._vhEditorRefreshUntil || 0);
+                if (running || vhLastAudioRunning || force) {
                     await loadChunks(false);
                 }
                 vhLastAudioRunning = running;
@@ -2427,6 +2428,7 @@
                 }
 
                 await API.post(`/api/chunks/${id}/generate`, {});
+                window._vhEditorRefreshUntil = Date.now() + 20000;
 
                 // Start polling with incremental updates (no full redraw)
                 setTimeout(() => loadChunks(false), 1000);
