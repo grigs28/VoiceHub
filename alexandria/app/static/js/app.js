@@ -848,6 +848,8 @@
                 generation: {
                     chunk_size: chunkSize,
                     max_tokens: parseInt(document.getElementById('max-tokens').value) || 4096,
+                    context_entries: parseInt(document.getElementById('context-entries').value) || 0,
+                    chapter_split_chars: parseInt(document.getElementById('chapter-split-chars').value) || 0,
                     temperature: parseFloat(document.getElementById('temperature').value),
                     top_p: parseFloat(document.getElementById('top-p').value),
                     top_k: parseInt(document.getElementById('top-k').value),
@@ -8184,6 +8186,8 @@
             };
             setValue('chunk-size', g.chunk_size ?? 3000);
             setValue('max-tokens', g.max_tokens ?? 4096);
+            setValue('context-entries', g.context_entries ?? 3);
+            setValue('chapter-split-chars', g.chapter_split_chars ?? 6000);
             setValue('temperature', g.temperature ?? 0.6);
             setValue('top-p', g.top_p ?? 0.8);
             setValue('top-k', g.top_k ?? 0);
@@ -8220,6 +8224,8 @@
                 generation: {
                     chunk_size: intVal('chunk-size', 3000),
                     max_tokens: intVal('max-tokens', 4096),
+                    context_entries: intVal('context-entries', 3),
+                    chapter_split_chars: intVal('chapter-split-chars', 6000),
                     temperature: num('temperature', 0.6),
                     top_p: num('top-p', 0.8),
                     top_k: intVal('top-k', 0),

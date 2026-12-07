@@ -62,7 +62,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.36"
+APP_VERSION = "0.2.37"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1195,6 +1195,8 @@ class TTSConfig(BaseModel):
 class GenerationConfig(BaseModel):
     chunk_size: int = 3000
     max_tokens: int = 4096
+    context_entries: int = 3
+    chapter_split_chars: int = 6000
     temperature: float = 0.6
     top_p: float = 0.8
     top_k: int = 0

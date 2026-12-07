@@ -289,7 +289,7 @@ LANGUAGE_RULE = ("\n\n【语言要求（必须遵守）】角色名和所有内�
                  "只有 NARRATOR 标签保留英文；instruct 使用中文描述。")
 
 
-def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_entries=None, max_retries=2, system_prompt=None, user_prompt_template=None, max_tokens=4096, temperature=0.6, top_p=0.8, top_k=0, min_p=0, presence_penalty=0.0, banned_tokens=None, context_label=None):
+def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_entries=None, max_retries=2, system_prompt=None, user_prompt_template=None, max_tokens=4096, temperature=0.6, top_p=0.8, top_k=0, min_p=0, presence_penalty=0.0, banned_tokens=None, context_label=None, context_entries=3):
     """Process a text chunk and return JSON script entries"""
     # Use provided prompts or fall back to defaults
     sys_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
@@ -317,9 +317,15 @@ def process_chunk(client, model_name, chunk, chunk_num, total_chunks, previous_e
         if characters_seen:
             context_parts.append(f"Characters in this book: {', '.join(characters_seen)}")
 
-        # Include last few entries so the model can maintain style and tone continuity
-        tail = previous_entries[-3:]
-        context_parts.append("\nPrevious section ended with:")
+        # Include previous entries so the model can maintain style and tone continuity.
+        # 1M 上下文模型可以把 context_entries 调大，例如 200 / 1000。
+        try:
+            limit = int(context_entries)
+        except (TypeError, ValueError):
+            limit = 3
+        tail = previous_entries[-limit:] if limit > 0 else []
+        if tail:
+            context_parts.append("\nPrevious section ended with:")
         for entry in tail:
             context_parts.append(json.dumps(entry, ensure_ascii=False))
 
@@ -522,6 +528,8 @@ def run_chapter_mode(args, config):
     generation_config = config.get("generation", {})
     chunk_size = generation_config.get("chunk_size", 3000)
     max_tokens = generation_config.get("max_tokens", 4096)
+    context_entries = generation_config.get("context_entries", 3)
+    chapter_split_chars = generation_config.get("chapter_split_chars", 6000)
     temperature = generation_config.get("temperature", 0.6)
     top_p = generation_config.get("top_p", 0.8)
     top_k = generation_config.get("top_k", 0)
@@ -689,21 +697,60 @@ def run_chapter_mode(args, config):
                         os.remove(scene_part)
                 except OSError:
                     pass
-                print(f"  整章送模型解析（{len(text)} 字符）...")
-                got = process_chunk(
-                    client, model_name, text, 1, 1,
-                    previous_entries=global_entries or None,
-                    system_prompt=chapter_system,
-                    user_prompt_template=chapter_user,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    top_p=top_p,
-                    top_k=top_k,
-                    min_p=min_p,
-                    presence_penalty=presence_penalty,
-                    banned_tokens=banned_tokens,
-                    context_label=f"(Current chapter: {title})",
-                )
+
+                try:
+                    split_chars = int(chapter_split_chars)
+                except (TypeError, ValueError):
+                    split_chars = 6000
+                if split_chars > 0 and len(text) > split_chars:
+                    parts = split_into_chunks(text, max_size=split_chars)
+                else:
+                    parts = [text]
+                if len(parts) > 1:
+                    print(f"  章节较长（{len(text)} 字符），拆成 {len(parts)} 段解析")
+
+                def run_parts(part_list):
+                    got_all = []
+                    for part_no, part_text in enumerate(part_list, 1):
+                        print(f"  第 {part_no}/{len(part_list)} 段（{len(part_text)} 字符）...")
+                        prev = list(global_entries or []) + list(entries) + got_all
+                        part_got = process_chunk(
+                            client, model_name, part_text, part_no, len(part_list),
+                            previous_entries=prev or None,
+                            system_prompt=chapter_system,
+                            user_prompt_template=chapter_user,
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                            top_p=top_p,
+                            top_k=top_k,
+                            min_p=min_p,
+                            presence_penalty=presence_penalty,
+                            banned_tokens=banned_tokens,
+                            context_label=f"(Current chapter: {title}, part {part_no}/{len(part_list)})",
+                            context_entries=context_entries,
+                        )
+                        if not part_got:
+                            return []
+                        got_all.extend(part_got)
+                    return got_all
+
+                got = run_parts(parts)
+                # 整章一次失败（常见于模型重复循环）：强制拆成两段再试
+                if not got and len(parts) == 1 and len(text) > 1200:
+                    retry_parts = split_into_chunks(text, max_size=max(1200, len(text) // 2))
+                    if len(retry_parts) > 1:
+                        print(f"  整章生成失败，改为拆 {len(retry_parts)} 段重试")
+                        got = run_parts(retry_parts)
+
+            # include_chapter_title 已经单独加了一条标题；模型常把原文开头的
+            # 标题再输出一次，这里把重复的领头标题去掉，避免标题读两遍。
+            if getattr(args, "include_chapter_title", False) and title:
+                def _norm_title(value):
+                    return re.sub(r"[\s:：]+", "", str(value or ""))
+                want = _norm_title(title)
+                while got and got[0].get("speaker") == "NARRATOR" \
+                        and _norm_title(got[0].get("text", "")) == want:
+                    got.pop(0)
 
             for entry in got:
                 entry["chapter"] = idx
@@ -833,6 +880,8 @@ def main():
     generation_config = config.get("generation", {})
     chunk_size = generation_config.get("chunk_size", 3000)
     max_tokens = generation_config.get("max_tokens", 4096)
+    context_entries = generation_config.get("context_entries", 3)
+    chapter_split_chars = generation_config.get("chapter_split_chars", 6000)
     temperature = generation_config.get("temperature", 0.6)
     top_p = generation_config.get("top_p", 0.8)
     top_k = generation_config.get("top_k", 0)
@@ -879,7 +928,8 @@ def main():
             top_k=top_k,
             min_p=min_p,
             presence_penalty=presence_penalty,
-            banned_tokens=banned_tokens
+            banned_tokens=banned_tokens,
+            context_entries=context_entries
         )
         all_entries.extend(entries)
         print(f"  完成：{len(entries)} 条，本节用时 {time.time() - chunk_start:.1f} 秒")

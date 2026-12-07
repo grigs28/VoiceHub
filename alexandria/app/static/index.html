@@ -383,15 +383,27 @@
                         <div class="collapse" id="promptSettings">
                             <h6 class="mb-3">生成设置</h6>
                             <div class="row mb-3">
-                                <div class="col-md-6">
+                                <div class="col-md-4">
                                     <label class="form-label">分段大小（字符）</label>
                                     <input type="number" class="form-control" id="chunk-size" value="3000" min="0">
-                                    <div class="form-text">发送给 LLM 的文本分段大小（字符）。0 = 不分段，整本一次送模型；其他值按段落/句末标点切分，不会丢字。越小越精确，越大上下文越多。</div>
+                                    <div class="form-text">发给 LLM 的文本分段大小。0 = 不分段，整本一次送模型；其他值按段落/句末标点切分，不会丢字。</div>
                                 </div>
-                                <div class="col-md-6">
+                                <div class="col-md-4">
                                     <label class="form-label">最大 Token 数（响应）</label>
                                     <input type="number" class="form-control" id="max-tokens" value="4096" min="256">
-                                    <div class="form-text">LLM 响应的最大 Token 数。如果输出被截断，请调大。</div>
+                                    <div class="form-text">LLM 响应的最大 Token 数。输出被截断时调大；与模型上下文窗口是两回事。</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">上下文条数</label>
+                                    <input type="number" class="form-control" id="context-entries" value="3" min="0" max="100000">
+                                    <div class="form-text">发送给模型的历史脚本条数。1M 上下文可调大到 200–1000，默认 3。</div>
+                                </div>
+                            </div>
+                            <div class="row mb-3">
+                                <div class="col-md-4">
+                                    <label class="form-label">章节拆段字数</label>
+                                    <input type="number" class="form-control" id="chapter-split-chars" value="6000" min="0">
+                                    <div class="form-text">超过此字数的章节自动分段送模型，避免一次输出过长；0 = 不主动拆段，仅失败后拆。</div>
                                 </div>
                             </div>
                             <h6 class="mb-3">LLM 采样参数</h6>

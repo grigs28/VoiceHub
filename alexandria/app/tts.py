@@ -40,8 +40,12 @@ def combine_audio_with_pauses(audio_segments, speakers, pause_ms=DEFAULT_PAUSE_M
         return None
 
     if gains:
+        # 先整体降 max(正增益) 做余量，再按相对增益调整；
+        # 避免 pydub 在 +dB 时先削波、后面再限幅也救不回来。
+        vals = [float(g or 0) for g in gains]
+        headroom = max(0.0, max(vals) if vals else 0.0)
         audio_segments = [
-            seg.apply_gain(float(g or 0)) for seg, g in zip(audio_segments, gains)
+            seg.apply_gain(v - headroom) for seg, v in zip(audio_segments, vals)
         ]
 
     combined = audio_segments[0]
