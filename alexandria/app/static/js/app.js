@@ -8373,6 +8373,8 @@
                         ? scopedChunks.filter(c => (c.text || '').trim() && c.status !== 'done').length
                         : 0;
                     extra.innerHTML = '<div class="vh-editor-actions">' +
+                        '<button class="btn btn-outline-primary" onclick="vhSaveEditorChunks()" title="保存本章的新增、删除、文本、模型等修改"><i class="fas fa-save me-1"></i>保存</button>' +
+                        '<button class="btn btn-outline-warning" onclick="vhResetCurrentChapter()" title="重置当前章节的全部分段音频"><i class="fas fa-rotate-left me-1"></i>重置本章</button>' +
                         '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +
                         '<button class="btn btn-secondary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
                         '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>' +
