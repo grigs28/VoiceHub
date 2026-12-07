@@ -61,7 +61,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.29"
+APP_VERSION = "0.2.30"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4072,6 +4072,104 @@ async def update_chunk_models(request: ChunkModelsRequest):
         changed += 1
     _log_event("script_edit", f"保存分段模型设置：{changed} 段")
     return {"status": "ok", "changed": changed}
+
+
+class ChapterChunksSaveRequest(BaseModel):
+    chunks: List[dict] = []
+
+
+@app.post("/api/chapters/{chapter}/chunks/save")
+async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
+    """保存 STEP 05 当前章节的草稿：新增/删除/文本/模型等一次性落库。"""
+    all_chunks = project_manager.load_chunks()
+    old = [c for c in all_chunks if c.get("chapter") == chapter]
+    old_by_id = {c.get("id"): c for c in old}
+    new_items = []
+    kept_ids = set()
+
+    def norm(value):
+        return str(value or "").strip()
+
+    for item in request.chunks or []:
+        try:
+            raw_id = int(item.get("id"))
+        except (TypeError, ValueError):
+            raw_id = None
+        old_chunk = old_by_id.get(raw_id)
+        speaker = str(item.get("speaker") or (old_chunk or {}).get("speaker") or "NARRATOR")
+        text = str(item.get("text") or "")
+        instruct = str(item.get("instruct") or "")
+        model = norm(item.get("model"))
+        pause_after = item.get("pause_after")
+        try:
+            pause_after = int(pause_after) if pause_after not in (None, "") else None
+        except (TypeError, ValueError):
+            pause_after = None
+
+        unchanged = bool(old_chunk) and (
+            norm(old_chunk.get("speaker")) == norm(speaker)
+            and norm(old_chunk.get("text")) == norm(text)
+            and norm(old_chunk.get("instruct")) == norm(instruct)
+            and norm(old_chunk.get("model")) == model
+            and old_chunk.get("pause_after") == pause_after
+        )
+        if old_chunk and unchanged:
+            status = old_chunk.get("status", "pending")
+            audio_path = old_chunk.get("audio_path")
+            kept_ids.add(old_chunk.get("id"))
+        else:
+            if old_chunk:
+                _drop_chunk_audio(old_chunk.get("audio_path"))
+            status = "pending"
+            audio_path = None
+
+        entry = {
+            "speaker": speaker,
+            "text": text,
+            "instruct": instruct,
+            "model": model,
+            "status": status,
+            "audio_path": audio_path,
+            "chapter": chapter,
+            "chapter_title": item.get("chapter_title") or (old_chunk or {}).get("chapter_title", ""),
+        }
+        if pause_after is not None:
+            entry["pause_after"] = pause_after
+        new_items.append(entry)
+
+    # 被删除的旧分段：清掉音频
+    for c in old:
+        if c.get("id") not in kept_ids:
+            _drop_chunk_audio(c.get("audio_path"))
+
+    # 用新列表替换该章；保持其他章节顺序
+    result = []
+    inserted = False
+    for c in all_chunks:
+        if c.get("chapter") == chapter:
+            if not inserted:
+                result.extend(new_items)
+                inserted = True
+            continue
+        result.append(c)
+    if not inserted:
+        # 没有旧分段：按章节号插到合适位置
+        pos = len(result)
+        for i, c in enumerate(result):
+            try:
+                if int(c.get("chapter")) > chapter:
+                    pos = i
+                    break
+            except (TypeError, ValueError):
+                continue
+        result[pos:pos] = new_items
+
+    for i, c in enumerate(result):
+        c["id"] = i
+    project_manager.save_chunks(result)
+    _log_event("script_edit", f"保存 STEP 05 章节草稿：第 {chapter} 章，共 {len(new_items)} 段")
+    return {"status": "ok", "chapter": chapter, "saved": len(new_items),
+            "deleted": max(0, len(old) - len(kept_ids))}
 
 
 @app.post("/api/chapters/{chapter}/reset")

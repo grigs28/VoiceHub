@@ -1706,7 +1706,7 @@
                 ? `<option value="${escapeHtml(current)}" selected>${escapeHtml(current)} (custom)</option>`
                 : '';
 
-            return `<select class="form-select form-select-sm" onchange="updateChunk(${chunk.id}, 'speaker', this.value)">${unknownOption}${options}</select>`;
+            return `<select class="form-select form-select-sm" onchange="updateEditorChunk(${chunk.id}, 'speaker', this.value)">${unknownOption}${options}</select>`;
         }
 
         // Check if any audio is currently playing
@@ -1804,6 +1804,53 @@
         let selectedChunkId = null;
         let editorFilteredChunks = [];
         let editorPageGroups = [];
+        // STEP 05 草稿：按章节缓存，点“保存”才落库
+        const editorDrafts = new Map(); // chapter -> {chunks:[], dirty:bool}
+
+        function vhDraftFor(chapter, chunks) {
+            if (!editorDrafts.has(chapter)) {
+                editorDrafts.set(chapter, {
+                    chunks: (chunks || []).map(c => Object.assign({}, c)),
+                    dirty: false
+                });
+            }
+            return editorDrafts.get(chapter);
+        }
+
+        function vhCurrentDraft() {
+            const group = editorPageGroups[editorPage];
+            if (!group || group.chapter == null) return null;
+            return vhDraftFor(group.chapter, group.chunks);
+        }
+
+        function vhUpdateRowStatus(id, status) {
+            const tr = document.querySelector(`tr[data-id="${id}"]`);
+            if (!tr) return;
+            const badge = tr.querySelector('td .badge');
+            if (badge) {
+                badge.textContent = status;
+                badge.className = 'badge bg-' + (status === 'done' ? 'success'
+                    : status === 'generating' ? 'warning'
+                    : status === 'error' ? 'danger' : 'secondary');
+            }
+        }
+
+        window.updateEditorChunk = (id, field, value) => {
+            const draft = vhCurrentDraft();
+            if (!draft) return;
+            const chunk = draft.chunks.find(c => c.id === id);
+            if (!chunk) return;
+            if (field === 'pause_after') {
+                chunk.pause_after = (value === '' || value == null) ? null : parseInt(value, 10);
+            } else {
+                chunk[field] = value;
+            }
+            if (['text', 'instruct', 'speaker', 'model'].includes(field)) {
+                chunk.status = 'pending';
+                vhUpdateRowStatus(id, 'pending');
+            }
+            draft.dirty = true;
+        };
 
         function vhBuildEditorGroups(chunks) {
             const order = [];
@@ -1902,20 +1949,30 @@
             }
         };
 
-        window.vhSaveChunkModels = async () => {
-            const updates = {};
-            document.querySelectorAll('#chunks-table-body .chunk-row').forEach(row => {
-                const id = parseInt(row.dataset.id, 10);
-                const sel = row.querySelector('.chunk-model-select');
-                if (!Number.isNaN(id) && sel) updates[id] = sel.value || '';
-            });
-            if (!Object.keys(updates).length) { showToast('本页没有可保存的分段', 'warning'); return; }
+        window.vhSaveEditorChunks = async () => {
+            const group = editorPageGroups[editorPage];
+            if (!group || group.chapter == null) {
+                showToast('当前没有可保存的章节', 'warning');
+                return;
+            }
+            const chapter = group.chapter;
+            const draft = vhDraftFor(chapter, group.chunks);
+            const payload = draft.chunks.map(c => ({
+                id: c.id > 0 ? c.id : null,
+                speaker: c.speaker || '',
+                text: c.text || '',
+                instruct: c.instruct || '',
+                model: c.model || '',
+                pause_after: (c.pause_after === undefined ? null : c.pause_after),
+                chapter_title: c.chapter_title || ''
+            }));
             try {
-                const r = await API.post('/api/chunks/models/bulk', {updates});
-                showToast(`模型设置已保存：${r.changed || 0} 段有变化`, 'success');
-                await loadChunks(false);
+                const r = await API.post(`/api/chapters/${chapter}/chunks/save`, {chunks: payload});
+                editorDrafts.delete(chapter);
+                showToast(`第 ${chapter} 章已保存：${r.saved || payload.length} 段`, 'success');
+                await loadChunks(true);
             } catch (e) {
-                showToast('保存设置失败：' + (e.message || String(e)), 'error');
+                showToast('保存失败：' + (e.message || String(e)), 'error');
             }
         };
 
@@ -1923,11 +1980,15 @@
             const group = editorPageGroups[editorPage];
             const chapter = group ? group.chapter : null;
             if (chapter == null) { showToast('当前没有可重置的章节', 'warning'); return; }
+            const draft = editorDrafts.get(chapter);
+            if (draft && draft.dirty &&
+                !await showConfirm('本章有未保存的修改，重置会放弃这些修改，继续？')) return;
             if (!await showConfirm(`重置第 ${chapter} 章的全部分段音频？旧音频会被删除，状态变为 pending。`)) return;
             try {
                 const r = await API.post(`/api/chapters/${chapter}/reset`, {});
+                editorDrafts.delete(chapter);
                 showToast(`第 ${chapter} 章已重置：${r.reset || 0} 段`, 'success');
-                await loadChunks(false);
+                await loadChunks(true);
             } catch (e) {
                 showToast('重置失败：' + (e.message || String(e)), 'error');
             }
@@ -1957,7 +2018,11 @@
             editorPageGroups = vhBuildEditorGroups(chunks);
             if (editorPage >= editorPageGroups.length) editorPage = editorPageGroups.length - 1;
             if (editorPage < 0) editorPage = 0;
-            const pageChunks = editorPageGroups[editorPage].chunks;
+            const pageGroup = editorPageGroups[editorPage];
+            let pageChunks = pageGroup.chunks;
+            if (pageGroup.chapter != null) {
+                pageChunks = vhDraftFor(pageGroup.chapter, pageGroup.chunks).chunks;
+            }
 
             const completed = chunks.filter(c => c.status === 'done').length;
             const total = chunks.length;
@@ -2024,19 +2089,19 @@
                             </td>
                             <td>${buildSpeakerSelect(chunk)}</td>
                             <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}</td>
-                            <td><textarea class="form-control form-control-sm chunk-text" rows="2" onchange="updateChunk(${chunk.id}, 'text', this.value)">${escapeHtml(chunk.text)}</textarea></td>
+                            <td><textarea class="form-control form-control-sm chunk-text" rows="2" onchange="updateEditorChunk(${chunk.id}, 'text', this.value)">${escapeHtml(chunk.text)}</textarea></td>
                             <td>
-                                <textarea class="form-control form-control-sm chunk-instruct" rows="2" onchange="updateChunk(${chunk.id}, 'instruct', this.value)" title="Short TTS direction (3-8 words)">${escapeHtml(chunk.instruct || '')}</textarea>
+                                <textarea class="form-control form-control-sm chunk-instruct" rows="2" onchange="updateEditorChunk(${chunk.id}, 'instruct', this.value)" title="Short TTS direction (3-8 words)">${escapeHtml(chunk.instruct || '')}</textarea>
                                 <div class="chunk-pause-row d-none mt-1 align-items-center gap-1">
                                     <small class="text-muted text-nowrap">Pause after (ms):</small>
-                                    <input type="number" class="form-control form-control-sm chunk-pause-after" style="width:80px;" value="${chunk.pause_after ?? ''}" placeholder="default" min="0" step="50" onchange="updateChunk(${chunk.id}, 'pause_after', this.value === '' ? null : parseInt(this.value))">
+                                    <input type="number" class="form-control form-control-sm chunk-pause-after" style="width:80px;" value="${chunk.pause_after ?? ''}" placeholder="default" min="0" step="50" onchange="updateEditorChunk(${chunk.id}, 'pause_after', this.value === '' ? null : parseInt(this.value))">
                                 </div>
                             </td>
                             <td>
                                 <span class="badge bg-${statusColor}">${escapeHtml(chunk.status)}</span>
                                 <select class="form-select form-select-sm mt-1 chunk-model-select"
                                         title="该分段使用的 TTS 模型；默认跟随全局设置"
-                                        onchange="vhSetChunkModel(${chunk.id}, this.value)">
+                                        onchange="updateEditorChunk(${chunk.id}, 'model', this.value)">
                                     ${vhChunkModelOptionsHtml(chunk.model || '')}
                                 </select>
                             </td>
@@ -2114,52 +2179,37 @@
         };
 
         window.insertChunkAfter = async (id) => {
-            try {
-                await API.post(`/api/chunks/${id}/insert`, {});
-                await loadChunks(true);
-            } catch (e) {
-                showToast('Failed to insert line: ' + e.message, 'error');
-            }
+            const draft = vhCurrentDraft();
+            if (!draft) { showToast('当前章节不可编辑', 'warning'); return; }
+            const idx = draft.chunks.findIndex(c => c.id === id);
+            if (idx < 0) return;
+            const src = draft.chunks[idx];
+            const newId = -Date.now();
+            draft.chunks.splice(idx + 1, 0, {
+                id: newId,
+                speaker: src.speaker || 'NARRATOR',
+                text: '',
+                instruct: src.instruct || '',
+                model: src.model || '',
+                status: 'pending',
+                audio_path: null,
+                chapter: src.chapter,
+                chapter_title: src.chapter_title || ''
+            });
+            draft.dirty = true;
+            renderEditorChunks(editorAllChunks, editorFilteredChunks, true);
+            showToast('已新增草稿分段，点“保存”后生效', 'info');
         };
 
-        let _lastDeleted = null;
-        let _undoTimer = null;
-
         window.deleteChunk = async (id) => {
-            try {
-                const res = await fetch(`/api/chunks/${id}`, { method: 'DELETE' });
-                await API._handleError(res);
-                const data = await res.json();
-
-                // Store for undo
-                _lastDeleted = { chunk: data.deleted, at_index: id };
-                clearTimeout(_undoTimer);
-
-                // Show toast with undo action
-                const toastId = 'toast-undo-' + Date.now();
-                const container = document.getElementById('toast-container');
-                container.insertAdjacentHTML('beforeend', `
-                    <div id="${toastId}" class="toast align-items-center text-white bg-warning border-0" role="alert">
-                        <div class="d-flex">
-                            <div class="toast-body text-dark">
-                                Line deleted (${escapeHtml(data.deleted.speaker)}: "${escapeHtml((data.deleted.text || '').substring(0, 40))}...")
-                                <a href="#" class="ms-2 fw-bold text-dark" onclick="event.preventDefault(); undoDeleteChunk('${toastId}');">Undo</a>
-                            </div>
-                            <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast"></button>
-                        </div>
-                    </div>`);
-                const el = document.getElementById(toastId);
-                const toast = new bootstrap.Toast(el, { delay: 8000 });
-                toast.show();
-                el.addEventListener('hidden.bs.toast', () => { el.remove(); });
-
-                // Clear undo data after timeout
-                _undoTimer = setTimeout(() => { _lastDeleted = null; }, 8000);
-
-                await loadChunks(true);
-            } catch (e) {
-                showToast('Failed to delete line: ' + e.message, 'error');
-            }
+            const draft = vhCurrentDraft();
+            if (!draft) { showToast('当前章节不可编辑', 'warning'); return; }
+            const idx = draft.chunks.findIndex(c => c.id === id);
+            if (idx < 0) return;
+            draft.chunks.splice(idx, 1);
+            draft.dirty = true;
+            renderEditorChunks(editorAllChunks, editorFilteredChunks, true);
+            showToast('已从草稿删除，点“保存”后生效', 'info');
         };
 
         window.undoDeleteChunk = async (toastId) => {
