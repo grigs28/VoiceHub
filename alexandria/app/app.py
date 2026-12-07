@@ -60,7 +60,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.23"
+APP_VERSION = "0.2.24"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4202,12 +4202,18 @@ async def list_auditions():
             duration = round(float(out.decode().strip() or 0), 2)
         except Exception:
             duration = None
+        try:
+            mtime = int(os.path.getmtime(path))
+        except OSError:
+            mtime = 0
         items.append({
             "filename": name,
             "url": "/designed_voices/" + name,
             "size": os.path.getsize(path),
             "duration": duration,
+            "mtime": mtime,
         })
+    items.sort(key=lambda item: item.get("mtime", 0), reverse=True)
     return {"files": items}
 
 
