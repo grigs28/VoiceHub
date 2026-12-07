@@ -1312,6 +1312,7 @@
 
         let VH_VOICES = [];
         let vhVoicePage = 0;
+        let vhVoicePageRestored = false;
 
         let vhVoiceDirty = false;
 
@@ -1357,7 +1358,21 @@
                     '<div class="alert alert-info">当前章节范围没有识别到角色。</div>';
                 return;
             }
-            if (!options.preservePage) vhVoicePage = 0;
+            if (!options.preservePage) {
+                if (!vhVoicePageRestored) {
+                    // 整页刷新后恢复上次页码和状态筛选
+                    try {
+                        const savedPage = parseInt(localStorage.getItem('voicehub_voice_page'), 10);
+                        if (Number.isFinite(savedPage) && savedPage >= 0) vhVoicePage = savedPage;
+                        const savedStatus = localStorage.getItem('voicehub_voice_status');
+                        const statusEl = document.getElementById('voice-status-filter');
+                        if (statusEl && savedStatus !== null) statusEl.value = savedStatus;
+                    } catch (e) { /* ignore */ }
+                    vhVoicePageRestored = true;
+                } else {
+                    vhVoicePage = 0;
+                }
+            }
             vhRenderVoicesPage();
 
             // If any voice has no saved config, save defaults immediately
@@ -1441,6 +1456,11 @@
                 info.textContent = `共 ${filtered.length} 个角色 · 未生成 ${pending} · 出错 ${errors}` +
                     ` · 第 ${vhVoicePage + 1}/${pages} 页`;
             }
+            try {
+                localStorage.setItem('voicehub_voice_page', String(vhVoicePage));
+                const statusEl = document.getElementById('voice-status-filter');
+                if (statusEl) localStorage.setItem('voicehub_voice_status', statusEl.value || '');
+            } catch (e) { /* ignore */ }
             const prev = document.getElementById('voice-prev');
             const next = document.getElementById('voice-next');
             if (prev) prev.disabled = vhVoicePage <= 0;
@@ -1962,6 +1982,23 @@
             const pages = editorPageGroups.length;
             editorPage = Math.min(Math.max(0, editorPage + delta), pages - 1);
             renderEditorChunks(editorAllChunks, editorFilteredChunks, true);
+            vhPersistEditorChapter();
+        }
+
+        function vhPersistEditorChapter() {
+            try {
+                const group = editorPageGroups[editorPage];
+                if (group && group.chapter != null) {
+                    localStorage.setItem('voicehub_editor_chapter', String(group.chapter));
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        function vhSavedEditorChapter() {
+            try {
+                const n = parseInt(localStorage.getItem('voicehub_editor_chapter'), 10);
+                return Number.isFinite(n) ? n : null;
+            } catch (e) { return null; }
         }
 
         const VH_MODEL_LABELS = {
@@ -2262,7 +2299,18 @@
                         editorPage = idx;
                         renderEditorChunks(allChunks, chunks, true);
                     }
+                } else {
+                    // 整页刷新后恢复上次所在章节
+                    const saved = vhSavedEditorChapter();
+                    if (saved != null) {
+                        const idx = editorPageGroups.findIndex(g => g.chapter === saved);
+                        if (idx >= 0 && idx !== editorPage) {
+                            editorPage = idx;
+                            renderEditorChunks(allChunks, chunks, true);
+                        }
+                    }
                 }
+                vhPersistEditorChapter();
             } catch (e) {
                 console.error("Error loading chunks:", e);
             }
