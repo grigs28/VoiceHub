@@ -1369,9 +1369,23 @@
             return Math.max(1, parseInt(el ? el.value : '20', 10) || 20);
         }
 
+        function vhVoiceStatus(v) {
+            const cfg = v.config || {};
+            if (cfg.persona_preview_failed || cfg.persona_fallback) return 'error';
+            if (v.persona_pending || !cfg || Object.keys(cfg).length === 0) return 'pending';
+            return 'ready';
+        }
+
         function vhVoiceFiltered() {
             const q = (document.getElementById('voice-search')?.value || '').trim().toLowerCase();
-            return VH_VOICES.filter(v => !q || (v.name || '').toLowerCase().includes(q));
+            const status = document.getElementById('voice-status-filter')?.value || '';
+            return VH_VOICES.filter(v => {
+                if (q && !(v.name || '').toLowerCase().includes(q)) return false;
+                const st = vhVoiceStatus(v);
+                if (status === 'issues') return st === 'pending' || st === 'error';
+                if (status && st !== status) return false;
+                return true;
+            });
         }
 
         function vhRenderVoicesPage() {
@@ -1388,7 +1402,16 @@
                 ? slice.map((v, i) => createVoiceCard(v, start + i)).join('')
                 : '<div class="alert alert-info">没有匹配的角色。</div>';
             const info = document.getElementById('voice-page-info');
-            if (info) info.textContent = `共 ${filtered.length} 个角色 · 第 ${vhVoicePage + 1}/${pages} 页`;
+            if (info) {
+                let pending = 0, errors = 0;
+                VH_VOICES.forEach(v => {
+                    const st = vhVoiceStatus(v);
+                    if (st === 'pending') pending += 1;
+                    else if (st === 'error') errors += 1;
+                });
+                info.textContent = `共 ${filtered.length} 个角色 · 未生成 ${pending} · 出错 ${errors}` +
+                    ` · 第 ${vhVoicePage + 1}/${pages} 页`;
+            }
             const prev = document.getElementById('voice-prev');
             const next = document.getElementById('voice-next');
             if (prev) prev.disabled = vhVoicePage <= 0;
