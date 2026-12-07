@@ -1226,20 +1226,20 @@
                                      title="TTS 模型、设计模型、每批角色数与并发数">
                                  <i class="fas fa-sliders"></i>
                              </button>
-                         </div>
-                         <div class="d-flex gap-1">
-                             <button type="button" class="btn btn-sm btn-secondary" id="editor-prev"
-                                     onclick="vhEditorPage(-1)">上一章</button>
-                             <button type="button" class="btn btn-sm btn-secondary" id="editor-next"
-                                     onclick="vhEditorPage(1)">下一章</button>
-                             <button type="button" class="btn btn-sm btn-outline-primary"
-                                     onclick="vhSaveChunkModels()" title="保存本页分段的模型设置">
-                                 <i class="fas fa-save me-1"></i>保存设置
-                             </button>
-                             <button type="button" class="btn btn-sm btn-outline-warning"
-                                     onclick="vhResetCurrentChapter()" title="重置当前章节的全部分段音频">
-                                 <i class="fas fa-rotate-left me-1"></i>重置本章
-                             </button>
+                             <div class="d-flex gap-1">
+                                 <button type="button" class="btn btn-sm btn-outline-primary"
+                                         onclick="vhSaveChunkModels()" title="保存本页分段的模型设置">
+                                     <i class="fas fa-save me-1"></i>保存设置
+                                 </button>
+                                 <button type="button" class="btn btn-sm btn-outline-warning"
+                                         onclick="vhResetCurrentChapter()" title="重置当前章节的全部分段音频">
+                                     <i class="fas fa-rotate-left me-1"></i>重置本章
+                                 </button>
+                                 <button type="button" class="btn btn-sm btn-secondary" id="editor-prev"
+                                         onclick="vhEditorPage(-1)">上一章</button>
+                                 <button type="button" class="btn btn-sm btn-secondary" id="editor-next"
+                                         onclick="vhEditorPage(1)">下一章</button>
+                             </div>
                          </div>
                      </div>
                      <!-- Full Progress Bar（沿用原位置，高度使用全局进度条 6px） -->
