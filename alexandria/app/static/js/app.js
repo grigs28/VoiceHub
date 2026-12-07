@@ -4242,10 +4242,22 @@
             }
         };
 
+        function vhRefAudioUrl(refAudio) {
+            if (!refAudio) return '';
+            const libPrefix = '/app/data/voice_library/';
+            if (refAudio.startsWith(libPrefix)) {
+                return '/voice_library/' + refAudio.slice(libPrefix.length);
+            }
+            if (refAudio.startsWith('voice_library/')) {
+                return '/voice_library/' + refAudio.slice('voice_library/'.length);
+            }
+            return '/' + String(refAudio).replace(/^\/+/, '');
+        }
+
         window.playCloneVoice = (btn) => {
             const card = btn.closest('.card-body');
             const refAudio = card.querySelector('.ref-audio').value;
-            if (refAudio) vhToggleVoicePreview(btn, '/' + refAudio);
+            if (refAudio) vhToggleVoicePreview(btn, vhRefAudioUrl(refAudio));
         };
 
         window.deleteCloneVoice = async (btn) => {

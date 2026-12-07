@@ -62,7 +62,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.38"
+APP_VERSION = "0.2.39"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -468,6 +468,11 @@ app.mount("/voicelines", StaticFiles(directory=VOICELINES_DIR), name="voicelines
 # Designed voices directory for voice designer feature
 app.mount("/designed_voices", StaticFiles(directory=DESIGNED_VOICES_DIR), name="designed_voices")
 app.mount("/tts_compare", StaticFiles(directory=TTS_COMPARE_DIR), name="tts_compare")
+
+# 全局音色库：供浏览器试听 /app/data/voice_library 下的参考音
+VOICE_LIBRARY_DIR = os.environ.get("VOICEHUB_VOICE_LIBRARY_DIR", "/app/data/voice_library")
+os.makedirs(VOICE_LIBRARY_DIR, exist_ok=True)
+app.mount("/voice_library", StaticFiles(directory=VOICE_LIBRARY_DIR), name="voice_library")
 
 # Clone voices directory for user-uploaded reference audio
 app.mount("/clone_voices", StaticFiles(directory=CLONE_VOICES_DIR), name="clone_voices")
