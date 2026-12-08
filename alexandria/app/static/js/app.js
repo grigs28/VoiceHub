@@ -1960,34 +1960,35 @@
             }));
         }
 
-        function vhChapterGroupLabel(group) {
-            if (!group) return '';
-            if (group.chapter == null) return '前言 / 未分章';
-            const title = String((group.chunks[0] || {}).chapter_title || '').trim();
-            if (!title) return '第 ' + group.chapter + ' 章';
-            return title.length > 24 ? title.slice(0, 24) + '…' : title;
-        }
+        const VH_EDITOR_JUMP_MAX = 58;
 
         function vhPopulateEditorJump() {
             const sel = document.getElementById('editor-jump-chapter');
             if (!sel) return;
             const options = ['<option value="">定位章节…</option>'];
-            editorPageGroups.forEach((group, index) => {
-                options.push('<option value="' + index + '"' +
-                    (index === editorPage ? ' selected' : '') + '>' +
-                    escapeHtml(vhChapterGroupLabel(group)) + '</option>');
-            });
+            for (let chapter = 1; chapter <= VH_EDITOR_JUMP_MAX; chapter++) {
+                options.push('<option value="' + chapter + '">第' + chapter + '章</option>');
+            }
             const html = options.join('');
             if (sel._vhOptionsHtml !== html) {
                 sel.innerHTML = html;
                 sel._vhOptionsHtml = html;
             }
-            sel.value = editorPageGroups.length ? String(editorPage) : '';
+            const group = editorPageGroups[editorPage];
+            sel.value = group && group.chapter != null ? String(group.chapter) : '';
         }
 
         window.vhEditorJumpChapter = function (value) {
-            const index = parseInt(value, 10);
-            if (!Number.isFinite(index) || index < 0 || index >= editorPageGroups.length) {
+            const chapter = parseInt(value, 10);
+            if (!Number.isFinite(chapter) || chapter < 1 || chapter > VH_EDITOR_JUMP_MAX) {
+                vhPopulateEditorJump();
+                return;
+            }
+            const index = editorPageGroups.findIndex(group => group.chapter === chapter);
+            if (index < 0) {
+                if (typeof showToast === 'function') {
+                    showToast('当前范围没有第 ' + chapter + ' 章', 'warning');
+                }
                 vhPopulateEditorJump();
                 return;
             }
