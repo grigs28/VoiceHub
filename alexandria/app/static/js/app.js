@@ -1877,8 +1877,8 @@
 
         function vhResetChunkPlayBtn(btn) {
             if (!btn) return;
-            btn.classList.remove('is-playing', 'btn-outline-primary');
-            btn.classList.add('btn-outline-secondary');
+            btn.classList.remove('is-playing', 'btn-outline-danger', 'btn-outline-secondary');
+            btn.classList.add('btn-outline-primary');
             btn.innerHTML = '<i class="fas fa-play"></i> 播放';
         }
 
@@ -1921,8 +1921,8 @@
             VH_CHUNK_AUDIO_ID = id;
             VH_CHUNK_AUDIO_HOST = host;
             VH_CHUNK_AUDIO_BTN = btn;
-            btn.classList.remove('btn-outline-secondary');
-            btn.classList.add('is-playing', 'btn-outline-primary');
+            btn.classList.remove('btn-outline-primary', 'btn-outline-secondary');
+            btn.classList.add('is-playing', 'btn-outline-danger');
             btn.innerHTML = '<i class="fas fa-stop"></i> 停止';
             audio.onended = () => vhStopChunkAudio();
             audio.onerror = () => {
@@ -1959,7 +1959,7 @@
                         '</div>';
                 } else {
                     const play = chunk.audio_path
-                        ? '<button class="btn btn-sm btn-outline-secondary chunk-play-btn" data-src="/' + escapeHtml(chunk.audio_path) + '" onclick="vhPlayChunk(' + chunk.id + ', this)" title="播放该分段音频"><i class="fas fa-play"></i> 播放</button>'
+                        ? '<button class="btn btn-sm btn-outline-primary chunk-play-btn" data-src="/' + escapeHtml(chunk.audio_path) + '" onclick="vhPlayChunk(' + chunk.id + ', this)" title="播放该分段音频"><i class="fas fa-play"></i> 播放</button>'
                         : '<button class="btn btn-sm btn-outline-secondary chunk-play-btn" disabled title="暂无音频"><i class="fas fa-play"></i> 播放</button>';
                     actionContainer.innerHTML =
                         '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>' +
@@ -2403,7 +2403,7 @@
                                       chunk.status === 'error' ? 'danger' : 'secondary';
 
                     const playButton = chunk.audio_path ?
-                        `<button class="btn btn-sm btn-outline-secondary chunk-play-btn" data-src="/${escapeHtml(chunk.audio_path)}" onclick="vhPlayChunk(${chunk.id}, this)" title="播放该分段音频"><i class="fas fa-play"></i> 播放</button>` :
+                        `<button class="btn btn-sm btn-outline-primary chunk-play-btn" data-src="/${escapeHtml(chunk.audio_path)}" onclick="vhPlayChunk(${chunk.id}, this)" title="播放该分段音频"><i class="fas fa-play"></i> 播放</button>` :
                         `<button class="btn btn-sm btn-outline-secondary chunk-play-btn" disabled title="暂无音频"><i class="fas fa-play"></i> 播放</button>`;
 
                     const actionArea = chunk.status === 'generating' ?
