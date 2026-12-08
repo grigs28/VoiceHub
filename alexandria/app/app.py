@@ -63,7 +63,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.62"
+APP_VERSION = "0.2.63"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4160,10 +4160,10 @@ async def qc_list(include_approved: bool = False, chapter: Optional[int] = None,
 
 @app.post("/api/qc/approve")
 async def qc_approve(request: QcIndicesRequest):
+    chunks = project_manager.load_chunks()
     approved = 0
     skipped = 0
     for index in request.indices:
-        chunks = project_manager.load_chunks()
         if not (0 <= index < len(chunks)):
             skipped += 1
             continue
@@ -4174,58 +4174,65 @@ async def qc_approve(request: QcIndicesRequest):
         qc = dict(chunk.get("qc") or {})
         qc["status"] = "approved"
         qc["approved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
-        project_manager._update_chunk_fields(index, qc=qc)
+        chunk["qc"] = qc
         approved += 1
+    if approved:
+        project_manager.save_chunks(chunks)
     return {"status": "ok", "approved": approved, "skipped": skipped}
 
 
 @app.post("/api/qc/dismiss")
 async def qc_dismiss(request: QcIndicesRequest):
     """只从异常列表里删掉记录，不改分段、不删音频。"""
+    chunks = project_manager.load_chunks()
     dismissed = 0
+    now = datetime.datetime.now().isoformat(timespec="seconds")
     for index in request.indices:
-        chunks = project_manager.load_chunks()
         if not (0 <= index < len(chunks)):
             continue
         qc = dict(chunks[index].get("qc") or {})
         qc["status"] = "dismissed"
-        qc["dismissed_at"] = datetime.datetime.now().isoformat(timespec="seconds")
-        project_manager._update_chunk_fields(index, qc=qc)
+        qc["dismissed_at"] = now
+        chunks[index]["qc"] = qc
         dismissed += 1
+    if dismissed:
+        project_manager.save_chunks(chunks)
     return {"status": "ok", "dismissed": dismissed}
 
 
 @app.post("/api/qc/recheck")
 async def qc_recheck(request: QcIndicesRequest):
+    chunks = project_manager.load_chunks()
     cfg = project_manager._qc_config()
     checked = 0
     for index in request.indices:
-        chunks = project_manager.load_chunks()
         if not (0 <= index < len(chunks)):
             continue
         chunk = chunks[index]
         result = qc_lib.check_chunk(chunk, _qc_audio_path(chunk), cfg)
         if result:
-            project_manager._update_chunk_fields(index, qc=result)
+            chunk["qc"] = result
             checked += 1
+    if checked:
+        project_manager.save_chunks(chunks)
     return {"status": "ok", "checked": checked}
 
 
 @app.post("/api/qc/delete_audio")
 async def qc_delete_audio(request: QcIndicesRequest):
+    chunks = project_manager.load_chunks()
     deleted = 0
     for index in request.indices:
-        chunks = project_manager.load_chunks()
         if not (0 <= index < len(chunks)):
             continue
         chunk = chunks[index]
         _drop_chunk_audio(chunk.get("audio_path"))
-        updated = project_manager.update_chunk(index, {
-            "status": "pending", "audio_path": None,
-        })
-        if updated is not None:
-            project_manager._update_chunk_fields(index, qc=None)
+        chunk["status"] = "pending"
+        chunk.pop("audio_path", None)
+        chunk.pop("qc", None)
         deleted += 1
+    if deleted:
+        project_manager.save_chunks(chunks)
     return {"status": "ok", "deleted": deleted}
 
 
