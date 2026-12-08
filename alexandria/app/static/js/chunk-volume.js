@@ -20,17 +20,17 @@
         const id = chunk.id;
         const db = Number(chunk.volume_db || 0);
         const disabled = chunk.audio_path ? '' : ' disabled';
-        return '<div class="chunk-volume chunk-volume-panel" data-chunk-volume-panel="' + id + '" style="display:none;">' +
-            '<div class="chunk-volume-line chunk-volume-line-slider">' +
+        return '<div class="chunk-volume chunk-volume-inline">' +
+            '<div class="chunk-volume-line">' +
+                '<span class="chunk-volume-caption">音量</span>' +
                 '<input type="range" class="form-range" min="-24" max="12" step="1" value="' + db + '"' +
                     ' data-chunk-volume-id="' + id + '"' + disabled +
+                    ' title="当前分段的临时音量；保存后烘焙进音频"' +
                     ' oninput="chunkVolumeInput(' + id + ', this.value)">' +
-            '</div>' +
-            '<div class="chunk-volume-line">' +
                 '<span class="chunk-volume-label" data-chunk-volume-label="' + id + '">' +
                     (db > 0 ? '+' : '') + db + ' dB</span>' +
-                '<button type="button" class="btn btn-outline-secondary" onclick="previewChunkVolume(' + id + ')"' + disabled + '>试听</button>' +
-                '<button type="button" class="btn btn-outline-primary" onclick="saveChunkVolume(' + id + ')"' + disabled + '>保存</button>' +
+                '<button type="button" class="btn btn-outline-secondary" onclick="previewChunkVolume(' + id + ')"' + disabled + ' title="试听当前音量（临时副本）">试听</button>' +
+                '<button type="button" class="btn btn-outline-primary" onclick="saveChunkVolume(' + id + ')"' + disabled + ' title="保存并替换原音频，保留 .bak 备份">保存</button>' +
             '</div>' +
         '</div>';
     };

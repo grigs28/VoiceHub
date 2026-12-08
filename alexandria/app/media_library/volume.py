@@ -10,6 +10,8 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from media_library import qc as qc_lib
+
 VOLUME_MIN = -24.0
 VOLUME_MAX = 12.0
 CODECS = {
@@ -123,13 +125,51 @@ def create_volume_router(manager) -> APIRouter:
                     os.remove(tmp)
                 except OSError:
                     pass
-        manager._update_chunk_fields(index, volume_db=0)
+        qc_result = None
+        try:
+            qc_result = qc_lib.check_chunk(
+                {**chunks[index], "status": "done"}, src, manager._qc_config())
+        except Exception:  # noqa: BLE001
+            pass
+        manager._update_chunk_fields(index, volume_db=0, qc=qc_result)
         return {
             "status": "ok",
             "volume_db": 0,
             "applied_db": db,
             "audio_path": chunks[index].get("audio_path"),
             "backup": os.path.basename(backup),
+        }
+
+    @router.post("/api/voices/{speaker}/volume/preview")
+    async def preview_voice_volume(speaker: str, request: VolumeRequest):
+        """角色级音量试听：取该角色一个较短的分段，临时加增益后播放。"""
+        chunks = manager.load_chunks()
+        candidates = [
+            c for c in chunks
+            if str(c.get("speaker") or "") == speaker
+            and c.get("status") == "done"
+            and c.get("audio_path")
+        ]
+        if not candidates:
+            raise HTTPException(status_code=404, detail="该角色还没有可试听的分段，请先生成音频")
+        candidates.sort(key=lambda c: (
+            0 if 4 <= len(str(c.get("text") or "")) <= 80 else 1,
+            len(str(c.get("text") or "")),
+        ))
+        sample = candidates[0]
+        src = _source_path(manager, sample)
+        db = _clamp_db(request.volume_db)
+        pdir = _preview_dir(manager)
+        _cleanup_previews(pdir)
+        ext = os.path.splitext(src)[1].lower() or ".mp3"
+        name = f"voice_{uuid.uuid4().hex[:10]}{ext}"
+        dst = os.path.join(pdir, name)
+        _render(src, dst, db)
+        return {
+            "status": "ok",
+            "url": f"/voicelines/previews/{name}?t={int(time.time())}",
+            "volume_db": db,
+            "sample_chunk": sample.get("id"),
         }
 
     return router

@@ -36,3 +36,33 @@
     font-size: 11px;
     line-height: 1.5;
 }
+
+/* STEP 05 说话人列内联版本 */
+.chunk-volume-inline {
+    margin-top: 4px;
+    gap: 2px;
+}
+.chunk-volume-inline .chunk-volume-line {
+    flex-wrap: nowrap;
+    gap: 3px;
+}
+.chunk-volume-inline .chunk-volume-caption {
+    flex: 0 0 auto;
+    font-size: 10px;
+}
+.chunk-volume-inline input[type="range"] {
+    width: 72px;
+    flex: 0 0 72px;
+    height: 12px;
+}
+.chunk-volume-inline .chunk-volume-label {
+    flex: 0 0 auto;
+    min-width: 36px;
+    font-size: 10px;
+}
+.chunk-volume-inline .btn {
+    flex: 0 0 auto;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 1.6;
+}

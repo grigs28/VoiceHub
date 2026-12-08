@@ -106,25 +106,99 @@
         }
     };
 
-    // 角色卡片上的快捷音量条
-    window.vhVoiceGainInput = function (el) {
-        const label = el.parentElement.querySelector('.voice-gain-label');
-        if (label) label.textContent = fmtDb(el.value);
-        const card = el.closest('.voice-card');
-        const badge = card ? card.querySelector('.voice-gain-badge') : null;
+    // 角色音量：滑块只改本地草稿，点“保存”才写 gain_db
+    const gainDrafts = new Map();
+    window.vhVoiceGainDrafts = gainDrafts;
+    let previewAudio = null;
+
+    function voiceCardByName(name) {
+        return Array.from(document.querySelectorAll('.voice-card'))
+            .find(card => card.dataset.voice === name) || null;
+    }
+
+    function paintVoiceGain(card, db, unsaved) {
+        if (!card) return;
+        const range = card.querySelector('.voice-gain-range');
+        const label = card.querySelector('.voice-gain-label');
+        const badge = card.querySelector('.voice-gain-badge');
+        const mark = card.querySelector('.voice-gain-unsaved');
+        if (range) range.value = String(db);
+        if (label) label.textContent = fmtDb(db);
         if (badge) {
-            const n = Number(el.value) || 0;
-            badge.textContent = fmtDb(n);
-            badge.style.display = Math.abs(n) < 0.05 ? 'none' : '';
+            badge.textContent = fmtDb(db);
+            badge.style.display = Math.abs(db) < 0.05 ? 'none' : '';
+        }
+        if (mark) mark.style.display = unsaved ? '' : 'none';
+    }
+
+    window.vhVoiceGainInput = function (el) {
+        const card = el.closest('.voice-card');
+        if (!card) return;
+        const name = card.dataset.voice || '';
+        const db = parseFloat(el.value) || 0;
+        gainDrafts.set(name, db);
+        paintVoiceGain(card, db, true);
+    };
+
+    window.vhApplyVoiceGainDrafts = function () {
+        gainDrafts.forEach((db, name) => {
+            paintVoiceGain(voiceCardByName(name), db, true);
+        });
+    };
+
+    window.vhSaveVoiceGain = async function (name, btn) {
+        const card = voiceCardByName(name);
+        const range = card ? card.querySelector('.voice-gain-range') : null;
+        const db = range ? (parseFloat(range.value) || 0) : (gainDrafts.get(name) || 0);
+        if (btn) btn.disabled = true;
+        try {
+            await API.post('/api/voice_balance/apply', {
+                speakers: {[name]: db}, chunks: {}
+            });
+            gainDrafts.delete(name);
+            if (card) {
+                const mark = card.querySelector('.voice-gain-unsaved');
+                if (mark) mark.style.display = 'none';
+            }
+            try {
+                const voice = (typeof VH_VOICES !== 'undefined' ? VH_VOICES : [])
+                    .find(v => v.name === name);
+                if (voice) {
+                    voice.config = voice.config || {};
+                    voice.config.gain_db = db;
+                }
+            } catch (e) { /* ignore */ }
+            toast(name + ' 音量已保存：' + fmtDb(db), 'success');
+        } catch (e) {
+            toast('保存角色音量失败：' + (e.message || String(e)), 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    };
+
+    window.vhPreviewVoiceGain = async function (name, btn) {
+        const card = voiceCardByName(name);
+        const range = card ? card.querySelector('.voice-gain-range') : null;
+        const db = range ? (parseFloat(range.value) || 0) : 0;
+        if (btn) btn.disabled = true;
+        try {
+            const r = await API.post(
+                '/api/voices/' + encodeURIComponent(name) + '/volume/preview',
+                {volume_db: db});
+            if (previewAudio) previewAudio.pause();
+            previewAudio = new Audio(r.url + '&t=' + Date.now());
+            previewAudio.play().catch(() => {});
+        } catch (e) {
+            toast('角色试听失败：' + (e.message || String(e)), 'error');
+        } finally {
+            if (btn) btn.disabled = false;
         }
     };
 
     window.vhSetVoiceGain = async function (name, value) {
-        try {
-            await API.post('/api/voice_balance/apply', {speakers: {[name]: parseFloat(value) || 0}, chunks: {}});
-            toast(name + ' 音量：' + fmtDb(value), 'success');
-        } catch (e) {
-            toast('保存角色音量失败：' + (e.message || String(e)), 'error');
-        }
+        const db = parseFloat(value) || 0;
+        gainDrafts.set(name, db);
+        paintVoiceGain(voiceCardByName(name), db, true);
+        await window.vhSaveVoiceGain(name, null);
     };
 })();

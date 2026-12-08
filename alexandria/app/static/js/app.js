@@ -1153,9 +1153,15 @@
                             <span class="small text-muted">音量</span>
                             <input type="range" class="form-range voice-gain-range" style="max-width:180px;"
                                    min="-12" max="12" step="0.5" value="${gainDb}"
-                                   oninput="vhVoiceGainInput(this)"
-                                   onchange="vhSetVoiceGain('${escapeHtml(voice.name)}', this.value)">
+                                   oninput="vhVoiceGainInput(this)">
                             <span class="small text-muted voice-gain-label">${gainDb > 0 ? '+' : ''}${gainDb} dB</span>
+                            <span class="small text-warning voice-gain-unsaved" style="display:none;">未保存</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary voice-gain-preview"
+                                    onclick="vhPreviewVoiceGain('${escapeHtml(voice.name)}', this)"
+                                    title="按当前音量试听该角色的一个短分段">试听</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary voice-gain-save"
+                                    onclick="vhSaveVoiceGain('${escapeHtml(voice.name)}', this)"
+                                    title="保存角色音量；合并音频时生效">保存</button>
                         </div>
                         <div class="row">
                             <div class="col-md-3">
@@ -1389,6 +1395,7 @@
             const tab = document.getElementById('voices-tab');
             if (!tab || tab.style.display === 'none') return;
             if (vhVoiceDirty) return;
+            if (window.vhVoiceGainDrafts && window.vhVoiceGainDrafts.size) return;
             const active = document.activeElement;
             if (active && active.closest && active.closest('#voices-list')
                 && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) {
@@ -1443,6 +1450,9 @@
             container.innerHTML = slice.length
                 ? slice.map((v, i) => createVoiceCard(v, start + i)).join('')
                 : '<div class="alert alert-info">没有匹配的角色。</div>';
+            if (typeof window.vhApplyVoiceGainDrafts === 'function') {
+                window.vhApplyVoiceGainDrafts();
+            }
             const info = document.getElementById('voice-page-info');
             if (info) {
                 let pending = 0, errors = 0;
@@ -1828,10 +1838,14 @@
                         '</div>';
                 } else {
                     actionContainer.innerHTML =
-                        '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>' +
-                        '<button class="btn btn-sm btn-outline-secondary ms-1" id="chunk-adjust-btn-' + chunk.id + '"' +
-                        ' onclick="vhToggleChunkAdjust(this, ' + chunk.id + ')" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>';
+                        '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>';
                 }
+            }
+
+            // 说话人列的分段音量控件随音频状态刷新
+            const volumeEl = tr.querySelector('.chunk-volume');
+            if (volumeEl && typeof chunkVolumeHtml === 'function') {
+                volumeEl.outerHTML = chunkVolumeHtml(chunk);
             }
 
             // Update audio player when status is done - always refresh src to bust cache
@@ -2285,8 +2299,6 @@
                             <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
                          </div>` :
                         `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>` +
-                        `<button class="btn btn-sm btn-outline-secondary ms-1" id="chunk-adjust-btn-${chunk.id}"` +
-                        ` onclick="vhToggleChunkAdjust(this, ${chunk.id})" title="调整音量"><i class="fas fa-sliders"></i> 调整</button>` +
                         `<button class="btn btn-sm btn-outline-secondary ms-1" onclick="vhLibraryAddFromChunk(${chunk.id})" title="把该角色参考音加入资源库音色"><i class="fas fa-box-archive"></i> 入库</button>`;
 
                     return `
@@ -2302,7 +2314,10 @@
                                     <button class="chunk-action-btn" onclick="deleteChunk(${chunk.id})" title="删除此行"><i class="fas fa-trash" style="color:#dc3545;"></i></button>
                                 </div>
                             </td>
-                            <td>${buildSpeakerSelect(chunk)}</td>
+                            <td>
+                                ${buildSpeakerSelect(chunk)}
+                                ${typeof chunkVolumeHtml === 'function' ? chunkVolumeHtml(chunk) : ''}
+                            </td>
                             <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}</td>
                             <td><textarea class="form-control form-control-sm chunk-text" rows="2" onchange="updateEditorChunk(${chunk.id}, 'text', this.value)">${escapeHtml(chunk.text)}</textarea></td>
                             <td>
@@ -2324,7 +2339,6 @@
                                 <div class="d-flex align-items-center gap-2">
                                     ${actionArea}
                                 </div>
-                                ${typeof chunkVolumeHtml === 'function' ? chunkVolumeHtml(chunk) : ''}
                                 <div class="mt-2">
                                     ${audioPlayer}
                                 </div>
