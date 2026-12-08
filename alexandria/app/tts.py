@@ -1132,8 +1132,13 @@ class TTSEngine:
         # VoiceHub 已按模型生成好的发音文本，网关原样透传（tts_text 优先级最高）
         if tts_text and tts_text != text:
             payload["tts_text"] = {target: tts_text}
-        instruct = (instruct_text or voice_data.get("default_style")
-                    or voice_data.get("character_style") or "").strip()
+        instruct = (instruct_text or voice_data.get("default_style") or "").strip()
+        # Breeze 的 voice_id + instruct 是 direction（改情绪/语速），不是纯克隆。
+        # 克隆音色默认不把 character_style 当 direction 发，避免音色/语速漂移；
+        # 需要 direction 时用分段 instruct 或 default_style。
+        if not instruct and not (target == "breeze-tts"
+                                 and voice_data.get("type") == "clone"):
+            instruct = (voice_data.get("character_style") or "").strip()
         if voice_data.get("type") == "clone":
             payload["voice_id"] = self._gateway_register_clone(speaker, voice_data, model=target)
         elif voice_data.get("type") == "design":
