@@ -1248,6 +1248,10 @@
                                      title="TTS 模型、设计模型、每批角色数与并发数">
                                  <i class="fas fa-sliders"></i>
                              </button>
+                             <select id="editor-jump-chapter" class="form-select form-select-sm" style="width:auto;max-width:220px;"
+                                     title="直接定位到某一章" onchange="vhEditorJumpChapter(this.value)">
+                                 <option value="">定位章节…</option>
+                             </select>
                              <div class="d-flex gap-1">
                                  <button type="button" class="btn btn-sm btn-secondary" id="editor-prev"
                                          onclick="vhEditorPage(-1)">上一章</button>

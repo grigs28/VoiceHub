@@ -1960,6 +1960,43 @@
             }));
         }
 
+        function vhChapterGroupLabel(group) {
+            if (!group) return '';
+            if (group.chapter == null) return '前言 / 未分章';
+            const title = String((group.chunks[0] || {}).chapter_title || '').trim();
+            if (!title) return '第 ' + group.chapter + ' 章';
+            return title.length > 24 ? title.slice(0, 24) + '…' : title;
+        }
+
+        function vhPopulateEditorJump() {
+            const sel = document.getElementById('editor-jump-chapter');
+            if (!sel) return;
+            const options = ['<option value="">定位章节…</option>'];
+            editorPageGroups.forEach((group, index) => {
+                options.push('<option value="' + index + '"' +
+                    (index === editorPage ? ' selected' : '') + '>' +
+                    escapeHtml(vhChapterGroupLabel(group)) + '</option>');
+            });
+            const html = options.join('');
+            if (sel._vhOptionsHtml !== html) {
+                sel.innerHTML = html;
+                sel._vhOptionsHtml = html;
+            }
+            sel.value = editorPageGroups.length ? String(editorPage) : '';
+        }
+
+        window.vhEditorJumpChapter = function (value) {
+            const index = parseInt(value, 10);
+            if (!Number.isFinite(index) || index < 0 || index >= editorPageGroups.length) {
+                vhPopulateEditorJump();
+                return;
+            }
+            editorPage = index;
+            renderEditorChunks(editorAllChunks, editorFilteredChunks, true);
+            vhPersistEditorChapter();
+            vhPopulateEditorJump();
+        };
+
         function vhUpdateEditorPageInfo(total) {
             const info = document.getElementById('editor-page-info');
             const prev = document.getElementById('editor-prev');
@@ -1973,6 +2010,7 @@
             }
             if (prev) prev.disabled = editorPage <= 0;
             if (next) next.disabled = editorPage >= pages - 1;
+            vhPopulateEditorJump();
         }
 
         function vhEditorPage(delta) {
