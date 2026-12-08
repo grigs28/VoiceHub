@@ -1324,9 +1324,16 @@ class ProjectManager:
 
         if cancel_check and cancel_check():
             done = set(results["completed"]) | {i for i, _ in results["failed"]}
-            for idx in indices:
-                if idx not in done:
-                    self._update_chunk_fields(idx, status="pending")
+            chunks = self.load_chunks()
+            changed = 0
+            if chunks:
+                for idx in indices:
+                    if (idx not in done and 0 <= idx < len(chunks)
+                            and chunks[idx].get("status") == "generating"):
+                        chunks[idx]["status"] = "pending"
+                        changed += 1
+                if changed:
+                    self.save_chunks(chunks)
             results["cancelled"] = total - len(done)
         return results
 
