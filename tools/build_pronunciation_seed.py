@@ -48,7 +48,16 @@ PROJECT_RU = [
     ("张国重", "zhang1 guo2 zhong4", "张国众", "人名；重读 zhòng"),
     ("监生", "jian4 sheng1", "件生", "科举身份；监读 jiàn"),
     ("相公", "xiang4 gong1", "向公", "称谓；相读 xiàng"),
+    ("夯", "ben4", "笨", "夯汉、粗夯；本书读 bèn"),
+    ("抢地", "qiang1 di4", "枪地", "呼天抢地；抢读 qiāng"),
+    ("戗", "qiang4", "呛", "说戗了；戗读 qiàng"),
+    ("籥、翟", "yue4 di2", "月、笛", "祭孔乐舞；籥读 yuè，翟读 dí"),
+    ("菉豆", "lv4 dou4", "绿豆", "同“绿豆”；菉读 lǜ"),
 ]
+
+# 前次 TTS 归一化实际改过的字（chunks.json.bak-ttsnorm 对比得出）。
+# 系统库默认只对这些字“生效 + 同音替换”，其余生僻字仅作参考，避免大面积改写。
+FOCUS_RARE = set("䌷䜩䰀伕俛倣偢偪冐劄勦咶囮夯姪寔嵚嵺巉帨悧慇懮戗捵掯揝搧摽撚擡敔斲旛柷櫺毌毬烞煖熝珮琫眊瞭砲碁祐箓簷籐籥粧縠绖缾罏罝耑脰腌臜臞舖荽菉蒝蔴薙蛸蟏袨裌襆襕賸趖遯鎗鐹隄靸飏𤇹𩭀𪢮𫗴𬬻𬳽")
 
 COMMON_POLYPHONIC = set("行长重着还都了发差数相监翟乐曾单查解仇朴区华任燕纪盖句过")
 
@@ -115,9 +124,11 @@ def build_system(book_chars, common, homophones):
     for ch in sorted(set(book_chars) | common_set):
         if len(ch) != 1:
             continue
+        apply = False
         if ch in MANUAL:
             py, homo, note = MANUAL[ch]
             rare = ch not in common_set
+            apply = True
         else:
             default, allr = readings(ch)
             if not default:
@@ -128,8 +139,10 @@ def build_system(book_chars, common, homophones):
                     continue
                 rare = False
             else:
-                # 生僻字即使 pypinyin 有冷僻异读，也按默认读音收录
+                # 生僻字即使 pypinyin 有冷僻异读，也按默认读音收录；
+                # 只有实际被 TTS 改过的字默认生效，其余仅参考。
                 rare = True
+                apply = ch in FOCUS_RARE
             py, homo, note = default, homophones.get(default, ""), ""
             if homo == ch:
                 homo = ""
@@ -138,8 +151,8 @@ def build_system(book_chars, common, homophones):
             "text": ch,
             "pinyin": py,
             "homophone": homo,
-            "apply": bool(rare),
-            "substitute": bool(rare),
+            "apply": bool(apply),
+            "substitute": bool(apply),
             "priority": 0,
             "enabled": True,
             "note": note,

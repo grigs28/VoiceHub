@@ -96,6 +96,66 @@
    "enabled": true,
    "note": "称谓；相读 xiàng",
    "source": "project"
+  },
+  {
+   "id": "prj_夯",
+   "text": "夯",
+   "pinyin": "ben4",
+   "homophone": "笨",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "夯汉、粗夯；本书读 bèn",
+   "source": "project"
+  },
+  {
+   "id": "prj_抢地",
+   "text": "抢地",
+   "pinyin": "qiang1 di4",
+   "homophone": "枪地",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "呼天抢地；抢读 qiāng",
+   "source": "project"
+  },
+  {
+   "id": "prj_戗",
+   "text": "戗",
+   "pinyin": "qiang4",
+   "homophone": "呛",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "说戗了；戗读 qiàng",
+   "source": "project"
+  },
+  {
+   "id": "prj_籥、翟",
+   "text": "籥、翟",
+   "pinyin": "yue4 di2",
+   "homophone": "月、笛",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "祭孔乐舞；籥读 yuè，翟读 dí",
+   "source": "project"
+  },
+  {
+   "id": "prj_菉豆",
+   "text": "菉豆",
+   "pinyin": "lv4 dou4",
+   "homophone": "绿豆",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "同“绿豆”；菉读 lǜ",
+   "source": "project"
   }
  ]
 }
