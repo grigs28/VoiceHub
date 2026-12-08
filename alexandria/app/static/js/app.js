@@ -1792,16 +1792,70 @@
         let isRenderingAll = false;
         let cachedChunks = []; // Cache to track changes
 
+        function vhSpeakerNamesSorted() {
+            const names = Array.isArray(window._voicesNames) ? window._voicesNames : [];
+            const list = [...new Set(names.map(n => (n || '').trim()).filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b));
+            const key = list.join('\u0000');
+            if (window._vhSpeakerNamesKey !== key) {
+                window._vhSpeakerNamesKey = key;
+                window._vhSpeakerNamesSorted = list;
+            }
+            return list;
+        }
+
+        window.vhExpandSpeakerSelect = async function (sel, force) {
+            if (!sel || sel.dataset.expanded === '1') return;
+            let names = vhSpeakerNamesSorted();
+            if (!names.length && typeof API !== 'undefined') {
+                try {
+                    const fetched = await API.get('/api/voices?names_only=1');
+                    if (Array.isArray(fetched) && fetched.length) {
+                        window._voicesNames = fetched;
+                        names = vhSpeakerNamesSorted();
+                    }
+                } catch (e) { /* keep current only */ }
+            }
+            if ((!force && document.activeElement !== sel) || sel.dataset.expanded === '1') return;
+            if (!names.length) {
+                sel.dataset.expanded = '1';
+                return;
+            }
+            const current = sel.value || '';
+            let html = '';
+            if (current && !names.includes(current)) {
+                html += `<option value="${escapeHtml(current)}" selected>${escapeHtml(current)} (custom)</option>`;
+            }
+            html += names.map(name => `<option value="${escapeHtml(name)}" ${name === current ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
+            sel.innerHTML = html;
+            sel.value = current;
+            sel.dataset.expanded = '1';
+        };
+
+        window.vhCollapseSpeakerSelect = function (sel) {
+            if (!sel) return;
+            setTimeout(() => {
+                if (document.activeElement === sel) return;
+                const value = sel.value || '';
+                const text = (sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].textContent) || value;
+                const opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = text;
+                opt.selected = true;
+                sel.innerHTML = '';
+                sel.appendChild(opt);
+                sel.dataset.expanded = '0';
+            }, 80);
+        };
+
         function buildSpeakerSelect(chunk) {
             const current = (chunk.speaker || '').trim();
-            const names = Array.isArray(window._voicesNames) ? window._voicesNames : [];
-            const normalized = [...new Set(names.map(n => (n || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-            const options = normalized.map(name => `<option value="${escapeHtml(name)}" ${name === current ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
-            const unknownOption = current && !normalized.includes(current)
-                ? `<option value="${escapeHtml(current)}" selected>${escapeHtml(current)} (custom)</option>`
-                : '';
-
-            return `<select class="form-select form-select-sm" onchange="updateEditorChunk(${chunk.id}, 'speaker', this.value)">${unknownOption}${options}</select>`;
+            return `<select class="form-select form-select-sm chunk-speaker-select" data-current="${escapeHtml(current)}"` +
+                ` onmousedown="vhExpandSpeakerSelect(this, true)" onfocus="vhExpandSpeakerSelect(this)"` +
+                ` onblur="vhCollapseSpeakerSelect(this)"` +
+                ` onchange="updateEditorChunk(${chunk.id}, 'speaker', this.value)">` +
+                `<option value="${escapeHtml(current)}" selected>${escapeHtml(current || '选择说话人')}</option>` +
+                `</select>`;
         }
 
         // Check if any audio is currently playing
