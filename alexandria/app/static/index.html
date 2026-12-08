@@ -28,6 +28,7 @@
             <button type="button" class="vh-nav-item" data-nav="workspace" onclick="vhShowWorkspace()"><i class="fas fa-pen-nib"></i>工作台</button>
             <div class="vh-nav-label">高级工具</div>
             <button type="button" class="vh-nav-item" data-nav="designer" onclick="vhShowTool('designer')"><i class="fas fa-wand-magic-sparkles"></i>音色设计</button>
+            <button type="button" class="vh-nav-item" data-nav="pronunciation" onclick="vhShowTool('pronunciation')"><i class="fas fa-book-open"></i>发音词典</button>
             <button type="button" class="vh-nav-item" data-nav="dataset-builder" onclick="vhShowTool('dataset-builder')"><i class="fas fa-flask"></i>数据集</button>
             <button type="button" class="vh-nav-item" data-nav="training" onclick="vhShowTool('training')"><i class="fas fa-microchip"></i>训练</button>
             <button type="button" class="vh-nav-item" data-nav="preparer" onclick="vhShowTool('preparer')"><i class="fas fa-file-audio"></i>预处理</button>
@@ -69,6 +70,7 @@
                     <li class="nav-item"><a class="nav-link nav-pipeline" data-tab="audio">4. Result</a></li>
                     <li class="nav-item"><a class="nav-link nav-pipeline" data-tab="setup">5. Setup</a></li>
                     <li class="nav-item ms-3 border-start border-secondary ps-3"><a class="nav-link nav-advanced" data-tab="designer">Designer</a></li>
+                    <li class="nav-item" style="display:none;"><a class="nav-link nav-advanced" data-tab="pronunciation">Pronunciation</a></li>
                     <li class="nav-item" id="nav-preparer" style="display:none;"><a class="nav-link nav-advanced" data-tab="preparer">Preparer</a></li>
                     <li class="nav-item"><a class="nav-link nav-advanced" data-tab="dataset-builder">Dataset</a></li>
                     <li class="nav-item"><a class="nav-link nav-advanced" data-tab="training">Training</a></li>
@@ -1141,6 +1143,158 @@
             </div>
         </div>
 
+        <!-- Pronunciation Dictionary Tab -->
+        <div id="pronunciation-tab" class="tab-content" style="display:none;">
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn btn-secondary" id="pron-tab-system"
+                                    onclick="vhPronTab('system')">系统库</button>
+                            <button type="button" class="btn btn-outline-secondary" id="pron-tab-project"
+                                    onclick="vhPronTab('project')">作品库</button>
+                        </div>
+                        <input id="pron-search" class="form-control form-control-sm" style="max-width:220px"
+                               placeholder="搜索词条 / 拼音 / 备注" oninput="vhPronSearch()">
+                        <div class="form-check form-check-inline ms-1">
+                            <input class="form-check-input" type="checkbox" id="pron-apply-only"
+                                   onchange="vhPronLoad(0)">
+                            <label class="form-check-label small" for="pron-apply-only">只看生效</label>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhPronLoad()">刷新</button>
+                        <button type="button" class="btn btn-sm btn-primary" onclick="vhPronAdd()">＋ 新增</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhPronImport()">导入</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhPronExport()">导出</button>
+                        <button type="button" class="btn btn-sm btn-outline-info" id="pron-recommend-btn"
+                                onclick="vhPronImportRecommended()">导入本书推荐词条</button>
+                        <span class="small text-muted ms-auto" id="pron-count"></span>
+                    </div>
+                    <div class="small text-muted mt-2" id="pron-hint"></div>
+                </div>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-xl-8">
+                    <div class="card">
+                        <div class="card-body p-0">
+                            <div class="table-responsive" style="max-height:62vh;">
+                                <table class="table table-sm table-hover align-middle mb-0 pron-table">
+                                    <thead class="table-dark" style="position:sticky;top:0;z-index:2;">
+                                        <tr>
+                                            <th style="width:80px">词条</th>
+                                            <th style="width:150px">拼音</th>
+                                            <th style="width:80px">同音字</th>
+                                            <th style="width:56px" title="是否参与生成">生效</th>
+                                            <th style="width:56px" title="homophone_only 模型是否替换">替换</th>
+                                            <th style="width:64px">优先级</th>
+                                            <th style="width:64px">来源</th>
+                                            <th>备注</th>
+                                            <th style="width:80px"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="pron-list"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="card-footer d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="pron-prev"
+                                    onclick="vhPronPage(-1)">上一页</button>
+                            <span class="small text-muted" id="pron-page"></span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="pron-next"
+                                    onclick="vhPronPage(1)">下一页</button>
+                            <span class="small text-muted ms-auto" id="pron-total"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-4">
+                    <div class="card mb-3">
+                        <div class="card-header py-2"><strong>试算</strong></div>
+                        <div class="card-body">
+                            <textarea id="pron-preview-text" class="form-control form-control-sm mb-2" rows="3"
+                                      placeholder="输入一句话，查看命中和最终 tts_text"></textarea>
+                            <div class="d-flex gap-2 mb-2">
+                                <select id="pron-preview-model" class="form-select form-select-sm"></select>
+                                <button type="button" class="btn btn-sm btn-primary text-nowrap"
+                                        onclick="vhPronPreview()">试算</button>
+                            </div>
+                            <div id="pron-preview-result" class="small"></div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header py-2 d-flex align-items-center">
+                            <strong>命中扫描</strong>
+                            <button type="button" class="btn btn-sm btn-outline-secondary ms-auto"
+                                    onclick="vhPronScan()">扫描本书</button>
+                        </div>
+                        <div class="card-body">
+                            <div id="pron-scan-result" class="small text-muted">扫描只读，不会重新生成音频。</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal fade" id="pronEditModal" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="pronEditTitle">新增词条</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body">
+                            <input type="hidden" id="pron-edit-id">
+                            <div class="mb-2">
+                                <label class="form-label small">词条</label>
+                                <input id="pron-edit-text" class="form-control form-control-sm" maxlength="32"
+                                       oninput="vhPronLookup()">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">拼音（空格分隔，逐字）</label>
+                                <input id="pron-edit-pinyin" class="form-control form-control-sm"
+                                       placeholder="jian4 sheng1">
+                                <div class="form-text" id="pron-edit-pinyin-hint"></div>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">同音字（可选，长度与词条一致）</label>
+                                <input id="pron-edit-homophone" class="form-control form-control-sm"
+                                       placeholder="件生">
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-4">
+                                    <label class="form-label small">优先级</label>
+                                    <input id="pron-edit-priority" type="number" min="0" max="1000" value="0"
+                                           class="form-control form-control-sm">
+                                </div>
+                                <div class="col-8 d-flex align-items-end gap-3">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="pron-edit-apply" checked>
+                                        <label class="form-check-label small" for="pron-edit-apply">生效</label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="pron-edit-substitute" checked>
+                                        <label class="form-check-label small" for="pron-edit-substitute">同音替换</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label small">备注</label>
+                                <input id="pron-edit-note" class="form-control form-control-sm" maxlength="500">
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="pron-edit-enabled" checked>
+                                <label class="form-check-label small" for="pron-edit-enabled">启用</label>
+                            </div>
+                            <div class="small text-danger mt-2" id="pron-edit-error"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                    data-bs-dismiss="modal">取消</button>
+                            <button type="button" class="btn btn-sm btn-primary" onclick="vhPronSave()">保存</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Dataset Builder Tab -->
         <div id="dataset-builder-tab" class="tab-content" style="display:none;">
             <div class="card">
@@ -1498,6 +1652,7 @@
     <script src="/static/js/merged-audio.js"></script>
     <script src="/static/js/chunk-volume.js"></script>
     <script src="/static/js/balance.js"></script>
+    <script src="/static/js/pronunciation.js"></script>
     <script src="/static/js/sfx-library.js"></script>
     <script src="/static/js/voice-library.js"></script>
     <script src="/static/js/qc.js"></script>

@@ -34,6 +34,7 @@ from media_library.volume import create_volume_router
 from media_library.sfx import create_sfx_router
 from media_library.voices import create_voice_router
 from media_library.balance import create_balance_router
+from media_library.pronunciation_api import create_pronunciation_router
 from media_library import qc as qc_lib
 from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
@@ -63,7 +64,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.66"
+APP_VERSION = "0.2.67"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -494,6 +495,7 @@ app.include_router(create_volume_router(project_manager))
 app.include_router(create_sfx_router())
 app.include_router(create_voice_router())
 app.include_router(create_balance_router(project_manager))
+app.include_router(create_pronunciation_router(project_manager))
 
 # Reset any chunks stuck in "generating" from a prior interrupted session
 _startup_chunks = project_manager.load_chunks()

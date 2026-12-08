@@ -2822,3 +2822,24 @@
     line-height: 1.5;
     white-space: nowrap;
 }
+
+/* 发音词典 */
+.pron-table td { vertical-align: middle; }
+.pron-table .form-check-input { margin: 0; }
+.pron-pre {
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px;
+    padding: 8px 10px;
+    max-height: 16rem;
+    overflow: auto;
+    margin: 0;
+}
+.pron-scan-text {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""生成发音词典的静态种子数据。
+
+只在本机开发时运行；运行时只读取生成的 JSON，不依赖 pypinyin。
+
+用法：
+    python3 tools/build_pronunciation_seed.py /tmp/ru_allchars.txt
+
+输出（写到 alexandria/app/）：
+    pronunciation_homophones.json   拼音 -> 常用同音字
+    pronunciation_system.json       系统库种子（常用单读音字 + 本书生僻字）
+    pronunciation_pinyin.json       字 -> 读音表，供界面自动补全
+    pronunciation_project_ru.json   儒林外史推荐作品词条
+"""
+
+import json
+import sys
+from pathlib import Path
+
+from pypinyin import Style, pinyin
+
+APP_DIR = Path(__file__).resolve().parent.parent / "alexandria" / "app"
+
+# 本书专名/古字的人工读音。系统库会优先使用这里的值。
+MANUAL = {
+    "蘧": ("qu2", "渠", "本书专名蘧公孙；系统默认 qú"),
+    "笏": ("hu4", "户", "朝笏；读 hù"),
+    "瞿": ("qu2", "渠", "本书姓氏瞿申夫；读 qú"),
+    "䌷": ("chou2", "绸", "同“绸”，红䌷、茧䌷"),
+    "䜩": ("yan4", "宴", "同“宴”，䜩集"),
+    "䰀": ("wo3", "我", "䰀𩭀，形容发髻"),
+    "𩭀": ("duo3", "朵", "䰀𩭀，形容发髻"),
+    "𤇹": ("bi4", "毕", "火声，𤇹𤇹烞烞"),
+    "𪢮": ("luan2", "栾", "同“圞”，团𪢮"),
+    "𫗴": ("zhan1", "沾", "同“饘”，𫗴粥"),
+    "𬬻": ("lu2", "炉", "同“鑪/炉”，银𬬻"),
+    "𬳽": ("shen1", "申", "同“駪”，蘧𬳽夫"),
+}
+
+# 作品库推荐词条：text, pinyin, homophone, note。
+# homophone 只替换真正有歧义的字，其余保持原字。
+PROJECT_RU = [
+    ("蘧公孙", "qu2 gong1 sun1", "渠公孙", "本书人名；蘧读 qú"),
+    ("瞿申夫", "qu2 shen1 fu1", "渠申夫", "本书人名；瞿读 qú"),
+    ("翟买办", "zhai2 mai3 ban4", "宅买办", "翟作姓读 zhái"),
+    ("籥翟", "yue4 di2", "月笛", "古乐舞；翟读 dí"),
+    ("莺脰湖", "ying1 dou4 hu2", "莺豆湖", "地名；脰读 dòu"),
+    ("张国重", "zhang1 guo2 zhong4", "张国众", "人名；重读 zhòng"),
+    ("监生", "jian4 sheng1", "件生", "科举身份；监读 jiàn"),
+    ("相公", "xiang4 gong1", "向公", "称谓；相读 xiàng"),
+]
+
+COMMON_POLYPHONIC = set("行长重着还都了发差数相监翟乐曾单查解仇朴区华任燕纪盖句过")
+
+
+def readings(ch):
+    """返回 (默认读音, 去重后的全部读音)。"""
+    default = pinyin(ch, style=Style.TONE3, heteronym=False, errors="ignore")
+    allr = pinyin(ch, style=Style.TONE3, heteronym=True, errors="ignore")
+    default = default[0][0] if default and default[0] else ""
+    vals = []
+    if allr and allr[0]:
+        for v in allr[0]:
+            v = str(v).strip().lower()
+            if v and v not in vals:
+                vals.append(v)
+    if default and default not in vals:
+        vals.insert(0, default)
+    return default.lower(), vals
+
+
+def gb2312_level1():
+    out = []
+    for hi in range(0xB0, 0xD8):
+        for lo in range(0xA1, 0xFF):
+            try:
+                out.append(bytes([hi, lo]).decode("gb2312"))
+            except UnicodeDecodeError:
+                pass
+    return out
+
+
+def build_homophones(common):
+    """拼音 -> 同音常用字。优先选单读音、笔画少的 GB2312 一级字。"""
+    candidates = {}
+    for idx, ch in enumerate(common):
+        default, allr = readings(ch)
+        if not default:
+            continue
+        for r in allr:
+            # 模型对单字通常读默认读音；默认读音与目标一致才算安全同音字
+            candidates.setdefault(r, []).append((idx, ch, default == r, len(allr) == 1))
+    out = {}
+    for r, items in candidates.items():
+        safe = [x for x in items if x[2]]
+        if not safe:
+            continue
+        # 默认读音一致优先，其次本身单读音，最后按 GB2312 顺序
+        safe.sort(key=lambda x: (not x[3], x[0]))
+        out[r] = safe[0][1]
+    # 人工修正：确保本书关键读音落到常见字
+    out.update({
+        "qu2": "渠", "shen1": "申", "zhi2": "直", "hu4": "户",
+        "yue4": "月", "dou4": "豆", "chou2": "绸", "yan4": "宴",
+        "wo3": "我", "duo3": "朵", "bi4": "毕", "luan2": "栾",
+        "zhan1": "沾", "lu2": "炉", "zhai2": "宅", "zhong4": "众",
+        "jian4": "件", "xiang4": "向",
+    })
+    return out
+
+
+def build_system(book_chars, common, homophones):
+    common_set = set(common)
+    entries = []
+    for ch in sorted(set(book_chars) | common_set):
+        if len(ch) != 1:
+            continue
+        if ch in MANUAL:
+            py, homo, note = MANUAL[ch]
+            rare = ch not in common_set
+        else:
+            default, allr = readings(ch)
+            if not default:
+                continue
+            if ch in common_set:
+                # 常用多音字不进系统单字库，交给作品词条
+                if len(allr) > 1:
+                    continue
+                rare = False
+            else:
+                # 生僻字即使 pypinyin 有冷僻异读，也按默认读音收录
+                rare = True
+            py, homo, note = default, homophones.get(default, ""), ""
+            if homo == ch:
+                homo = ""
+        entries.append({
+            "id": "sys_" + ch,
+            "text": ch,
+            "pinyin": py,
+            "homophone": homo,
+            "apply": bool(rare),
+            "substitute": bool(rare),
+            "priority": 0,
+            "enabled": True,
+            "note": note,
+            "source": "system",
+        })
+    return entries
+
+
+def build_pinyin_table(book_chars, common, system_entries):
+    table = {}
+    for ch in sorted(set(book_chars) | set(common) | {e["text"] for e in system_entries}):
+        if len(ch) != 1:
+            continue
+        default, allr = readings(ch)
+        if default:
+            table[ch] = allr or [default]
+    return table
+
+
+def main():
+    src = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/ru_allchars.txt")
+    book_chars = [ch for ch in src.read_text(encoding="utf-8").strip() if ch.strip()]
+    common = gb2312_level1()
+    homophones = build_homophones(common)
+    system = build_system(book_chars, common, homophones)
+    pinyin_table = build_pinyin_table(book_chars, common, system)
+
+    project = []
+    for text, py, homo, note in PROJECT_RU:
+        project.append({
+            "id": "prj_" + text,
+            "text": text,
+            "pinyin": py,
+            "homophone": homo,
+            "apply": True,
+            "substitute": True,
+            "priority": 10,
+            "enabled": True,
+            "note": note,
+            "source": "project",
+        })
+
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    (APP_DIR / "pronunciation_homophones.json").write_text(
+        json.dumps(homophones, ensure_ascii=False, indent=1, sort_keys=True),
+        encoding="utf-8")
+    (APP_DIR / "pronunciation_system.json").write_text(
+        json.dumps({"version": 1, "entries": system}, ensure_ascii=False, indent=1),
+        encoding="utf-8")
+    (APP_DIR / "pronunciation_pinyin.json").write_text(
+        json.dumps(pinyin_table, ensure_ascii=False, indent=1, sort_keys=True),
+        encoding="utf-8")
+    (APP_DIR / "pronunciation_project_ru.json").write_text(
+        json.dumps({"version": 1, "entries": project}, ensure_ascii=False, indent=1),
+        encoding="utf-8")
+
+    print("book chars:", len(set(book_chars)))
+    print("system entries:", len(system))
+    print("homophones:", len(homophones))
+    print("pinyin table:", len(pinyin_table))
+    print("project entries:", len(project))
+
+
+if __name__ == "__main__":
+    main()

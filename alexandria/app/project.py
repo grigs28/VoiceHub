@@ -20,6 +20,7 @@ from tts import (
 from pydub import AudioSegment
 from tts_queue import QueueRunner
 from media_library import qc as qc_lib
+import pronunciation as pronunciation_lib
 
 MAX_CHUNK_CHARS = 500
 
@@ -141,6 +142,13 @@ class ProjectManager:
         self.chapter_audio_dir = os.path.join(self.data_dir, "chapter_audio")
         os.makedirs(self.merge_assets_dir, exist_ok=True)
         os.makedirs(self.chapter_audio_dir, exist_ok=True)
+
+    def novel_dir(self):
+        """当前作品目录；root_dir 下的数据文件可能是切换作品的符号链接。"""
+        try:
+            return os.path.dirname(os.path.realpath(self.chunks_path))
+        except OSError:
+            return self.root_dir
 
     def get_engine(self):
         if self.engine:
@@ -433,9 +441,25 @@ class ProjectManager:
             if model_override:
                 print(f"Chunk {index}: model override = {model_override}")
 
+            # 发音词典：按目标模型生成 tts_text；网关卡只做透传/转换
+            tts_text = None
+            try:
+                tts_cfg = self._load_tts_config()
+                target_model = (model_override or tts_cfg.get("model") or "cosyvoice3").strip()
+                pron = pronunciation_lib.apply_to_text(
+                    self.data_dir, self.novel_dir(), text, target_model)
+                if pron.get("applied"):
+                    tts_text = pron.get("tts_text")
+                    print(f"Chunk {index}: pronunciation {target_model} "
+                          f"mode={pron.get('mode')} hits={pron.get('applied')} "
+                          f"tts_text={str(tts_text)[:80]}")
+            except Exception as e:  # noqa: BLE001
+                print(f"Chunk {index}: pronunciation skipped: {e}")
+
             # Pass canonical speaker to the TTS engine so it uses the aliased config
             success = engine.generate_voice(text, instruct, speaker_to_use, voice_config,
-                                            temp_path, model=model_override)
+                                            temp_path, model=model_override,
+                                            tts_text=tts_text)
 
             if success:
                 # Check file size

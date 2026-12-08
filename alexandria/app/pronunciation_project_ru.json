@@ -1,0 +1,101 @@
+{
+ "version": 1,
+ "entries": [
+  {
+   "id": "prj_蘧公孙",
+   "text": "蘧公孙",
+   "pinyin": "qu2 gong1 sun1",
+   "homophone": "渠公孙",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "本书人名；蘧读 qú",
+   "source": "project"
+  },
+  {
+   "id": "prj_瞿申夫",
+   "text": "瞿申夫",
+   "pinyin": "qu2 shen1 fu1",
+   "homophone": "渠申夫",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "本书人名；瞿读 qú",
+   "source": "project"
+  },
+  {
+   "id": "prj_翟买办",
+   "text": "翟买办",
+   "pinyin": "zhai2 mai3 ban4",
+   "homophone": "宅买办",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "翟作姓读 zhái",
+   "source": "project"
+  },
+  {
+   "id": "prj_籥翟",
+   "text": "籥翟",
+   "pinyin": "yue4 di2",
+   "homophone": "月笛",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "古乐舞；翟读 dí",
+   "source": "project"
+  },
+  {
+   "id": "prj_莺脰湖",
+   "text": "莺脰湖",
+   "pinyin": "ying1 dou4 hu2",
+   "homophone": "莺豆湖",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "地名；脰读 dòu",
+   "source": "project"
+  },
+  {
+   "id": "prj_张国重",
+   "text": "张国重",
+   "pinyin": "zhang1 guo2 zhong4",
+   "homophone": "张国众",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "人名；重读 zhòng",
+   "source": "project"
+  },
+  {
+   "id": "prj_监生",
+   "text": "监生",
+   "pinyin": "jian4 sheng1",
+   "homophone": "件生",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "科举身份；监读 jiàn",
+   "source": "project"
+  },
+  {
+   "id": "prj_相公",
+   "text": "相公",
+   "pinyin": "xiang4 gong1",
+   "homophone": "向公",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "称谓；相读 xiàng",
+   "source": "project"
+  }
+ ]
+}

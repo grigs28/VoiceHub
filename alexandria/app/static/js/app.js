@@ -89,6 +89,8 @@
                 loadLoraModels();
             } else if (tab === 'dataset-builder') {
                 dsbLoadProjects(dsbCurrentProject);
+            } else if (tab === 'pronunciation') {
+                if (typeof vhPronLoad === 'function') vhPronLoad();
             }
         }
 
@@ -7236,6 +7238,7 @@
 
         const VH_TOOL_META = {
             designer: {title: '音色设计', desc: '用文字描述生成音色，保存后可作为克隆参考。'},
+            pronunciation: {title: '发音词典', desc: '系统库 + 作品库；作品库优先，按目标模型生成 tts_text。'},
             'dataset-builder': {title: '数据集', desc: '构建 LoRA 训练数据集，逐条生成、试听与重生成。'},
             training: {title: '训练', desc: '使用数据集训练 LoRA 音色，管理并测试适配器。'},
             preparer: {title: '预处理', desc: '从音频构建训练数据集，自动转写并切分。'}
@@ -8833,7 +8836,7 @@
             const wanted = params.get('novel');
             const step = parseInt(params.get('step') || '0', 10);
             const tool = params.get('tool');
-            const validTools = ['designer','dataset-builder','training','preparer','setup'];
+            const validTools = ['designer','pronunciation','dataset-builder','training','preparer','setup'];
             // 同时带 tool 和 step 时以 step 为准，避免回到工作台后刷新又被工具页抢走。
             if (wanted && wanted === VH_ACTIVE && step >= 1 && step <= 6) {
                 VH_STEP = step;
