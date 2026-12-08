@@ -8814,7 +8814,7 @@
                         '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +
                         '<button class="btn btn-secondary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
                         '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>' +
-                        '<button class="btn btn-outline-secondary" onclick="vhSetTitleModel(\'indextts2-5\')" title="把所有回名分段的模型设为 IndexTTS-2.5，其余保持默认 Breeze"><i class="fas fa-book-open me-1"></i>回名用 Index</button>' +
+                        '<button class="btn btn-outline-secondary" onclick="vhSetTitleModel(\'indextts2\')" title="把所有回名分段的模型设为 IndexTTS2，其余保持默认 Breeze"><i class="fas fa-book-open me-1"></i>回名用 IndexTTS2</button>' +
                         '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
                         '</div>';
                 } else if (VH_STEP === 6) {
