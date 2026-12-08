@@ -741,14 +741,24 @@
         }
         .chunk-action-btn:hover { color: var(--cinnabar); }
         .chunk-lock-switch {
-            margin: 0 auto 2px;
-            padding-left: 2.1em;
-            min-height: 0;
-            width: 2.2em;
+            margin: 0 auto 3px;
+            padding-left: 2.2em;
+            min-height: 16px;
+            height: 16px;
+            width: 2.3em;
         }
         .chunk-lock-switch .form-check-input {
-            margin-left: -2.1em;
+            margin-left: -2.2em;
             cursor: pointer;
+            border: 1px solid var(--muted);
+            background-color: transparent;
+        }
+        .chunk-lock-switch .form-check-input:checked {
+            background-color: var(--teal);
+            border-color: var(--teal);
+        }
+        .chunk-lock-switch .form-check-input:focus {
+            box-shadow: none;
         }
         .chunk-row-buttons { display: flex; justify-content: center; gap: 1px; }
         .chunk-row.expanded .chunk-toggle-btn { transform: rotate(180deg); }
@@ -2535,6 +2545,22 @@
 
         /* 音频编辑表格：固定列宽，长文本与音频控件不再互相挤压 */
         .vh-chunks-table { table-layout: fixed; width: 100%; min-width: 1100px; }
+        /* 第一列锁定/操作、第二列说话人/音量固定，横向滚动时始终可见 */
+        .vh-chunks-table > thead th:nth-child(1),
+        .vh-chunks-table > tbody td:nth-child(1) {
+            position: sticky;
+            left: 0;
+            z-index: 5;
+            background: var(--surface);
+        }
+        .vh-chunks-table > thead th:nth-child(2),
+        .vh-chunks-table > tbody td:nth-child(2) {
+            position: sticky;
+            left: 64px;
+            z-index: 4;
+            background: var(--surface);
+            box-shadow: 6px 0 8px -8px rgba(0, 0, 0, 0.8);
+        }
         .vh-chunks-table > thead th:nth-child(1),
         .vh-chunks-table > tbody td:nth-child(1) { width: 64px; }
         .vh-chunks-table > thead th:nth-child(2),
