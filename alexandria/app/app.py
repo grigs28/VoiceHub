@@ -64,7 +64,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.74"
+APP_VERSION = "0.2.75"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -3765,10 +3765,16 @@ async def stop_task(task_name: str):
     st = process_state.get(task_name)
     if st is None:
         raise HTTPException(status_code=404, detail="Task not found")
-    if not st.get("running"):
+    if not st.get("running") and not (task_name == "audio" and st.get("starting")):
         return {"status": "not_running"}
     st["cancel"] = True
     st.setdefault("logs", []).append("收到停止请求，正在终止任务...")
+    if task_name == "audio":
+        event = st.get("cancel_event")
+        if event is not None:
+            event.set()
+        reset_count = _reset_generating_chunks()
+        st.setdefault("logs", []).append(f"已重置 {reset_count} 个生成中分段")
     if task_name in ("script", "persona", "audio"):
         pipeline = process_state.get("pipeline")
         if pipeline and pipeline.get("running"):
@@ -3781,6 +3787,10 @@ async def stop_task(task_name: str):
             if not child or not child.get("running"):
                 continue
             child["cancel"] = True
+            if child_name == "audio":
+                child_event = child.get("cancel_event")
+                if child_event is not None:
+                    child_event.set()
             child_proc = child.get("process")
             if child_proc is not None and getattr(child_proc, "poll", lambda: 0)() is None:
                 try:
@@ -3810,7 +3820,8 @@ async def stop_task(task_name: str):
         if changed:
             doc = _load_json_file(CHAPTERS_PATH, {}) or {}
             _save_chapter_progress(progress, doc.get("source", ""))
-    return {"status": "stopping" if (terminated or st.get("running")) else "stopped"}
+    busy = st.get("running") or st.get("starting")
+    return {"status": "stopping" if (terminated or busy) else "stopped"}
 
 
 @app.post("/api/logs/{task_name}/clear")
@@ -4513,7 +4524,7 @@ class MergeAudioRequest(BaseModel):
 @app.post("/api/merge")
 async def merge_audio_endpoint(background_tasks: BackgroundTasks,
                                request: MergeAudioRequest = MergeAudioRequest()):
-    if process_state["audio"]["running"]:
+    if process_state["audio"]["running"] or process_state["audio"].get("starting"):
         raise HTTPException(status_code=400, detail="Audio generation already running")
 
     merge_started = time.time()
@@ -4931,10 +4942,30 @@ def _fmt_progress_time(seconds):
     return f"{ss}秒"
 
 
+def _reset_generating_chunks():
+    """停止时立即把 generating 分段标回 pending，让界面马上停住。"""
+    try:
+        chunks = project_manager.load_chunks()
+        if not chunks:
+            return 0
+        changed = 0
+        for chunk in chunks:
+            if chunk.get("status") == "generating":
+                chunk["status"] = "pending"
+                chunk.pop("qc", None)
+                changed += 1
+        if changed:
+            project_manager.save_chunks(chunks)
+        return changed
+    except Exception as e:  # noqa: BLE001
+        logger.warning("reset generating chunks failed: %s", e)
+        return 0
+
+
 @app.post("/api/generate_batch")
 async def generate_batch_endpoint(request: BatchGenerateRequest, background_tasks: BackgroundTasks):
     """Generate multiple chunks in parallel using configured worker count."""
-    if process_state["audio"]["running"]:
+    if process_state["audio"]["running"] or process_state["audio"].get("starting"):
         raise HTTPException(status_code=400, detail="Audio generation already running")
     if process_state["qc"].get("running"):
         raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
@@ -4965,16 +4996,27 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
             f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )
 
+    cancel_event = threading.Event()
+    process_state["audio"]["cancel_event"] = cancel_event
+    process_state["audio"]["starting"] = True
+
     def cancel_check():
-        return process_state["audio"]["cancel"]
+        # 每批独立的 Event：旧批次的在途线程不会被新批次 reset 后误判为未取消
+        return cancel_event.is_set()
 
     def task():
+        process_state["audio"]["starting"] = False
         process_state["audio"]["running"] = True
         process_state["audio"]["cancel"] = False
+        process_state["audio"]["cancel_event"] = cancel_event
         process_state["audio"]["logs"] = TaskLog("audio")
         process_state["audio"]["logs"].append(
             f"Starting parallel generation of {total} chunks with {workers} workers...")
         try:
+            if cancel_event.is_set():
+                process_state["audio"]["logs"].append("[CANCEL] 启动前已请求停止")
+                _reset_generating_chunks()
+                return
             results = project_manager.generate_chunks_parallel(
                 indices, workers, progress_callback, cancel_check=cancel_check,
                 qc_enabled=bool(request.qc)
@@ -4995,6 +5037,8 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
         finally:
             process_state["audio"]["running"] = False
             process_state["audio"]["cancel"] = False
+            process_state["audio"]["starting"] = False
+            process_state["audio"].pop("cancel_event", None)
             if process_state["audio"].pop("reset_engine_after", False):
                 project_manager.engine = None
 
@@ -5005,7 +5049,7 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
 async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background_tasks: BackgroundTasks):
     """Generate multiple chunks using batch TTS API with single seed. Faster but less flexible.
     Requires custom Qwen3-TTS with /generate_batch endpoint."""
-    if process_state["audio"]["running"]:
+    if process_state["audio"]["running"] or process_state["audio"].get("starting"):
         raise HTTPException(status_code=400, detail="Audio generation already running")
     if process_state["qc"].get("running"):
         raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
@@ -5045,16 +5089,27 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
             f"Progress: {done}/{total} 渲染分段（{completed} done, {failed} failed）{suffix}"
         )
 
+    cancel_event = threading.Event()
+    process_state["audio"]["cancel_event"] = cancel_event
+    process_state["audio"]["starting"] = True
+
     def cancel_check():
-        return process_state["audio"]["cancel"]
+        # 每批独立的 Event：旧批次的在途线程不会被新批次 reset 后误判为未取消
+        return cancel_event.is_set()
 
     def task():
+        process_state["audio"]["starting"] = False
         process_state["audio"]["running"] = True
         process_state["audio"]["cancel"] = False
+        process_state["audio"]["cancel_event"] = cancel_event
         process_state["audio"]["logs"] = TaskLog("audio")
         process_state["audio"]["logs"].append(
             f"Starting batch generation of {total} chunks (batch_size={batch_size}, seed={batch_seed})...")
         try:
+            if cancel_event.is_set():
+                process_state["audio"]["logs"].append("[CANCEL] 启动前已请求停止")
+                _reset_generating_chunks()
+                return
             results = project_manager.generate_chunks_batch(
                 indices, batch_seed, batch_size, progress_callback,
                 batch_group_by_type=batch_group_by_type,
@@ -5077,6 +5132,8 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
         finally:
             process_state["audio"]["running"] = False
             process_state["audio"]["cancel"] = False
+            process_state["audio"]["starting"] = False
+            process_state["audio"].pop("cancel_event", None)
             if process_state["audio"].pop("reset_engine_after", False):
                 project_manager.engine = None
 
@@ -5086,20 +5143,18 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
 @app.post("/api/cancel_audio")
 async def cancel_audio():
     """Cancel ongoing audio generation and reset in-progress chunks."""
-    if process_state["audio"]["running"]:
-        process_state["audio"]["cancel"] = True
-        process_state["audio"]["logs"].append("[CANCEL] Cancellation requested")
-        return {"status": "cancelling"}
-    
-    reset_count = 0
-    chunks = project_manager.load_chunks()
-    if chunks:
-        for chunk in chunks:
-            if chunk.get("status") == "generating":
-                chunk["status"] = "pending"
-                reset_count += 1
-        if reset_count:
-            project_manager.save_chunks(chunks)
+    state = process_state["audio"]
+    if state.get("running") or state.get("starting"):
+        state["cancel"] = True
+        event = state.get("cancel_event")
+        if event is not None:
+            event.set()
+        reset_count = _reset_generating_chunks()
+        state["logs"].append(
+            f"[CANCEL] Cancellation requested; {reset_count} generating chunks reset")
+        return {"status": "cancelling", "reset_chunks": reset_count}
+
+    reset_count = _reset_generating_chunks()
     return {"status": "not_running", "reset_chunks": reset_count}
 
 ## ── Saved Scripts ──────────────────────────────────────────────

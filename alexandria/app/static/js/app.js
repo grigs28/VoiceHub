@@ -2766,6 +2766,7 @@
             if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
             if (!skipApi) {
                 try {
+                    showToast('正在停止渲染，在途分段会被丢弃…', 'info', 4000);
                     await API.post('/api/cancel_audio', {});
                     await loadChunks(false);
                 } catch (e) { console.error('Cancel error:', e); }

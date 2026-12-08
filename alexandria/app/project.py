@@ -399,17 +399,33 @@ class ProjectManager:
             return chunk
         return None
 
-    def generate_chunk_audio(self, index, qc_enabled=True):
+    def generate_chunk_audio(self, index, qc_enabled=True, cancel_check=None):
         chunks = self.load_chunks()
         if not (0 <= index < len(chunks)):
             return False, "Invalid chunk index"
 
+        def cancelled():
+            return bool(cancel_check and cancel_check())
+
+        def mark_cancelled():
+            self._update_chunk_fields(index, status="pending", qc=None)
+
+        if cancelled():
+            mark_cancelled()
+            return False, "cancelled"
+
         chunk = chunks[index]
         self._update_chunk_fields(index, status="generating", qc=None)
+        if cancelled():
+            mark_cancelled()
+            return False, "cancelled"
 
         try:
             engine = self.get_engine()
             if not engine:
+                if cancelled():
+                    mark_cancelled()
+                    return False, "cancelled"
                 msg = "TTS engine not initialized"
                 self._update_chunk_fields(
                     index, status="error",
@@ -460,6 +476,17 @@ class ProjectManager:
             success = engine.generate_voice(text, instruct, speaker_to_use, voice_config,
                                             temp_path, model=model_override,
                                             tts_text=tts_text)
+
+            # 停止渲染后，在途请求可能刚返回；丢弃结果，不写音频/状态
+            if cancelled():
+                try:
+                    if os.path.exists(temp_path):
+                        os.remove(temp_path)
+                except OSError:
+                    pass
+                mark_cancelled()
+                print(f"Chunk {index}: cancelled after TTS response; audio discarded")
+                return False, "cancelled"
 
             if success:
                 # Check file size
@@ -538,6 +565,9 @@ class ProjectManager:
 
                 return True, audio_path
             else:
+                if cancelled():
+                    mark_cancelled()
+                    return False, "cancelled"
                 msg = "Generation failed"
                 self._update_chunk_fields(
                     index, status="error",
@@ -545,6 +575,12 @@ class ProjectManager:
                 return False, msg
 
         except Exception as e:
+            if cancelled():
+                try:
+                    mark_cancelled()
+                except Exception:
+                    pass
+                return False, "cancelled"
             try:
                 self._update_chunk_fields(
                     index, status="error",
@@ -1164,9 +1200,10 @@ class ProjectManager:
                 break
             if model != "__default__":
                 print(f"Model group '{model}': {len(group)} chunks")
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            executor = ThreadPoolExecutor(max_workers=max_workers)
+            try:
                 futures = {
-                    executor.submit(self.generate_chunk_audio, idx, qc_enabled): idx
+                    executor.submit(self.generate_chunk_audio, idx, qc_enabled, cancel_check): idx
                     for idx in group
                 }
                 for future in as_completed(futures):
@@ -1182,6 +1219,8 @@ class ProjectManager:
                         if success:
                             results["completed"].append(idx)
                             print(f"Chunk {idx} completed: {msg}")
+                        elif msg == "cancelled":
+                            print(f"Chunk {idx} cancelled")
                         else:
                             results["failed"].append((idx, msg))
                             print(f"Chunk {idx} failed: {msg}")
@@ -1191,6 +1230,10 @@ class ProjectManager:
 
                     if progress_callback:
                         progress_callback(len(results["completed"]), len(results["failed"]), total)
+            finally:
+                # 取消时不要在 with 退出处等待在途 TTS；线程是 daemon 化的队列任务，
+                # 它们返回后由 generate_chunk_audio 自行丢弃结果。
+                executor.shutdown(wait=False)
 
         # Reset remaining "generating" chunks to "pending"
         if cancelled:
@@ -1259,16 +1302,20 @@ class ProjectManager:
             return results
 
         def task(index):
-            ok, err = self.generate_chunk_audio(index, qc_enabled=qc_enabled)
+            ok, err = self.generate_chunk_audio(index, qc_enabled=qc_enabled,
+                                                cancel_check=cancel_check)
             return (index, bool(ok), err or "")
 
         def on_result(result):
             index, ok, err = result
             if ok:
                 results["completed"].append(index)
+            elif err == "cancelled":
+                # 在途请求被丢弃；最终按 indices 里未完成的数量计入 cancelled
+                pass
             else:
                 results["failed"].append((index, err))
-            if progress_callback:
+            if progress_callback and err != "cancelled":
                 progress_callback(len(results["completed"]),
                                   len(results["failed"]), total)
 

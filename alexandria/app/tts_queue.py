@@ -48,7 +48,21 @@ class QueueRunner:
         for thread in threads:
             thread.start()
 
-        while any(thread.is_alive() for thread in threads) or not results.empty():
+        while True:
+            # 取消后立即返回，不等仍在 TTS 请求里的线程；
+            # 这些线程是 daemon，会在请求返回后自行退出，结果由调用方丢弃。
+            if stop.is_set() or (cancel_check and cancel_check()):
+                stop.set()
+                while True:
+                    try:
+                        result = results.get_nowait()
+                    except queue.Empty:
+                        break
+                    if on_result:
+                        on_result(result)
+                break
+            if not any(thread.is_alive() for thread in threads) and results.empty():
+                break
             try:
                 result = results.get(timeout=0.2)
             except queue.Empty:
@@ -57,4 +71,4 @@ class QueueRunner:
                 on_result(result)
 
         for thread in threads:
-            thread.join(timeout=1)
+            thread.join(timeout=0.05)
