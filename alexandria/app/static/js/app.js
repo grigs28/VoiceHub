@@ -2549,7 +2549,8 @@
                     }
                 }
 
-                await API.post(`/api/chunks/${id}/generate`, {});
+                const qcOn = (typeof vhQcEnabled === 'function' ? vhQcEnabled() : true) ? 1 : 0;
+                await API.post(`/api/chunks/${id}/generate?qc=${qcOn}`, {});
                 window._vhEditorRefreshUntil = Date.now() + 20000;
 
                 // Start polling with incremental updates (no full redraw)
@@ -2630,7 +2631,8 @@
                 }
 
                 // Call batch endpoint for parallel processing
-                const response = await API.post('/api/generate_batch', { indices });
+                const qcOn = (typeof vhQcEnabled === 'function' ? vhQcEnabled() : true);
+                const response = await API.post('/api/generate_batch', { indices, qc: qcOn });
                 console.log(`Batch generation started: ${response.total_chunks} chunks with ${response.workers} workers`);
 
                 // Poll for completion
@@ -2708,7 +2710,10 @@
                     const label = group.chapter == null ? '未分章' : ('第 ' + group.chapter + ' 章');
                     const ids = group.chunks.map(c => c.id);
                     showToast(label + '开始渲染：' + ids.length + ' 个分段', 'info', 4000);
-                    await API.post('/api/generate_batch_fast', { indices: ids });
+                    await API.post('/api/generate_batch_fast', {
+                        indices: ids,
+                        qc: (typeof vhQcEnabled === 'function' ? vhQcEnabled() : true)
+                    });
 
                     let waited = 0;
                     while (true) {
@@ -2925,7 +2930,10 @@
                 const ids = items.map(c => c.id);
                 const idSet = new Set(ids);
                 showToast(label + '补渲染：' + ids.length + ' 个分段', 'info', 5000);
-                await API.post('/api/generate_batch_fast', { indices: ids });
+                await API.post('/api/generate_batch_fast', {
+                    indices: ids,
+                    qc: (typeof vhQcEnabled === 'function' ? vhQcEnabled() : true)
+                });
 
                 let waited = 0;
                 while (true) {
@@ -6376,6 +6384,7 @@
             review: '脚本复查',
             persona: '角色音色',
             audio: '音频渲染 / 合并',
+            qc: '音频质检',
             audacity_export: 'Audacity 导出',
             m4b_export: 'M4B 导出',
             lora_training: 'LoRA 训练 / 数据',
@@ -6393,7 +6402,7 @@
             auth: '登录认证'
         };
         const LOG_TASK_GROUPS = [
-            {label: '生成任务', items: ['pipeline', 'script', 'review', 'persona', 'audio',
+            {label: '生成任务', items: ['pipeline', 'script', 'review', 'persona', 'audio', 'qc',
                 'dataset_gen', 'dataset_builder', 'lora_training', 'preparer',
                 'batch_preparer', 'design', 'audacity_export', 'm4b_export']},
             {label: '编辑与配置', items: ['novel', 'chapters', 'script_edit',
@@ -8551,6 +8560,12 @@
                         ? scopedChunks.filter(c => (c.text || '').trim() && c.status !== 'done').length
                         : 0;
                     extra.innerHTML = '<div class="vh-editor-actions">' +
+                        '<label class="form-check form-check-inline mb-0 vh-qc-toggle" title="生成后立即检查时长、缺失音频等异常">' +
+                        '<input class="form-check-input" type="checkbox" id="vh-qc-enabled" ' +
+                        ((typeof vhQcEnabled === 'function' ? vhQcEnabled() :
+                            (function(){try{return localStorage.getItem('voicehub_qc_enabled') !== '0';}catch(e){return true;}})()) ? 'checked' : '') +
+                        ' onchange="vhQcSetEnabled(this.checked)">' +
+                        '<span class="form-check-label small">生成并检查</span></label>' +
                         '<button class="btn btn-outline-primary" onclick="vhSaveEditorChunks()" title="保存本章的新增、删除、文本、模型等修改"><i class="fas fa-save me-1"></i>保存</button>' +
                         '<button class="btn btn-outline-warning" onclick="vhResetCurrentChapter()" title="重置当前章节的全部分段音频"><i class="fas fa-rotate-left me-1"></i>重置本章</button>' +
                         '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +

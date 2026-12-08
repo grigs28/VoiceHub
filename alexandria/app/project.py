@@ -19,6 +19,7 @@ from tts import (
 )
 from pydub import AudioSegment
 from tts_queue import QueueRunner
+from media_library import qc as qc_lib
 
 MAX_CHUNK_CHARS = 500
 
@@ -169,6 +170,10 @@ class ProjectManager:
                 return json.load(f).get("tts", {})
         except Exception:
             return {}
+
+    def _qc_config(self):
+        """QC 默认值 + 全局配置 + 当前作品 config.json 覆盖。"""
+        return qc_lib.load_config(self.config_path, self.root_dir)
 
     def load_chunks(self):
         if os.path.exists(self.chunks_path):
@@ -351,6 +356,7 @@ class ProjectManager:
                 else:
                     chunk.pop("model", None)
                 chunk["status"] = "pending"
+                chunk.pop("qc", None)
 
             # 内部状态更新（重置/重新生成）
             if "status" in data and data["status"]:
@@ -360,6 +366,7 @@ class ProjectManager:
                     chunk["audio_path"] = data["audio_path"]
                 else:
                     chunk.pop("audio_path", None)
+                    chunk.pop("qc", None)
 
             # pause_after: set or clear (None removes the key)
             if "pause_after" in data:
@@ -368,27 +375,31 @@ class ProjectManager:
                 else:
                     chunk.pop("pause_after", None)
 
-            # If text/instruct/speaker changed, reset status (but keep old audio until regen)
+            # If text/instruct/speaker changed, reset status and QC (but keep old audio until regen)
             if "text" in data or "instruct" in data or "speaker" in data:
                 chunk["status"] = "pending"
+                chunk.pop("qc", None)
 
             self.save_chunks(chunks)
             return chunk
         return None
 
-    def generate_chunk_audio(self, index):
+    def generate_chunk_audio(self, index, qc_enabled=True):
         chunks = self.load_chunks()
         if not (0 <= index < len(chunks)):
             return False, "Invalid chunk index"
 
         chunk = chunks[index]
-        self._update_chunk_fields(index, status="generating")
+        self._update_chunk_fields(index, status="generating", qc=None)
 
         try:
             engine = self.get_engine()
             if not engine:
-                self._update_chunk_fields(index, status="error")
-                return False, "TTS engine not initialized"
+                msg = "TTS engine not initialized"
+                self._update_chunk_fields(
+                    index, status="error",
+                    qc=qc_lib.error_result("generation_failed", len(chunk.get("text") or ""), msg))
+                return False, msg
 
             # Load voice config
             voice_config = {}
@@ -422,8 +433,11 @@ class ProjectManager:
             if success:
                 # Check file size
                 if not os.path.exists(temp_path) or os.path.getsize(temp_path) == 0:
-                     self._update_chunk_fields(index, status="error")
-                     return False, "Generated audio file is missing or empty"
+                     msg = "Generated audio file is missing or empty"
+                     self._update_chunk_fields(
+                         index, status="error",
+                         qc=qc_lib.error_result("generation_failed", len(text), msg))
+                     return False, msg
 
                 print(f"Generated WAV size: {os.path.getsize(temp_path)} bytes")
 
@@ -435,8 +449,11 @@ class ProjectManager:
                     segment = AudioSegment.from_wav(temp_path)
 
                     if len(segment) == 0:
-                         self._update_chunk_fields(index, status="error")
-                         return False, "Generated audio has 0 duration"
+                         msg = "Generated audio has 0 duration"
+                         self._update_chunk_fields(
+                             index, status="error",
+                             qc=qc_lib.error_result("generation_failed", len(text), msg))
+                         return False, msg
 
                     mp3_filename = f"{filename_base}.mp3"
                     mp3_filepath = os.path.join(self.voicelines_dir, mp3_filename)
@@ -464,7 +481,17 @@ class ProjectManager:
 
                     audio_path = f"voicelines/{wav_filename}"
 
-                self._update_chunk_fields(index, status="done", audio_path=audio_path)
+                qc_result = None
+                if qc_enabled:
+                    try:
+                        qc_result = qc_lib.check_chunk(
+                            {**chunk, "status": "done"},
+                            os.path.join(self.root_dir, audio_path),
+                            self._qc_config())
+                    except Exception as qc_err:  # noqa: BLE001
+                        print(f"QC check failed for chunk {index}: {qc_err}")
+                self._update_chunk_fields(index, status="done", audio_path=audio_path,
+                                          qc=qc_result)
 
                 # Cleanup with retry (may be locked by pydub/ffmpeg on Windows)
                 if os.path.exists(temp_path):
@@ -480,12 +507,18 @@ class ProjectManager:
 
                 return True, audio_path
             else:
-                self._update_chunk_fields(index, status="error")
-                return False, "Generation failed"
+                msg = "Generation failed"
+                self._update_chunk_fields(
+                    index, status="error",
+                    qc=qc_lib.error_result("generation_failed", len(text), msg))
+                return False, msg
 
         except Exception as e:
             try:
-                self._update_chunk_fields(index, status="error")
+                self._update_chunk_fields(
+                    index, status="error",
+                    qc=qc_lib.error_result(
+                        "generation_failed", len(chunk.get("text") or ""), str(e)))
             except Exception as update_err:
                 print(f"Warning: Failed to update chunk {index} status to error: {update_err}")
             return False, str(e)
@@ -1051,7 +1084,7 @@ class ProjectManager:
         return chapters
 
     def generate_chunks_parallel(self, indices, max_workers=2, progress_callback=None,
-                                  cancel_check=None):
+                                  cancel_check=None, qc_enabled=True):
         """Generate multiple chunks in parallel using ThreadPoolExecutor.
 
         Uses individual TTS API calls with per-speaker voice settings.
@@ -1097,7 +1130,7 @@ class ProjectManager:
                 print(f"Model group '{model}': {len(group)} chunks")
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = {
-                    executor.submit(self.generate_chunk_audio, idx): idx
+                    executor.submit(self.generate_chunk_audio, idx, qc_enabled): idx
                     for idx in group
                 }
                 for future in as_completed(futures):
@@ -1182,7 +1215,7 @@ class ProjectManager:
         return reordered
 
     def _generate_chunks_queue(self, indices, concurrency, progress_callback=None,
-                               cancel_check=None):
+                               cancel_check=None, qc_enabled=True):
         """滚动队列渲染：固定并发，完成一条立刻补位。"""
         results = {"completed": [], "failed": [], "cancelled": 0}
         total = len(indices)
@@ -1190,7 +1223,7 @@ class ProjectManager:
             return results
 
         def task(index):
-            ok, err = self.generate_chunk_audio(index)
+            ok, err = self.generate_chunk_audio(index, qc_enabled=qc_enabled)
             return (index, bool(ok), err or "")
 
         def on_result(result):
@@ -1215,7 +1248,7 @@ class ProjectManager:
         return results
 
     def generate_chunks_batch(self, indices, batch_seed=-1, batch_size=4, progress_callback=None,
-                               batch_group_by_type=False, cancel_check=None):
+                               batch_group_by_type=False, cancel_check=None, qc_enabled=True):
         """Generate multiple chunks using batch TTS API with a single seed.
 
         Args:
@@ -1251,7 +1284,8 @@ class ProjectManager:
             print("Per-chunk model overrides present; using grouped parallel generation")
             return self.generate_chunks_parallel(
                 indices, max_workers=max(1, int(batch_size or 4)),
-                progress_callback=progress_callback, cancel_check=cancel_check)
+                progress_callback=progress_callback, cancel_check=cancel_check,
+                qc_enabled=qc_enabled)
 
         print(f"Starting batch generation of {total} chunks (batch_size={batch_size}, seed={batch_seed}, "
               f"group_by_type={batch_group_by_type})...")
@@ -1265,18 +1299,27 @@ class ProjectManager:
         if not engine:
             for idx in indices:
                 results["failed"].append((idx, "TTS engine not initialized"))
+                if 0 <= idx < len(chunks):
+                    chunks[idx]["status"] = "error"
+                    chunks[idx]["qc"] = qc_lib.error_result(
+                        "generation_failed",
+                        len(str(chunks[idx].get("text") or "")),
+                        "TTS engine not initialized")
+            self.save_chunks(chunks)
             return results
 
         # Mark all chunks as generating
         for idx in indices:
             if 0 <= idx < len(chunks):
                 chunks[idx]["status"] = "generating"
+                chunks[idx]["qc"] = None
         self.save_chunks(chunks)
 
         # 网关模式使用滚动队列：固定并发，完成一条立刻补位，避免批次屏障
         if engine.mode == "gateway":
             return self._generate_chunks_queue(
-                indices, batch_size, progress_callback, cancel_check)
+                indices, batch_size, progress_callback, cancel_check,
+                qc_enabled=qc_enabled)
 
         # Optionally reorder indices so same voice-type chunks are contiguous.
         # This produces larger homogeneous batches (e.g. all custom voices
@@ -1338,8 +1381,11 @@ class ProjectManager:
                 temp_path = os.path.join(self.root_dir, f"temp_batch_{idx}.wav")
 
                 if not os.path.exists(temp_path):
-                    results["failed"].append((idx, "Temp audio file not found"))
+                    msg = "Temp audio file not found"
+                    results["failed"].append((idx, msg))
                     chunks[idx]["status"] = "error"
+                    chunks[idx]["qc"] = qc_lib.error_result(
+                        "generation_failed", len(str(chunks[idx].get("text") or "")), msg)
                     continue
 
                 try:
@@ -1350,8 +1396,12 @@ class ProjectManager:
                     try:
                         segment = AudioSegment.from_file(temp_path)
                         if len(segment) == 0:
-                            results["failed"].append((idx, "Audio has 0 duration"))
+                            msg = "Audio has 0 duration"
+                            results["failed"].append((idx, msg))
                             chunks[idx]["status"] = "error"
+                            chunks[idx]["qc"] = qc_lib.error_result(
+                                "generation_failed",
+                                len(str(chunks[idx].get("text") or "")), msg)
                             continue
 
                         mp3_filename = f"{filename_base}.mp3"
@@ -1376,6 +1426,16 @@ class ProjectManager:
                         shutil.copy(temp_path, wav_filepath)
                         chunks[idx]["audio_path"] = f"voicelines/{wav_filename}"
 
+                    if qc_enabled:
+                        try:
+                            chunks[idx]["qc"] = qc_lib.check_chunk(
+                                {**chunk, "status": "done"},
+                                os.path.join(self.root_dir, chunks[idx]["audio_path"]),
+                                self._qc_config())
+                        except Exception as qc_err:  # noqa: BLE001
+                            print(f"QC check failed for chunk {idx}: {qc_err}")
+                    else:
+                        chunks[idx]["qc"] = None
                     chunks[idx]["status"] = "done"
                     results["completed"].append(idx)
                     print(f"Chunk {idx} completed: {chunks[idx]['audio_path']}")
@@ -1395,10 +1455,16 @@ class ProjectManager:
                     print(f"Error processing chunk {idx}: {e}")
                     results["failed"].append((idx, str(e)))
                     chunks[idx]["status"] = "error"
+                    chunks[idx]["qc"] = qc_lib.error_result(
+                        "generation_failed",
+                        len(str(chunks[idx].get("text") or "")), str(e))
 
             for idx, error in batch_results["failed"]:
                 if 0 <= idx < len(chunks):
                     chunks[idx]["status"] = "error"
+                    chunks[idx]["qc"] = qc_lib.error_result(
+                        "generation_failed",
+                        len(str(chunks[idx].get("text") or "")), str(error))
                 results["failed"].append((idx, error))
 
             self.save_chunks(chunks)

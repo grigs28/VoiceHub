@@ -1138,11 +1138,50 @@ class TTSEngine:
         # VoiceHub 先不发 instruct，避免整章渲染失败。
         if instruct and target != "cosyvoice3":
             payload["instruct"] = instruct
-        r = self._gateway_post("/api/speak", payload)
-        if r.status_code != 200:
-            raise RuntimeError(f"网关合成失败: {r.status_code} {r.text[:300]}")
+        # 瞬时错误重试 3 次：503 显存不足/服务重启、500、超时。
+        # 400/401/403/404 属于参数或音色问题，重试没有意义。
+        last_error = "网关合成失败"
+        response = None
+        for attempt in range(4):
+            try:
+                response = self._gateway_post("/api/speak", payload)
+            except requests.RequestException as exc:
+                last_error = f"网关连接失败: {exc}"
+                if attempt >= 3:
+                    raise RuntimeError(last_error) from exc
+                delay = (3, 8, 15)[attempt]
+                print(f"Gateway speak retry {attempt + 1}/3 after {last_error}; "
+                      f"waiting {delay}s")
+                time.sleep(delay)
+                continue
+
+            if response.status_code == 200:
+                break
+
+            detail = response.text[:300]
+            last_error = f"网关合成失败: {response.status_code} {detail}"
+            if response.status_code in (400, 401, 403, 404):
+                raise RuntimeError(last_error)
+            if response.status_code not in (429, 500, 502, 503, 504):
+                raise RuntimeError(last_error)
+            if attempt >= 3:
+                raise RuntimeError(last_error)
+
+            if response.status_code == 503:
+                delays = (8, 15, 30)
+            elif response.status_code == 429:
+                delays = (5, 10, 20)
+            else:
+                delays = (3, 8, 15)
+            delay = delays[attempt]
+            print(f"Gateway speak retry {attempt + 1}/3 after {response.status_code}; "
+                  f"waiting {delay}s")
+            time.sleep(delay)
+
+        if response is None or response.status_code != 200:
+            raise RuntimeError(last_error)
         with open(output_path, "wb") as f:
-            f.write(r.content)
+            f.write(response.content)
         return True
 
     def _gateway_register_design(self, speaker, voice_data, model=None):

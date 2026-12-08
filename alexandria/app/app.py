@@ -34,6 +34,7 @@ from media_library.volume import create_volume_router
 from media_library.sfx import create_sfx_router
 from media_library.voices import create_voice_router
 from media_library.balance import create_balance_router
+from media_library import qc as qc_lib
 from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
 from math import ceil
@@ -62,7 +63,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.47"
+APP_VERSION = "0.2.48"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1262,6 +1263,14 @@ class ChunkUpdate(BaseModel):
 
 class BatchGenerateRequest(BaseModel):
     indices: List[int]
+    qc: Optional[bool] = True
+
+class QcIndicesRequest(BaseModel):
+    indices: List[int]
+
+class QcScanRequest(BaseModel):
+    indices: Optional[List[int]] = None
+    force: bool = False
 
 class VoiceDesignPreviewRequest(BaseModel):
     description: str
@@ -1469,6 +1478,7 @@ process_state = {
     "design": {"running": False, "logs": TaskLog("design")},
     "persona": {"running": False, "logs": TaskLog("persona"), "cancel": False, "process": None},
     "audio": {"running": False, "logs": TaskLog("audio"), "cancel": False, "process": None},
+    "qc": {"running": False, "logs": TaskLog("qc"), "cancel": False},
     "audacity_export": {"running": False, "logs": TaskLog("audacity_export"), "cancel": False},
     "m4b_export": {"running": False, "logs": [], "cancel": False},
     "review": {"running": False, "logs": TaskLog("review"), "cancel": False, "process": None},
@@ -3173,6 +3183,7 @@ async def mark_chunks_status(request: ChunkStatusRequest):
     for i, chunk in enumerate(chunks):
         if i in wanted:
             chunk["status"] = status
+            chunk.pop("qc", None)
             changed += 1
     if changed:
         project_manager.save_chunks(chunks)
@@ -4055,6 +4066,192 @@ def _drop_chunk_audio(audio_path):
         pass
 
 
+def _qc_audio_path(chunk):
+    audio_path = chunk.get("audio_path")
+    if not audio_path:
+        return None
+    if os.path.isabs(audio_path):
+        return audio_path
+    return os.path.join(project_manager.root_dir, audio_path)
+
+
+def _qc_effective_status(chunk):
+    if chunk.get("status") == "error":
+        return "bad"
+    return (chunk.get("qc") or {}).get("status") or "unchecked"
+
+
+def _qc_item(chunk, cfg):
+    qc = dict(chunk.get("qc") or {})
+    status = _qc_effective_status(chunk)
+    if chunk.get("status") == "error":
+        reasons = list(qc.get("reasons") or [])
+        if "generation_failed" not in reasons:
+            reasons.insert(0, "generation_failed")
+        qc["reasons"] = reasons
+    metrics = dict(qc.get("metrics") or {})
+    chars = len(str(chunk.get("text") or "").strip())
+    metrics.setdefault("chars", chars)
+    metrics.setdefault("expected", round(qc_lib.expected_duration(chars, cfg), 3))
+    qc["status"] = status
+    qc["metrics"] = metrics
+    audio_path = chunk.get("audio_path")
+    return {
+        "id": chunk.get("id"),
+        "chapter": chunk.get("chapter"),
+        "chapter_title": chunk.get("chapter_title") or "",
+        "speaker": chunk.get("speaker") or "",
+        "text": chunk.get("text") or "",
+        "status": chunk.get("status") or "",
+        "audio_path": audio_path or "",
+        "audio_url": ("/" + audio_path) if audio_path else "",
+        "qc": qc,
+    }
+
+
+@app.get("/api/qc/summary")
+async def qc_summary():
+    return qc_lib.summary(project_manager.load_chunks())
+
+
+@app.get("/api/qc/list")
+async def qc_list(include_approved: bool = False, chapter: Optional[int] = None,
+                  status: Optional[str] = None):
+    chunks = project_manager.load_chunks()
+    cfg = project_manager._qc_config()
+    wanted = None
+    if status:
+        wanted = {part.strip() for part in status.split(",") if part.strip()}
+        if "all" in wanted:
+            wanted = None
+    else:
+        wanted = {"bad", "warn", "error"}
+    items = []
+    for chunk in chunks:
+        effective = _qc_effective_status(chunk)
+        if effective == "approved" and not include_approved:
+            continue
+        if wanted is not None and effective not in wanted:
+            if not (chunk.get("status") == "error" and "error" in wanted):
+                continue
+        if chapter is not None and chunk.get("chapter") != chapter:
+            continue
+        if effective in ("ok", "unchecked") and (wanted is None):
+            # status=all 时也跳过正常/未检查，避免异常列表被正常段淹没
+            continue
+        items.append(_qc_item(chunk, cfg))
+    items.sort(key=lambda item: (item.get("chapter") or 0, item.get("id") or 0))
+    return {"items": items, "summary": qc_lib.summary(chunks)}
+
+
+@app.post("/api/qc/approve")
+async def qc_approve(request: QcIndicesRequest):
+    approved = 0
+    skipped = 0
+    for index in request.indices:
+        chunks = project_manager.load_chunks()
+        if not (0 <= index < len(chunks)):
+            skipped += 1
+            continue
+        chunk = chunks[index]
+        if chunk.get("status") == "error":
+            skipped += 1
+            continue
+        qc = dict(chunk.get("qc") or {})
+        qc["status"] = "approved"
+        qc["approved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        project_manager._update_chunk_fields(index, qc=qc)
+        approved += 1
+    return {"status": "ok", "approved": approved, "skipped": skipped}
+
+
+@app.post("/api/qc/recheck")
+async def qc_recheck(request: QcIndicesRequest):
+    cfg = project_manager._qc_config()
+    checked = 0
+    for index in request.indices:
+        chunks = project_manager.load_chunks()
+        if not (0 <= index < len(chunks)):
+            continue
+        chunk = chunks[index]
+        result = qc_lib.check_chunk(chunk, _qc_audio_path(chunk), cfg)
+        if result:
+            project_manager._update_chunk_fields(index, qc=result)
+            checked += 1
+    return {"status": "ok", "checked": checked}
+
+
+@app.post("/api/qc/delete_audio")
+async def qc_delete_audio(request: QcIndicesRequest):
+    deleted = 0
+    for index in request.indices:
+        chunks = project_manager.load_chunks()
+        if not (0 <= index < len(chunks)):
+            continue
+        chunk = chunks[index]
+        _drop_chunk_audio(chunk.get("audio_path"))
+        updated = project_manager.update_chunk(index, {
+            "status": "pending", "audio_path": None,
+        })
+        if updated is not None:
+            project_manager._update_chunk_fields(index, qc=None)
+        deleted += 1
+    return {"status": "ok", "deleted": deleted}
+
+
+@app.post("/api/qc/scan")
+async def qc_scan(request: QcScanRequest, background_tasks: BackgroundTasks):
+    if process_state["audio"].get("running"):
+        raise HTTPException(status_code=400, detail="音频生成中，稍后再体检")
+    state = process_state["qc"]
+    if state.get("running"):
+        raise HTTPException(status_code=400, detail="质检已在运行")
+
+    chunks = project_manager.load_chunks()
+    indices = request.indices if request.indices is not None else list(range(len(chunks)))
+    indices = [i for i in indices if 0 <= i < len(chunks)]
+    force = bool(request.force)
+
+    def task():
+        state["running"] = True
+        state["cancel"] = False
+        state["logs"] = TaskLog("qc")
+        state["logs"].append(f"开始质检：{len(indices)} 个分段")
+        try:
+            cfg = project_manager._qc_config()
+            stats = {"ok": 0, "warn": 0, "bad": 0, "skipped": 0}
+            for pos, index in enumerate(indices, 1):
+                chunk = chunks[index]
+                qc = chunk.get("qc") or {}
+                if qc.get("status") == "approved" and not force:
+                    stats["skipped"] += 1
+                    continue
+                result = qc_lib.check_chunk(chunk, _qc_audio_path(chunk), cfg)
+                if result is None:
+                    stats["skipped"] += 1
+                    continue
+                chunk["qc"] = result
+                stats[result["status"]] += 1
+                if pos % 50 == 0:
+                    # 每 50 段落盘一次：体检中断也不会丢掉已发现的异常。
+                    project_manager.save_chunks(chunks)
+                    state["logs"].append(
+                        f"Progress: {pos}/{len(indices)}（{stats['ok']} ok, "
+                        f"{stats['warn']} warn, {stats['bad']} bad）")
+            project_manager.save_chunks(chunks)
+            state["logs"].append(
+                f"质检完成：{stats['ok']} 正常，{stats['warn']} 可疑，"
+                f"{stats['bad']} 异常，跳过 {stats['skipped']}")
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"QC scan error: {exc}")
+            state["logs"].append(f"质检失败：{exc}")
+        finally:
+            state["running"] = False
+
+    background_tasks.add_task(task)
+    return {"status": "started", "total": len(indices)}
+
+
 class ChunkModelsRequest(BaseModel):
     updates: Dict[int, Optional[str]] = {}
 
@@ -4125,12 +4322,14 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
         if old_chunk and unchanged:
             status = old_chunk.get("status", "pending")
             audio_path = old_chunk.get("audio_path")
+            qc = old_chunk.get("qc")
             kept_ids.add(old_chunk.get("id"))
         else:
             if old_chunk:
                 _drop_chunk_audio(old_chunk.get("audio_path"))
             status = "pending"
             audio_path = None
+            qc = None
 
         entry = {
             "id": old_chunk.get("id") if old_chunk else None,
@@ -4143,6 +4342,8 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
             "chapter": chapter,
             "chapter_title": item.get("chapter_title") or (old_chunk or {}).get("chapter_title", ""),
         }
+        if qc:
+            entry["qc"] = qc
         if pause_after is not None:
             entry["pause_after"] = pause_after
         new_items.append(entry)
@@ -4194,6 +4395,7 @@ async def reset_chapter_audio(chapter: int):
         _drop_chunk_audio(chunk.get("audio_path"))
         chunk["status"] = "pending"
         chunk["audio_path"] = None
+        chunk.pop("qc", None)
         count += 1
     if count:
         project_manager.save_chunks(chunks)
@@ -4220,7 +4422,10 @@ async def delete_chunk(index: int):
     return {"status": "ok", "deleted": deleted, "total": len(chunks)}
 
 @app.post("/api/chunks/{index}/generate")
-async def generate_chunk_endpoint(index: int, background_tasks: BackgroundTasks):
+async def generate_chunk_endpoint(index: int, background_tasks: BackgroundTasks,
+                                  qc: bool = True):
+    if process_state["qc"].get("running"):
+        raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
     chunks = project_manager.load_chunks()
     if not (0 <= index < len(chunks)):
         raise HTTPException(status_code=404, detail="Invalid chunk index")
@@ -4228,7 +4433,7 @@ async def generate_chunk_endpoint(index: int, background_tasks: BackgroundTasks)
         raise HTTPException(status_code=400, detail="Cannot generate audio for an empty line")
 
     def task():
-        project_manager.generate_chunk_audio(index)
+        project_manager.generate_chunk_audio(index, qc_enabled=qc)
 
     background_tasks.add_task(task)
     return {"status": "started"}
@@ -4667,6 +4872,8 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
     """Generate multiple chunks in parallel using configured worker count."""
     if process_state["audio"]["running"]:
         raise HTTPException(status_code=400, detail="Audio generation already running")
+    if process_state["qc"].get("running"):
+        raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
 
     # Load worker count from config
     workers = 2
@@ -4705,7 +4912,8 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
             f"Starting parallel generation of {total} chunks with {workers} workers...")
         try:
             results = project_manager.generate_chunks_parallel(
-                indices, workers, progress_callback, cancel_check=cancel_check
+                indices, workers, progress_callback, cancel_check=cancel_check,
+                qc_enabled=bool(request.qc)
             )
             completed = len(results["completed"])
             failed = len(results["failed"])
@@ -4735,6 +4943,8 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
     Requires custom Qwen3-TTS with /generate_batch endpoint."""
     if process_state["audio"]["running"]:
         raise HTTPException(status_code=400, detail="Audio generation already running")
+    if process_state["qc"].get("running"):
+        raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
 
     # Load batch_seed and batch_size from config
     batch_seed = -1
@@ -4785,6 +4995,7 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
                 indices, batch_seed, batch_size, progress_callback,
                 batch_group_by_type=batch_group_by_type,
                 cancel_check=cancel_check,
+                qc_enabled=bool(request.qc),
             )
             completed = len(results["completed"])
             failed = len(results["failed"])
