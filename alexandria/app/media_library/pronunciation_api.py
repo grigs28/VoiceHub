@@ -59,8 +59,8 @@ def _clean_entry(payload: EntryIn, scope: str, existing: Optional[dict] = None) 
     tokens = pron._tokens(pinyin)
     if pinyin and not tokens:
         raise HTTPException(400, "拼音格式不正确，示例：jian4 sheng1")
-    if payload.apply and pinyin and len(tokens) != len(text):
-        raise HTTPException(400, "拼音音节数必须与词条字数一致")
+    if payload.apply and pinyin and len(tokens) != len(pron.pinyin_positions(text)):
+        raise HTTPException(400, "拼音音节数必须与词条字数一致（标点不计）")
     homophone = (payload.homophone or "").strip()
     if homophone and len(homophone) != len(text):
         raise HTTPException(400, "同音字长度必须与词条字数一致")

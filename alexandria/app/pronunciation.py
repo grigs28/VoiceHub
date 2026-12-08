@@ -14,6 +14,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SEED_SYSTEM = os.path.join(APP_DIR, "pronunciation_system.json")
@@ -176,6 +177,12 @@ def _tokens(value):
     return out if len(out) <= 64 else []
 
 
+def pinyin_positions(text):
+    """拼音音节对应的字符下标；跳过标点和空白。"""
+    return [i for i, ch in enumerate(str(text or ""))
+            if not ch.isspace() and not unicodedata.category(ch).startswith("P")]
+
+
 def _rank(entry):
     return 2 if entry.get("source") == "project" else 1
 
@@ -265,10 +272,11 @@ def render(text, matches, model):
         for match in matches:
             tokens = _tokens(match.get("pinyin"))
             word = match.get("text") or ""
-            if len(tokens) != len(word):
+            positions = pinyin_positions(word)
+            if len(tokens) != len(positions):
                 continue
             mask = _diff_mask(word, match.get("homophone") or "")
-            for offset, token in enumerate(tokens):
+            for token, offset in zip(tokens, positions):
                 if mask is not None and not mask[offset]:
                     continue
                 ann[match["start"] + offset] = token.upper()
@@ -290,17 +298,15 @@ def render(text, matches, model):
             word = match.get("text") or ""
             if not tokens or match["start"] < cursor:
                 continue
+            positions = pinyin_positions(word)
+            if len(tokens) != len(positions):
+                continue
             mask = _diff_mask(word, match.get("homophone") or "")
-            if mask is None or len(tokens) != len(word):
-                mask = [True] * len(word)
-            pieces = []
-            for char, token, hit in zip(word, tokens, mask):
-                if not hit:
-                    pieces.append(char)
-                elif model == "indextts2":
-                    pieces.append(token.upper())
-                else:  # moss15 / moss15-8b
-                    pieces.append(token.lower() + " ")
+            pieces = list(word)
+            for token, offset in zip(tokens, positions):
+                if mask is not None and not mask[offset]:
+                    continue
+                pieces[offset] = token.upper() if model == "indextts2" else token.lower() + " "
             replacement = "".join(pieces)
             out.append(text[cursor:match["start"]])
             out.append(replacement)
@@ -326,14 +332,14 @@ def render(text, matches, model):
         tokens = _tokens(match.get("pinyin"))
         if len(explicit) == len(word):
             replacement = explicit
-        elif len(tokens) == len(word):
-            chars = []
-            for char, token in zip(word, tokens):
-                same = homophones.get(token) or char
-                chars.append(same)
-            replacement = "".join(chars)
         else:
-            continue
+            positions = pinyin_positions(word)
+            if len(tokens) != len(positions):
+                continue
+            chars = list(word)
+            for token, offset in zip(tokens, positions):
+                chars[offset] = homophones.get(token) or chars[offset]
+            replacement = "".join(chars)
         if replacement == word:
             continue
         out.append(text[cursor:match["start"]])
