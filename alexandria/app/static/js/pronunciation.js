@@ -50,7 +50,7 @@
                 '<td class="font-monospace small">' + escapeHtml(entry.pinyin || '') + '</td>' +
                 '<td class="font-monospace small">' +
                     (entry.homophone ? escapeHtml(entry.homophone) :
-                        (entry.substitute ? '<span class="text-warning" title="缺少同音字，homophone_only 模型不会替换">缺</span>' : '—')) +
+                        (entry.substitute ? '<span class="text-muted" title="同音字为空，homophone_only 模型不处理">不处理</span>' : '—')) +
                 '</td>' +
                 '<td><input type="checkbox" class="form-check-input" ' +
                     (entry.apply !== false ? 'checked' : '') +
@@ -353,8 +353,8 @@
             const top = (r.top_entries || []).map(item =>
                 '<span class="badge bg-secondary me-1 mb-1">' + escapeHtml(item.text) +
                 ' ×' + item.count + '</span>').join('');
-            const missing = (r.missing_entries || []).map(item =>
-                '<span class="badge bg-warning text-dark me-1 mb-1">' + escapeHtml(item.text) +
+            const skipped = (r.skipped_entries || []).map(item =>
+                '<span class="badge bg-secondary me-1 mb-1">' + escapeHtml(item.text) +
                 ' ×' + item.count + '</span>').join('');
             const samples = (r.samples || []).slice(0, 30).map(item =>
                 '<tr><td class="text-muted">#' + escapeHtml(String(item.id)) + '</td>' +
@@ -366,7 +366,7 @@
                 box.innerHTML = '<div class="mb-2">共 ' + r.total_chunks + ' 段，命中 <strong>' +
                     r.hit_chunks + '</strong> 段，涉及 ' + r.hit_entries + ' 个词条。</div>' +
                     '<div class="mb-2">' + top + '</div>' +
-                    (missing ? '<div class="mb-2"><span class="text-warning">缺少同音字：</span>' + missing + '</div>' : '') +
+                    (skipped ? '<div class="mb-2"><span class="text-muted">同音字为空（不处理）：</span>' + skipped + '</div>' : '') +
                     '<div class="table-responsive" style="max-height:32vh"><table class="table table-sm table-hover mb-0">' +
                     '<thead><tr><th>#</th><th>章节</th><th>角色</th><th>原文</th></tr></thead>' +
                     '<tbody>' + samples + '</tbody></table></div>' +

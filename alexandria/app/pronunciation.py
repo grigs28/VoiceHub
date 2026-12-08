@@ -241,10 +241,6 @@ def resolve_index(text, by_first):
     return matches
 
 
-def _read_homophones():
-    return _cached_json(SEED_HOMOPHONES, {}) or {}
-
-
 def _read_pinyin():
     return _cached_json(SEED_PINYIN, {}) or {}
 
@@ -318,7 +314,6 @@ def render(text, matches, model):
         return "".join(out), mode, applied
 
     # homophone_only：只替换明确启用的字/词
-    homophones = _read_homophones()
     out = []
     cursor = 0
     applied = 0
@@ -329,17 +324,11 @@ def render(text, matches, model):
             continue
         word = match.get("text") or ""
         explicit = match.get("homophone") or ""
-        tokens = _tokens(match.get("pinyin"))
-        if len(explicit) == len(word):
-            replacement = explicit
-        else:
-            positions = pinyin_positions(word)
-            if len(tokens) != len(positions):
-                continue
-            chars = list(word)
-            for token, offset in zip(tokens, positions):
-                chars[offset] = homophones.get(token) or chars[offset]
-            replacement = "".join(chars)
+        # 同音字为空 = 明确不处理；不再从同音字表自动补，避免
+        # 横事→横士、救难→厩难、丧父→丧赴 这类误替换。
+        if not explicit or len(explicit) != len(word):
+            continue
+        replacement = explicit
         if replacement == word:
             continue
         out.append(text[cursor:match["start"]])
@@ -395,7 +384,7 @@ def scan_chunks(data_dir, novel_dir, chunks, model, limit=200):
     hit_chunks = 0
     samples = []
     by_entry = {}
-    missing = {}
+    skipped = {}
     for chunk in chunks or []:
         text = str(chunk.get("text") or "")
         if not text:
@@ -405,14 +394,16 @@ def scan_chunks(data_dir, novel_dir, chunks, model, limit=200):
         if not matches:
             continue
         tts_text, mode, applied = render(text, matches, model)
+        for match in matches:
+            if match.get("substitute") and not match.get("homophone"):
+                key = match.get("text") or ""
+                skipped[key] = skipped.get(key, 0) + 1
         if not applied:
             continue
         hit_chunks += 1
         for match in matches:
             key = match.get("text") or ""
             by_entry[key] = by_entry.get(key, 0) + 1
-            if match.get("substitute") and not match.get("homophone"):
-                missing[key] = missing.get(key, 0) + 1
         if len(samples) < limit:
             samples.append({
                 "id": chunk.get("id"),
@@ -425,13 +416,13 @@ def scan_chunks(data_dir, novel_dir, chunks, model, limit=200):
                 "matches": matches,
             })
     top = sorted(by_entry.items(), key=lambda kv: kv[1], reverse=True)[:50]
-    missing_top = sorted(missing.items(), key=lambda kv: kv[1], reverse=True)[:50]
+    skipped_top = sorted(skipped.items(), key=lambda kv: kv[1], reverse=True)[:50]
     return {
         "total_chunks": total,
         "hit_chunks": hit_chunks,
         "hit_entries": len(by_entry),
         "top_entries": [{"text": k, "count": v} for k, v in top],
-        "missing_entries": [{"text": k, "count": v} for k, v in missing_top],
+        "skipped_entries": [{"text": k, "count": v} for k, v in skipped_top],
         "samples": samples,
         "model": model,
     }
