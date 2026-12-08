@@ -2199,6 +2199,10 @@
         };
         const VH_MODEL_FALLBACK = Object.keys(VH_MODEL_LABELS).map(id => ({id}));
 
+        const VH_PINYIN_MODELS = new Set([
+            'indextts2-5', 'indextts2', 'moss15', 'moss15-8b', 'fish-s2-pro', 'voxcpm2'
+        ]);
+
         function vhChunkModelOptionsHtml(current) {
             const models = (window._chunkModels && window._chunkModels.length)
                 ? window._chunkModels : VH_MODEL_FALLBACK;
@@ -2206,7 +2210,8 @@
             let html = '<option value="">默认（当前模型）</option>';
             html += models.map(m => {
                 const id = m.id || m;
-                const label = VH_MODEL_LABELS[id] || id;
+                const label = (VH_PINYIN_MODELS.has(id) ? '拼 ' : '') +
+                    (VH_MODEL_LABELS[id] || id);
                 return '<option value="' + escapeHtml(id) + '"' +
                     (id === cur ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
             }).join('');

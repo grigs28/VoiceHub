@@ -34,7 +34,8 @@ PRON_MODES = {
     "cosyvoice3": "homophone_only",
     "qwen3-tts": "homophone_only",
     "breeze-tts": "homophone_only",
-    "fish-s2-pro": "homophone_only",
+    "fish-s2-pro": "fish_phoneme",
+    "voxcpm2": "brace_pinyin",
     "gpt-sovits": "homophone_only",
     "moss": "homophone_only",
     "moss-vg": "homophone_only",
@@ -304,6 +305,40 @@ def render(text, matches, model):
                     continue
                 pieces[offset] = token.upper() if model == "indextts2" else token.lower() + " "
             replacement = "".join(pieces)
+            out.append(text[cursor:match["start"]])
+            out.append(replacement)
+            cursor = match["end"]
+            applied += 1
+        if not applied:
+            return text, mode, 0
+        out.append(text[cursor:])
+        return "".join(out), mode, applied
+
+    if mode in ("fish_phoneme", "brace_pinyin"):
+        out = []
+        cursor = 0
+        applied = 0
+        for match in matches:
+            tokens = _tokens(match.get("pinyin"))
+            word = match.get("text") or ""
+            if not tokens or match["start"] < cursor:
+                continue
+            positions = pinyin_positions(word)
+            if len(tokens) != len(positions):
+                continue
+            mask = _diff_mask(word, match.get("homophone") or "")
+            pieces = list(word)
+            for token, offset in zip(tokens, positions):
+                if mask is not None and not mask[offset]:
+                    continue
+                if mode == "fish_phoneme":
+                    pieces[offset] = (f"<|phoneme_start|>{token.lower()}"
+                                      f"<|phoneme_end|>")
+                else:  # brace_pinyin：{hang2} 替换原字
+                    pieces[offset] = "{" + token.lower() + "}"
+            replacement = "".join(pieces)
+            if replacement == word:
+                continue
             out.append(text[cursor:match["start"]])
             out.append(replacement)
             cursor = match["end"]

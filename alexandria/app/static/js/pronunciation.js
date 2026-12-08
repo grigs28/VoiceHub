@@ -137,16 +137,21 @@
             const cfg = await API.get('/api/config');
             current = (cfg && cfg.tts && cfg.tts.model) || '';
         } catch (e) { /* ignore */ }
+        const pinyinModels = new Set([
+            'indextts2-5', 'indextts2', 'moss15', 'moss15-8b', 'fish-s2-pro', 'voxcpm2'
+        ]);
+        const label = id => (pinyinModels.has(id) ? '拼 ' : '') + id;
         try {
             const data = await API.get('/api/tts/models');
             const models = (data.models || []).filter(m => !m.design_only);
             if (!models.length) throw new Error('empty');
             sel.innerHTML = models.map(m => '<option value="' + escapeHtml(m.id) + '">' +
-                escapeHtml(m.id) + '</option>').join('');
+                escapeHtml(label(m.id)) + '</option>').join('');
             if (current && models.some(m => m.id === current)) sel.value = current;
         } catch (e) {
-            sel.innerHTML = ['breeze-tts', 'indextts2-5', 'indextts2', 'moss15', 'cosyvoice3']
-                .map(id => '<option value="' + id + '">' + id + '</option>').join('');
+            sel.innerHTML = ['breeze-tts', 'indextts2-5', 'indextts2', 'moss15', 'cosyvoice3',
+                'fish-s2-pro', 'voxcpm2']
+                .map(id => '<option value="' + id + '">' + escapeHtml(label(id)) + '</option>').join('');
             if (current) sel.value = current;
         }
     }
