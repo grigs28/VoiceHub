@@ -1952,15 +1952,15 @@
             // Update action area (button/progress)
             const actionContainer = tr.querySelector('.d-flex');
             if (actionContainer) {
+                const play = chunk.audio_path
+                    ? '<button class="btn btn-sm btn-outline-primary chunk-play-btn" data-src="/' + escapeHtml(chunk.audio_path) + '" onclick="vhPlayChunk(' + chunk.id + ', this)" title="播放该分段音频（生成中仍可播放旧音频）"><i class="fas fa-play"></i> 播放</button>'
+                    : '<button class="btn btn-sm btn-outline-secondary chunk-play-btn" disabled title="暂无音频"><i class="fas fa-play"></i> 播放</button>';
                 if (chunk.status === 'generating') {
                     actionContainer.innerHTML =
                         '<div class="progress" style="width: 100px; height: 20px;">' +
                         '<div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>' +
-                        '</div>';
+                        '</div>' + play;
                 } else {
-                    const play = chunk.audio_path
-                        ? '<button class="btn btn-sm btn-outline-primary chunk-play-btn" data-src="/' + escapeHtml(chunk.audio_path) + '" onclick="vhPlayChunk(' + chunk.id + ', this)" title="播放该分段音频"><i class="fas fa-play"></i> 播放</button>'
-                        : '<button class="btn btn-sm btn-outline-secondary chunk-play-btn" disabled title="暂无音频"><i class="fas fa-play"></i> 播放</button>';
                     actionContainer.innerHTML =
                         '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>' +
                         '<button class="btn btn-sm btn-outline-secondary" onclick="vhLibraryAddFromChunk(' + chunk.id + ')" title="把该角色参考音加入资源库音色"><i class="fas fa-box-archive"></i> 入库</button>' + play;
@@ -2409,7 +2409,7 @@
                     const actionArea = chunk.status === 'generating' ?
                         `<div class="progress" style="width: 100px; height: 20px;">
                             <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
-                         </div>` :
+                         </div>` + playButton :
                         `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>` +
                         `<button class="btn btn-sm btn-outline-secondary" onclick="vhLibraryAddFromChunk(${chunk.id})" title="把该角色参考音加入资源库音色"><i class="fas fa-box-archive"></i> 入库</button>` +
                         playButton;
