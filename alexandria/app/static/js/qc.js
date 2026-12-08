@@ -57,19 +57,25 @@
         style.id = 'vh-qc-style';
         style.textContent = `
 .vh-log-tabs{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--bs-border-color)}
-.vh-log-tab{border:0;background:transparent;color:var(--bs-secondary-color);font-size:12px;padding:4px 8px;border-bottom:2px solid transparent}
-.vh-log-tab.is-active{color:var(--bs-body-color);border-bottom-color:var(--bs-primary)}
-.vh-qc-panel{display:none;flex:1;min-height:0;overflow:auto;padding:8px}
+.vh-log-tab{border:0;background:transparent;color:#9aa4b2;font-size:12px;padding:5px 9px;border-bottom:2px solid transparent}
+.vh-log-tab:hover{color:#e6edf7}
+.vh-log-tab.is-active{color:#e6edf7;border-bottom-color:#4dabf7;font-weight:600}
+.vh-qc-panel{display:none;flex:1;flex-direction:column;width:100%;min-height:0;overflow:auto;padding:8px}
 .vh-qc-toolbar{display:flex;gap:4px;align-items:center;margin-bottom:6px}
 .vh-qc-toolbar .form-select{min-width:0;flex:1}
 .vh-qc-list{display:flex;flex-direction:column;gap:2px}
 .vh-qc-row{display:flex;gap:6px;padding:5px 4px;border-bottom:1px solid var(--bs-border-color);font-size:12px;align-items:flex-start}
 .vh-qc-row-main{flex:1;min-width:0;cursor:pointer}
-.vh-qc-row-title{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--bs-secondary-color)}
+.vh-qc-row-title{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:#cbd5e1}
 .vh-qc-row-text{color:var(--bs-body-color);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .vh-qc-row-meta{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:2px}
 .vh-qc-bulk{display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding-top:6px;border-top:1px solid var(--bs-border-color);margin-top:6px}
-.vh-qc-bulk-info{font-size:12px;color:var(--bs-secondary-color);width:100%}
+.vh-qc-bulk-info{font-size:12px;color:#cbd5e1;width:100%}
+.vh-qc-row-actions{display:flex;gap:3px;flex-shrink:0}
+.vh-qc-action{font-size:11px;line-height:1;padding:4px 6px;border-radius:4px}
+#vh-qc-rail-panel .vh-qc-row-actions .btn{font-size:11px;line-height:1;padding:2px 5px}
+#vh-qc-rail-panel .vh-qc-bulk .btn{font-size:11px;padding:3px 6px}
+#vh-qc-rail-panel .vh-qc-bulk-info{font-size:11px}
 .vh-qc-chip{font-size:11px;padding:1px 5px;border-radius:10px;border:1px solid var(--bs-border-color)}
 .vh-qc-chip.is-bad{color:var(--bs-danger);border-color:var(--bs-danger)}
 .vh-qc-chip.is-warn{color:var(--bs-warning);border-color:var(--bs-warning)}
@@ -108,6 +114,7 @@
             '<option value="all">异常 + 已通过</option></select>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcLoad(true)">刷新</button>' +
             '<button type="button" class="btn btn-sm btn-primary" onclick="vhQcOpenModal()">展开</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcSwitchTab(\'logs\')" title="返回日志">日志</button>' +
             '</div>' +
             '<div class="small text-muted mb-1" id="vh-qc-rail-summary"></div>' +
             '<div class="vh-qc-list" id="vh-qc-rail-list"></div>' +
@@ -134,6 +141,8 @@
             '<input type="number" min="1" class="form-control form-control-sm" style="width:110px" id="vh-qc-chapter" placeholder="章节" onchange="vhQcLoad(true)">' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcLoad(true)">刷新</button>' +
             '<button type="button" class="btn btn-sm btn-outline-primary" onclick="vhQcScan()">全量体检</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcSwitchTab(\'logs\')">查看日志</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="vhQcCloseModal()" title="关闭弹窗">关闭</button>' +
             '</div>' +
             '<div class="small text-muted mb-1" id="vh-qc-modal-summary"></div>' +
             '<div class="table-responsive"><table class="table table-sm align-middle vh-qc-table">' +
@@ -191,6 +200,11 @@
         const el = document.getElementById('logsModal');
         if (el && window.bootstrap) bootstrap.Modal.getOrCreateInstance(el).show();
         window.vhQcSwitchTab('qc');
+    };
+
+    window.vhQcCloseModal = function () {
+        const el = document.getElementById('logsModal');
+        if (el && window.bootstrap) bootstrap.Modal.getOrCreateInstance(el).hide();
     };
 
     window.vhQcSetFilter = function (value) {
@@ -266,14 +280,15 @@
             '<input type="checkbox" class="form-check-input mt-1" data-qc-id="' + item.id + '" ' + checked +
             ' onchange="vhQcToggle(' + item.id + ', this.checked)">' +
             '<div class="vh-qc-row-main">' +
-            '<div class="vh-qc-row-title">#' + item.id + ' · 第' + (item.chapter || '?') + '章 · ' +
+            '<div class="vh-qc-row-title">第' + (item.chapter || '?') + '章 · ' +
             esc(item.speaker) + ' <span class="badge bg-' + statusClass(status) + '">' +
             esc(STATUS_LABELS[status] || status) + '</span></div>' +
-            '<div class="vh-qc-row-text">' + esc((item.text || '').slice(0, 42)) + '</div>' +
-            '<div class="vh-qc-row-meta"><span class="vh-qc-chip is-' + statusClass(status) + '">' +
-            esc(reasonText(item)) + '</span><span class="text-muted">' + metricsText(item) + '</span></div>' +
             '</div>' +
-            (item.audio_url ? '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" onclick="vhQcPlay(' + item.id + ')" title="试听">▶</button>' : '') +
+            '<div class="vh-qc-row-actions">' +
+            '<button type="button" class="btn btn-success vh-qc-action" onclick="vhQcApproveOne(' + item.id + ')" title="通过">✓</button>' +
+            '<button type="button" class="btn btn-primary vh-qc-action" onclick="vhQcRegenerateOne(' + item.id + ')" title="重生成">↻</button>' +
+            (item.audio_url ? '<button type="button" class="btn btn-outline-secondary vh-qc-action" onclick="vhQcPlay(' + item.id + ')" title="试听">▶</button>' : '') +
+            '</div>' +
             '</div>';
     }
 
@@ -291,7 +306,11 @@
             '<td><span class="badge bg-' + statusClass(status) + '">' +
             esc(STATUS_LABELS[status] || status) + '</span> ' +
             '<span class="text-muted">' + esc(reasonText(item)) + '</span></td>' +
-            '<td>' + (item.audio_url ? '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="vhQcPlay(' + item.id + ')">试听</button>' : '') + '</td>' +
+            '<td><div class="vh-qc-row-actions">' +
+            '<button type="button" class="btn btn-sm btn-success" onclick="vhQcApproveOne(' + item.id + ')">通过</button>' +
+            '<button type="button" class="btn btn-sm btn-primary" onclick="vhQcRegenerateOne(' + item.id + ')">重生成</button>' +
+            (item.audio_url ? '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcPlay(' + item.id + ')">试听</button>' : '') +
+            '</div></td>' +
             '</tr>';
     }
 
@@ -300,8 +319,8 @@
         const disabled = stats.count ? '' : ' disabled';
         return '<div class="vh-qc-bulk-info">已选 ' + stats.count + ' 段 · ' + stats.chars +
             ' 字 · 预计 ' + stats.mins + ' 分钟</div>' +
-            '<button type="button" class="btn btn-sm btn-success" onclick="vhQcApprove()"' + disabled + '>通过</button>' +
-            '<button type="button" class="btn btn-sm btn-primary" onclick="vhQcRegenerate()"' + disabled + '>重生成</button>' +
+            '<button type="button" class="btn btn-success" onclick="vhQcApprove()"' + disabled + '><i class="fas fa-check me-1"></i>通过</button>' +
+            '<button type="button" class="btn btn-primary" onclick="vhQcRegenerate()"' + disabled + '><i class="fas fa-rotate me-1"></i>重生成</button>' +
             '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcDeleteAudio()"' + disabled + '>删除音频</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcRecheck()"' + disabled + '>重新检查</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcExport()"' + disabled + '>导出</button>' +
@@ -398,18 +417,42 @@
         return [...QC.selected].sort((a, b) => a - b);
     }
 
-    window.vhQcApprove = async function () {
-        const list = ids();
+    async function approveIds(list, clearSelection) {
         if (!list.length) return;
         try {
             const r = await API.post('/api/qc/approve', {indices: list});
             toast('已通过 ' + (r.approved || 0) + ' 段', 'success');
-            QC.selected.clear();
+            if (clearSelection) QC.selected.clear();
+            else list.forEach(id => QC.selected.delete(id));
             vhQcLoad(true);
             refreshSummary();
         } catch (e) {
             toast('通过失败：' + (e.message || e), 'error');
         }
+    }
+
+    async function regenerateIds(list) {
+        if (!list.length) return;
+        try {
+            await API.post('/api/chunks/mark_status', {indices: list, status: 'pending'});
+            const modeEl = document.getElementById('tts-mode');
+            const url = (modeEl && modeEl.value === 'external')
+                ? '/api/generate_batch' : '/api/generate_batch_fast';
+            await API.post(url, {indices: list, qc: true});
+            toast('已开始重新生成 ' + list.length + ' 段', 'info');
+            list.forEach(id => QC.selected.delete(id));
+            vhQcLoad(true);
+        } catch (e) {
+            toast('重生成失败：' + (e.message || e), 'error');
+        }
+    }
+
+    window.vhQcApprove = async function () {
+        await approveIds(ids(), true);
+    };
+
+    window.vhQcApproveOne = async function (id) {
+        await approveIds([id], false);
     };
 
     window.vhQcRegenerate = async function () {
@@ -419,18 +462,11 @@
         if (typeof showConfirm === 'function' &&
             !await showConfirm('重新生成 ' + stats.count + ' 段（约 ' + stats.chars +
                 ' 字，预计 ' + stats.mins + ' 分钟）？')) return;
-        try {
-            await API.post('/api/chunks/mark_status', {indices: list, status: 'pending'});
-            const modeEl = document.getElementById('tts-mode');
-            const url = (modeEl && modeEl.value === 'external')
-                ? '/api/generate_batch' : '/api/generate_batch_fast';
-            await API.post(url, {indices: list, qc: true});
-            toast('已开始重新生成 ' + stats.count + ' 段', 'info');
-            QC.selected.clear();
-            vhQcLoad(true);
-        } catch (e) {
-            toast('重生成失败：' + (e.message || e), 'error');
-        }
+        await regenerateIds(list);
+    };
+
+    window.vhQcRegenerateOne = async function (id) {
+        await regenerateIds([id]);
     };
 
     window.vhQcDeleteAudio = async function () {
