@@ -2813,3 +2813,12 @@
     opacity: 0.45;
     cursor: not-allowed;
 }
+
+/* STEP 05 操作列：生成 / 入库 / 播放 保持一行 */
+.chunk-action-row { gap: 4px !important; flex-wrap: nowrap; }
+.chunk-action-row .btn {
+    padding: 2px 6px;
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: nowrap;
+}

@@ -1813,6 +1813,68 @@
             return false;
         }
 
+        // STEP 05 单段播放：默认只显示按钮，点击后才创建播放器
+        let VH_CHUNK_AUDIO = null;
+        let VH_CHUNK_AUDIO_ID = null;
+        let VH_CHUNK_AUDIO_HOST = null;
+        let VH_CHUNK_AUDIO_BTN = null;
+
+        function vhResetChunkPlayBtn(btn) {
+            if (!btn) return;
+            btn.classList.remove('is-playing');
+            btn.innerHTML = '<i class="fas fa-play"></i> 播放';
+        }
+
+        function vhStopChunkAudio() {
+            if (VH_CHUNK_AUDIO) {
+                try { VH_CHUNK_AUDIO.pause(); } catch (e) {}
+                VH_CHUNK_AUDIO.onended = null;
+                VH_CHUNK_AUDIO.onerror = null;
+            }
+            if (VH_CHUNK_AUDIO_HOST) VH_CHUNK_AUDIO_HOST.remove();
+            vhResetChunkPlayBtn(VH_CHUNK_AUDIO_BTN);
+            VH_CHUNK_AUDIO = null;
+            VH_CHUNK_AUDIO_ID = null;
+            VH_CHUNK_AUDIO_HOST = null;
+            VH_CHUNK_AUDIO_BTN = null;
+        }
+
+        window.vhPlayChunk = function (id, btn) {
+            if (VH_CHUNK_AUDIO_ID === id && VH_CHUNK_AUDIO && !VH_CHUNK_AUDIO.paused) {
+                vhStopChunkAudio();
+                return;
+            }
+            vhStopChunkAudio();
+            const src = btn && btn.dataset ? btn.dataset.src : '';
+            const td = btn && btn.closest ? btn.closest('td') : null;
+            if (!src || !td) return;
+            const host = document.createElement('div');
+            host.className = 'chunk-player-host';
+            host.style.marginTop = '6px';
+            const audio = document.createElement('audio');
+            audio.controls = true;
+            audio.preload = 'auto';
+            audio.style.width = '100%';
+            audio.style.maxWidth = '190px';
+            audio.style.height = '30px';
+            audio.src = src + (src.includes('?') ? '&' : '?') + 't=' + Date.now();
+            host.appendChild(audio);
+            td.appendChild(host);
+            VH_CHUNK_AUDIO = audio;
+            VH_CHUNK_AUDIO_ID = id;
+            VH_CHUNK_AUDIO_HOST = host;
+            VH_CHUNK_AUDIO_BTN = btn;
+            btn.classList.add('is-playing');
+            btn.innerHTML = '<i class="fas fa-stop"></i> 停止';
+            audio.onended = () => vhStopChunkAudio();
+            audio.onerror = () => {
+                if (typeof showToast === 'function') showToast('音频播放失败', 'error');
+                vhStopChunkAudio();
+            };
+            const p = audio.play();
+            if (p && p.catch) p.catch(() => {});
+        };
+
         // Update only changed rows instead of full redraw
         function updateChunkRow(chunk) {
             const tr = document.querySelector(`tr[data-id="${chunk.id}"]`);
@@ -1838,8 +1900,12 @@
                         '<div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>' +
                         '</div>';
                 } else {
+                    const play = chunk.audio_path
+                        ? '<button class="btn btn-sm btn-outline-secondary chunk-play-btn" data-src="/' + escapeHtml(chunk.audio_path) + '" onclick="vhPlayChunk(' + chunk.id + ', this)" title="播放该分段音频"><i class="fas fa-play"></i> 播放</button>'
+                        : '<button class="btn btn-sm btn-outline-secondary chunk-play-btn" disabled title="暂无音频"><i class="fas fa-play"></i> 播放</button>';
                     actionContainer.innerHTML =
-                        '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>';
+                        '<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(' + chunk.id + ')"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>' +
+                        '<button class="btn btn-sm btn-outline-secondary" onclick="vhLibraryAddFromChunk(' + chunk.id + ')" title="把该角色参考音加入资源库音色"><i class="fas fa-box-archive"></i> 入库</button>' + play;
                 }
             }
 
@@ -1849,19 +1915,6 @@
                 volumeEl.outerHTML = chunkVolumeHtml(chunk);
             }
 
-            // Update audio player when status is done - always refresh src to bust cache
-            if (chunk.status === 'done' && chunk.audio_path) {
-                const existingAudio = tr.querySelector('.chunk-audio');
-                const existingNoAudio = tr.querySelector('.chunk-no-audio');
-                const newSrc = `/${chunk.audio_path}?t=${Date.now()}`;
-                if (existingNoAudio) {
-                    existingNoAudio.outerHTML =
-                        `<audio class="chunk-audio" data-id="${chunk.id}" controls src="${newSrc}" style="width: 200px; height: 30px;" onplay="stopOthers(${chunk.id})"></audio>`;
-                } else if (existingAudio) {
-                    existingAudio.src = newSrc;
-                    existingAudio.load();
-                }
-            }
             return true;
         }
 
@@ -2291,16 +2344,17 @@
                                       chunk.status === 'generating' ? 'warning' :
                                       chunk.status === 'error' ? 'danger' : 'secondary';
 
-                    const audioPlayer = chunk.audio_path ?
-                        `<audio class="chunk-audio" data-id="${chunk.id}" controls src="/${chunk.audio_path}?t=${Date.now()}" style="width: 200px; height: 30px;" onplay="stopOthers(${chunk.id})"></audio>` :
-                        '<span class="text-muted small chunk-no-audio">No audio</span>';
+                    const playButton = chunk.audio_path ?
+                        `<button class="btn btn-sm btn-outline-secondary chunk-play-btn" data-src="/${escapeHtml(chunk.audio_path)}" onclick="vhPlayChunk(${chunk.id}, this)" title="播放该分段音频"><i class="fas fa-play"></i> 播放</button>` :
+                        `<button class="btn btn-sm btn-outline-secondary chunk-play-btn" disabled title="暂无音频"><i class="fas fa-play"></i> 播放</button>`;
 
                     const actionArea = chunk.status === 'generating' ?
                         `<div class="progress" style="width: 100px; height: 20px;">
                             <div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" role="progressbar" style="width: 100%"></div>
                          </div>` :
                         `<button class="btn btn-sm btn-outline-primary" onclick="generateChunk(${chunk.id})"><i class="fas fa-wand-magic-sparkles"></i> 生成</button>` +
-                        `<button class="btn btn-sm btn-outline-secondary ms-1" onclick="vhLibraryAddFromChunk(${chunk.id})" title="把该角色参考音加入资源库音色"><i class="fas fa-box-archive"></i> 入库</button>`;
+                        `<button class="btn btn-sm btn-outline-secondary" onclick="vhLibraryAddFromChunk(${chunk.id})" title="把该角色参考音加入资源库音色"><i class="fas fa-box-archive"></i> 入库</button>` +
+                        playButton;
 
                     return `
                         <tr data-id="${chunk.id}" class="chunk-row" onclick="vhSelectChunkRow(event, ${chunk.id})">
@@ -2337,11 +2391,8 @@
                                 </select>
                             </td>
                             <td>
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="d-flex align-items-center gap-2 chunk-action-row">
                                     ${actionArea}
-                                </div>
-                                <div class="mt-2">
-                                    ${audioPlayer}
                                 </div>
                             </td>
                         </tr>
@@ -3053,6 +3104,7 @@
         let VH_PLAY_RUNNING = false;
         let VH_PLAY_STOP = false;
         let VH_PLAY_RESOLVER = null;
+        let VH_PLAY_AUDIO = null;
 
         function vhSetPlayButton(running) {
             const btn = document.getElementById('btn-play-seq');
@@ -3075,9 +3127,11 @@
             VH_PLAY_STOP = true;
             isPlayingSequence = false;
             vhClearPlayingHighlight();
-            document.querySelectorAll('audio').forEach(a => {
-                try { a.pause(); } catch (e) {}
-            });
+            if (VH_PLAY_AUDIO) {
+                try { VH_PLAY_AUDIO.pause(); } catch (e) {}
+                VH_PLAY_AUDIO = null;
+            }
+            vhStopChunkAudio();
             if (VH_PLAY_RESOLVER) {
                 const resolve = VH_PLAY_RESOLVER;
                 VH_PLAY_RESOLVER = null;
@@ -3095,8 +3149,8 @@
                 .forEach(r => r.classList.remove('vh-playing-row'));
         }
 
-        function vhHighlightPlayingRow(audio) {
-            const tr = audio && audio.closest('tr');
+        function vhHighlightPlayingId(id) {
+            const tr = document.querySelector(`#chunks-table-body tr[data-id="${id}"]`);
             if (!tr) return;
             vhClearPlayingHighlight();
             tr.classList.add('vh-playing-row');
@@ -3123,27 +3177,31 @@
 
         function vhPlayChapterAudio(startChunkId = null) {
             return new Promise(resolve => {
-                const audios = Array.from(document.querySelectorAll('.chunk-audio'))
-                    .filter(a => a.getAttribute('src'));
-                if (!audios.length) { resolve(); return; }
+                const group = editorPageGroups[editorPage];
+                const items = ((group && group.chunks) || [])
+                    .filter(c => c.audio_path && c.status === 'done');
+                if (!items.length) { resolve(); return; }
                 let index = 0;
                 if (startChunkId !== null && startChunkId !== undefined) {
-                    const pos = audios.findIndex(a =>
-                        String(a.getAttribute('data-id')) === String(startChunkId));
+                    const pos = items.findIndex(c => String(c.id) === String(startChunkId));
                     if (pos >= 0) index = pos;
                 }
                 VH_PLAY_RESOLVER = resolve;
+                const audio = new Audio();
+                VH_PLAY_AUDIO = audio;
                 const finish = () => {
                     vhClearPlayingHighlight();
+                    VH_PLAY_AUDIO = null;
                     if (VH_PLAY_RESOLVER === resolve) VH_PLAY_RESOLVER = null;
                     resolve();
                 };
                 const next = () => {
                     if (VH_PLAY_STOP) { finish(); return; }
-                    while (index < audios.length && !audios[index].getAttribute('src')) index++;
-                    if (index >= audios.length) { finish(); return; }
-                    const audio = audios[index++];
-                    vhHighlightPlayingRow(audio);
+                    if (index >= items.length) { finish(); return; }
+                    const item = items[index++];
+                    const src = '/' + item.audio_path + '?t=' + Date.now();
+                    audio.src = src;
+                    vhHighlightPlayingId(item.id);
                     audio.onended = next;
                     audio.onerror = next;
                     try {
