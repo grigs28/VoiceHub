@@ -64,7 +64,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.81"
+APP_VERSION = "0.2.82"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1267,6 +1267,11 @@ class ChunkUpdate(BaseModel):
 class BatchGenerateRequest(BaseModel):
     indices: List[int]
     qc: Optional[bool] = True
+    workers: Optional[int] = None
+
+
+class TitleModelRequest(BaseModel):
+    model: str = "indextts2-5"
 
 class QcIndicesRequest(BaseModel):
     indices: List[int]
@@ -3201,6 +3206,27 @@ async def mark_chunks_status(request: ChunkStatusRequest):
     return {"status": "ok", "changed": changed, "marked_status": status}
 
 
+@app.post("/api/chunks/set_title_model")
+async def set_title_model(request: TitleModelRequest):
+    """把所有回名分段的模型设为指定值；正文分段不动。"""
+    model = (request.model or "").strip()
+    if not model:
+        raise HTTPException(status_code=400, detail="模型不能为空")
+    pattern = re.compile(r"^[。，]第[一二三四五六七八九十百零〇两0-9]+回[。.：:]")
+    chunks = project_manager.load_chunks()
+    updated = 0
+    for chunk in chunks:
+        text = (chunk.get("text") or "").strip()
+        if not pattern.match(text):
+            continue
+        if (chunk.get("model") or "").strip() != model:
+            chunk["model"] = model
+            updated += 1
+    if updated:
+        project_manager.save_chunks(chunks)
+    return {"status": "ok", "updated": updated, "model": model}
+
+
 @app.put("/api/chapters/{index}")
 async def update_chapter(index: int, request: ChapterUpdateRequest):
     doc = _chapter_doc()
@@ -4985,6 +5011,9 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
         except (json.JSONDecodeError, ValueError):
             pass
 
+    if request.workers:
+        workers = max(1, min(int(request.workers), workers))
+
     indices = request.indices
     total = len(indices)
 
@@ -5079,6 +5108,9 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
                 batch_group_by_type = tts_cfg.get("batch_group_by_type", False)
         except (json.JSONDecodeError, ValueError):
             pass
+
+    if request.workers:
+        batch_size = max(1, min(int(request.workers), batch_size))
 
     indices = request.indices
     total = len(indices)

@@ -2755,6 +2755,18 @@
             }
         };
 
+        window.vhSetTitleModel = async function (model) {
+            if (!await showConfirm('把所有回名分段的模型设为 ' + model +
+                    '？其余分段保持默认模型。')) return;
+            try {
+                const r = await API.post('/api/chunks/set_title_model', {model: model});
+                showToast('已设置 ' + r.updated + ' 个回名分段为 ' + model, 'success', 5000);
+                await loadChunks(true);
+            } catch (e) {
+                showToast('设置回名模型失败：' + (e.message || e), 'error');
+            }
+        };
+
         window.cancelRender = async (skipApi = false) => {
             isRenderingAll = false;
             const batchBtn = document.getElementById('btn-batch-fast');
@@ -2871,6 +2883,42 @@
             }
         };
 
+        async function vhRenderGroupAndWait(ids, label, workers) {
+            if (!ids.length) return true;
+            const payload = {
+                indices: ids,
+                qc: (typeof vhQcEnabled === 'function' ? vhQcEnabled() : true)
+            };
+            if (workers) payload.workers = workers;
+            showToast(label + '开始渲染：' + ids.length + ' 个分段', 'info', 4000);
+            await API.post('/api/generate_batch_fast', payload);
+            let waited = 0;
+            while (true) {
+                await vhSleep(1500);
+                waited += 1.5;
+                if (!isRenderingAll) return false;
+                const status = await API.get('/api/status/audio');
+                const latest = await API.get('/api/chunks');
+                const current = latest.filter(c => ids.includes(c.id));
+                const pending = current.filter(c =>
+                    c.status === 'generating' || c.status === 'pending');
+                if (!status.running && pending.length === 0) {
+                    const failed = current.filter(c => c.status === 'error');
+                    if (failed.length) {
+                        showToast(label + '完成，' + failed.length +
+                            ' 个分段失败', 'warning', 6000);
+                    } else {
+                        showToast(label + '渲染完成', 'success', 4000);
+                    }
+                    return true;
+                }
+                if (waited > 1800) {
+                    showToast(label + '渲染超时，跳过', 'warning', 6000);
+                    return false;
+                }
+            }
+        }
+
         window.renderBatchFast = async (regenerateAll = false) => {
             if (isRenderingAll) return;
             isRenderingAll = true;
@@ -2899,42 +2947,27 @@
                 });
                 await loadChunks(false);
 
-                const groups = vhBuildEditorGroups(toProcess);
+                // 先按模型分组渲染：回名/指定模型的段落先跑完，再跑默认模型，
+                // 避免按章节循环时每章都切一次模型（IndexTTS ↔ Breeze 非常慢）。
+                const overrideGroups = {};
+                const defaultChunks = [];
+                for (const chunk of toProcess) {
+                    const m = (chunk.model || '').trim();
+                    if (m) (overrideGroups[m] = overrideGroups[m] || []).push(chunk);
+                    else defaultChunks.push(chunk);
+                }
+                for (const model of Object.keys(overrideGroups)) {
+                    if (!isRenderingAll) break;
+                    const ids = overrideGroups[model].map(c => c.id);
+                    const workers = (model === 'indextts2-5' || model === 'indextts2') ? 2 : undefined;
+                    await vhRenderGroupAndWait(ids, model + ' 指定模型', workers);
+                    await loadChunks(false);
+                }
+                const groups = vhBuildEditorGroups(defaultChunks);
                 for (const group of groups) {
                     if (!isRenderingAll) break;
                     const label = group.chapter == null ? '未分章' : ('第 ' + group.chapter + ' 章');
-                    const ids = group.chunks.map(c => c.id);
-                    showToast(label + '开始渲染：' + ids.length + ' 个分段', 'info', 4000);
-                    await API.post('/api/generate_batch_fast', {
-                        indices: ids,
-                        qc: (typeof vhQcEnabled === 'function' ? vhQcEnabled() : true)
-                    });
-
-                    let waited = 0;
-                    while (true) {
-                        await vhSleep(1500);
-                        waited += 1.5;
-                        if (!isRenderingAll) return;
-                        const status = await API.get('/api/status/audio');
-                        const latest = await API.get('/api/chunks');
-                        const current = latest.filter(c => ids.includes(c.id));
-                        const pending = current.filter(c =>
-                            c.status === 'generating' || c.status === 'pending');
-                        if (!status.running && pending.length === 0) {
-                            const failed = current.filter(c => c.status === 'error');
-                            if (failed.length) {
-                                showToast(label + '完成，' + failed.length +
-                                    ' 个分段失败，继续下一章', 'warning', 6000);
-                            } else {
-                                showToast(label + '渲染完成', 'success', 4000);
-                            }
-                            break;
-                        }
-                        if (waited > 1800) {
-                            showToast(label + '渲染超时，跳过本章', 'warning', 6000);
-                            break;
-                        }
-                    }
+                    await vhRenderGroupAndWait(group.chunks.map(c => c.id), label);
                     await loadChunks(false);
                 }
                 if (isRenderingAll) {
@@ -8781,6 +8814,7 @@
                         '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +
                         '<button class="btn btn-secondary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
                         '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>' +
+                        '<button class="btn btn-outline-secondary" onclick="vhSetTitleModel(\'indextts2-5\')" title="把所有回名分段的模型设为 IndexTTS-2.5，其余保持默认 Breeze"><i class="fas fa-book-open me-1"></i>回名用 Index</button>' +
                         '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
                         '</div>';
                 } else if (VH_STEP === 6) {
