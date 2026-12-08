@@ -122,7 +122,11 @@
         const label = card.querySelector('.voice-gain-label');
         const badge = card.querySelector('.voice-gain-badge');
         const mark = card.querySelector('.voice-gain-unsaved');
-        if (range) range.value = String(db);
+        if (range) {
+            range.value = String(db);
+            const pct = Math.max(0, Math.min(100, (Number(db) + 12) / 24 * 100));
+            range.style.setProperty('--vh-range-fill', pct.toFixed(1) + '%');
+        }
         if (label) label.textContent = fmtDb(db);
         if (badge) {
             badge.textContent = fmtDb(db);

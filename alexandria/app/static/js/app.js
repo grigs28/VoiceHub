@@ -1151,7 +1151,8 @@
                         </div>
                         <div class="d-flex align-items-center gap-2 mt-1 mb-2">
                             <span class="small text-muted">音量</span>
-                            <input type="range" class="form-range voice-gain-range" style="max-width:180px;"
+                            <input type="range" class="form-range voice-gain-range"
+                                   style="max-width:180px;--vh-range-fill:${Math.max(0, Math.min(100, (gainDb + 12) / 24 * 100)).toFixed(1)}%;"
                                    min="-12" max="12" step="0.5" value="${gainDb}"
                                    oninput="vhVoiceGainInput(this)">
                             <span class="small text-muted voice-gain-label">${gainDb > 0 ? '+' : ''}${gainDb} dB</span>

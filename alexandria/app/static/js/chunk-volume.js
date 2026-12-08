@@ -16,15 +16,25 @@
         el.textContent = (n > 0 ? '+' : '') + n + ' dB';
     }
 
+    function paintRange(el) {
+        if (!el) return;
+        const min = Number(el.min || 0), max = Number(el.max || 100);
+        const val = Number(el.value || 0);
+        const pct = max > min ? Math.max(0, Math.min(100, (val - min) / (max - min) * 100)) : 0;
+        el.style.setProperty('--vh-range-fill', pct.toFixed(1) + '%');
+    }
+
     window.chunkVolumeHtml = function (chunk) {
         const id = chunk.id;
         const db = Number(chunk.volume_db || 0);
         const disabled = chunk.audio_path ? '' : ' disabled';
+        const fill = Math.max(0, Math.min(100, (db + 24) / 36 * 100)).toFixed(1) + '%';
         return '<div class="chunk-volume chunk-volume-inline">' +
             '<div class="chunk-volume-line">' +
                 '<span class="chunk-volume-caption">音量</span>' +
                 '<input type="range" class="form-range" min="-24" max="12" step="1" value="' + db + '"' +
                     ' data-chunk-volume-id="' + id + '"' + disabled +
+                    ' style="--vh-range-fill:' + fill + '"' +
                     ' title="当前分段的临时音量；保存后烘焙进音频"' +
                     ' oninput="chunkVolumeInput(' + id + ', this.value)">' +
                 '<span class="chunk-volume-label" data-chunk-volume-label="' + id + '">' +
@@ -37,6 +47,7 @@
 
     window.chunkVolumeInput = function (id, db) {
         label(id, db);
+        paintRange(document.querySelector('.chunk-volume input[data-chunk-volume-id="' + id + '"]'));
     };
 
     window.vhToggleChunkAdjust = function (btn, id) {

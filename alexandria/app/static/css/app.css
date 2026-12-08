@@ -2754,3 +2754,62 @@
     max-height: 420px;
     overflow-y: auto;
 }
+
+/* ── STEP 04 / 05 音量滑杆：深色轨道 + teal 圆点 ── */
+.voice-gain-range,
+.chunk-volume-inline input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 16px;
+    background: transparent;
+    cursor: pointer;
+}
+.voice-gain-range::-webkit-slider-runnable-track,
+.chunk-volume-inline input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(to right,
+        var(--teal) 0 var(--vh-range-fill, 0%),
+        rgba(148, 163, 184, 0.22) var(--vh-range-fill, 0%) 100%);
+}
+.voice-gain-range::-webkit-slider-thumb,
+.chunk-volume-inline input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -4px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: var(--teal);
+    box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.35);
+}
+.voice-gain-range:focus::-webkit-slider-thumb,
+.chunk-volume-inline input[type="range"]:focus::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.2);
+}
+.voice-gain-range::-moz-range-track,
+.chunk-volume-inline input[type="range"]::-moz-range-track {
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.22);
+}
+.voice-gain-range::-moz-range-progress,
+.chunk-volume-inline input[type="range"]::-moz-range-progress {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--teal);
+}
+.voice-gain-range::-moz-range-thumb,
+.chunk-volume-inline input[type="range"]::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    background: var(--teal);
+    box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.35);
+}
+.voice-gain-range:disabled,
+.chunk-volume-inline input[type="range"]:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
