@@ -212,7 +212,7 @@ def scan_chunks(chunks, root_dir, cfg=None, indices=None, force=False,
 def summary(chunks):
     """返回异常列表需要的汇总。"""
     out = {"bad": 0, "warn": 0, "ok": 0, "approved": 0,
-           "unchecked": 0, "error": 0}
+           "dismissed": 0, "unchecked": 0, "error": 0}
     for chunk in chunks:
         if chunk.get("status") == "error":
             out["error"] += 1

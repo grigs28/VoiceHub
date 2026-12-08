@@ -63,7 +63,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.51"
+APP_VERSION = "0.2.52"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1271,6 +1271,10 @@ class QcIndicesRequest(BaseModel):
 class QcScanRequest(BaseModel):
     indices: Optional[List[int]] = None
     force: bool = False
+
+class QcTextRequest(BaseModel):
+    id: int
+    text: str
 
 class VoiceDesignPreviewRequest(BaseModel):
     description: str
@@ -4135,6 +4139,8 @@ async def qc_list(include_approved: bool = False, chapter: Optional[int] = None,
         effective = _qc_effective_status(chunk)
         if effective == "approved" and not include_approved:
             continue
+        if effective == "dismissed" and (wanted is None or "dismissed" not in wanted):
+            continue
         if wanted is not None and effective not in wanted:
             if not (chunk.get("status") == "error" and "error" in wanted):
                 continue
@@ -4158,7 +4164,7 @@ async def qc_approve(request: QcIndicesRequest):
             skipped += 1
             continue
         chunk = chunks[index]
-        if chunk.get("status") != "done":
+        if chunk.get("status") != "done" or (chunk.get("qc") or {}).get("status") == "dismissed":
             skipped += 1
             continue
         qc = dict(chunk.get("qc") or {})
@@ -4167,6 +4173,22 @@ async def qc_approve(request: QcIndicesRequest):
         project_manager._update_chunk_fields(index, qc=qc)
         approved += 1
     return {"status": "ok", "approved": approved, "skipped": skipped}
+
+
+@app.post("/api/qc/dismiss")
+async def qc_dismiss(request: QcIndicesRequest):
+    """只从异常列表里删掉记录，不改分段、不删音频。"""
+    dismissed = 0
+    for index in request.indices:
+        chunks = project_manager.load_chunks()
+        if not (0 <= index < len(chunks)):
+            continue
+        qc = dict(chunks[index].get("qc") or {})
+        qc["status"] = "dismissed"
+        qc["dismissed_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        project_manager._update_chunk_fields(index, qc=qc)
+        dismissed += 1
+    return {"status": "ok", "dismissed": dismissed}
 
 
 @app.post("/api/qc/recheck")
@@ -4203,6 +4225,25 @@ async def qc_delete_audio(request: QcIndicesRequest):
     return {"status": "ok", "deleted": deleted}
 
 
+@app.post("/api/qc/update_text")
+async def qc_update_text(request: QcTextRequest):
+    chunks = project_manager.load_chunks()
+    if not (0 <= request.id < len(chunks)):
+        raise HTTPException(status_code=404, detail="分段不存在")
+    text = str(request.text or "")
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="文本不能为空")
+    chunk = chunks[request.id]
+    if str(chunk.get("text") or "") == text:
+        return {"status": "ok", "changed": 0}
+    _drop_chunk_audio(chunk.get("audio_path"))
+    project_manager.update_chunk(request.id, {"text": text, "audio_path": None})
+    project_manager._update_chunk_fields(
+        request.id, qc=qc_lib.error_result("text_changed", len(text.strip())))
+    _log_event("script_edit", f"质检页修改分段 #{request.id} 文本")
+    return {"status": "ok", "changed": 1}
+
+
 @app.post("/api/qc/scan")
 async def qc_scan(request: QcScanRequest, background_tasks: BackgroundTasks):
     if process_state["audio"].get("running"):
@@ -4227,7 +4268,7 @@ async def qc_scan(request: QcScanRequest, background_tasks: BackgroundTasks):
             for pos, index in enumerate(indices, 1):
                 chunk = chunks[index]
                 qc = chunk.get("qc") or {}
-                if qc.get("status") == "approved" and not force:
+                if qc.get("status") in ("approved", "dismissed") and not force:
                     stats["skipped"] += 1
                     continue
                 result = qc_lib.check_chunk(chunk, _qc_audio_path(chunk), cfg)

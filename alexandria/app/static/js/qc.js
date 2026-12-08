@@ -8,11 +8,13 @@
         too_long: '过长',
         duration_warn: '时长偏差',
         model_changed: '模型已切换',
+        text_changed: '文本已修改',
     };
     const STATUS_LABELS = {
         bad: '异常',
         warn: '可疑',
         approved: '已通过',
+        dismissed: '已删除',
         ok: '正常',
         unchecked: '未检查',
     };
@@ -130,6 +132,7 @@
             '<select class="form-select form-select-sm" id="vh-qc-status-rail" onchange="vhQcSetFilter(this.value)">' +
             '<option value="">异常 + 可疑</option><option value="bad">仅异常</option>' +
             '<option value="warn">仅可疑</option><option value="approved">已通过</option>' +
+            '<option value="dismissed">已删除记录</option>' +
             '<option value="all">异常 + 已通过</option></select>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcLoad(true)">刷新</button>' +
             '<button type="button" class="btn btn-sm btn-primary" onclick="vhQcOpenModal()">展开</button>' +
@@ -156,6 +159,7 @@
             '<select class="form-select form-select-sm" style="width:auto" id="vh-qc-status-modal" onchange="vhQcSetFilter(this.value)">' +
             '<option value="">异常 + 可疑</option><option value="bad">仅异常</option>' +
             '<option value="warn">仅可疑</option><option value="approved">已通过</option>' +
+            '<option value="dismissed">已删除记录</option>' +
             '<option value="all">异常 + 已通过</option></select>' +
             '<input type="number" min="1" class="form-control form-control-sm" style="width:110px" id="vh-qc-chapter" placeholder="章节" onchange="vhQcLoad(true)">' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcLoad(true)">刷新</button>' +
@@ -167,7 +171,7 @@
             '<div class="table-responsive"><table class="table table-sm align-middle vh-qc-table">' +
             '<colgroup><col style="width:32px"><col style="width:44px"><col style="width:40px">' +
             '<col style="width:88px"><col style="width:126px"><col style="width:270px">' +
-            '<col style="width:88px"><col style="width:156px"><col style="width:210px"></colgroup>' +
+            '<col style="width:88px"><col style="width:156px"><col style="width:250px"></colgroup>' +
             '<thead><tr><th><input type="checkbox" id="vh-qc-select-all" onchange="vhQcToggleAll(this.checked)"></th>' +
             '<th>#</th><th>章</th><th>角色</th><th>模型</th>' +
             '<th class="vh-qc-th-text">文本<span class="vh-qc-col-resize" data-col="5" title="拖动调整文本列宽"></span></th>' +
@@ -176,7 +180,8 @@
             '<div class="vh-qc-player" id="vh-qc-player" style="display:none">' +
             '<div class="vh-qc-player-info"><span id="vh-qc-player-title"></span>' +
             '<span id="vh-qc-player-time"></span></div>' +
-            '<div class="progress vh-qc-progress"><div class="progress-bar" id="vh-qc-player-bar"></div></div>' +
+            '<input type="range" class="form-range vh-qc-progress" id="vh-qc-player-range" ' +
+            'min="0" max="1000" step="1" value="0" oninput="vhQcSeek(this.value)">' +
             '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcStopAudio()">停止</button>' +
             '</div>' +
             '<div class="vh-qc-bulk vh-qc-modal-bulk" id="vh-qc-modal-bulk"></div>';
@@ -354,7 +359,7 @@
             esc(STATUS_LABELS[status] || status) + '</span></div>' +
             '</div>' +
             '<div class="vh-qc-row-actions">' +
-            (item.status === 'done' ? '<button type="button" class="btn btn-success vh-qc-action" onclick="vhQcApproveOne(' + item.id + ')" title="通过">✓</button>' : '') +
+            (item.status === 'done' && status !== 'dismissed' ? '<button type="button" class="btn btn-success vh-qc-action" onclick="vhQcApproveOne(' + item.id + ')" title="通过">✓</button>' : '') +
             '<button type="button" class="btn btn-primary vh-qc-action" onclick="vhQcRegenerateOne(' + item.id + ')" title="重生成">↻</button>' +
             (item.audio_url ? '<button type="button" class="btn btn-outline-secondary vh-qc-action" data-qc-play="' + item.id + '" data-mode="compact" onclick="vhQcTogglePlay(' + item.id + ')" title="试听/停止">▶</button>' : '') +
             '</div>' +
@@ -381,15 +386,19 @@
             '<td>' + esc(item.speaker) + '</td>' +
             '<td><select class="form-select form-select-sm qc-model-select" title="切换该分段的 TTS 模型，切换后需重生成" onchange="vhQcSetModel(' + item.id + ', this.value)">' +
             modelOptions(item.model || '') + '</select></td>' +
-            '<td class="vh-qc-text-cell">' + esc(item.text || '') + '</td>' +
+            '<td class="vh-qc-text-cell">' +
+            '<textarea class="form-control form-control-sm chunk-text qc-text-input" rows="2" ' +
+            'onchange="vhQcSetText(' + item.id + ', this.value)" ' +
+            'title="可直接修改文本；修改后需重生成">' + esc(item.text || '') + '</textarea></td>' +
             '<td>' + metricsText(item) + '</td>' +
             '<td><span class="badge bg-' + statusClass(status) + '">' +
             esc(STATUS_LABELS[status] || status) + '</span> ' +
             '<span class="text-muted">' + esc(reasonText(item)) + '</span></td>' +
             '<td><div class="vh-qc-row-actions">' +
-            (item.status === 'done' ? '<button type="button" class="btn btn-sm btn-success" onclick="vhQcApproveOne(' + item.id + ')">通过</button>' : '') +
+            (item.status === 'done' && status !== 'dismissed' ? '<button type="button" class="btn btn-sm btn-success" onclick="vhQcApproveOne(' + item.id + ')">通过</button>' : '') +
             '<button type="button" class="btn btn-sm btn-primary" onclick="vhQcRegenerateOne(' + item.id + ')">重生成</button>' +
             (item.audio_url ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-qc-play="' + item.id + '" data-mode="full" onclick="vhQcTogglePlay(' + item.id + ')">试听</button>' : '') +
+            '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcDismissOne(' + item.id + ')" title="只删除这条异常记录，不改分段和音频">删除</button>' +
             '</div></td>' +
             '</tr>';
     }
@@ -397,11 +406,16 @@
     function bulkHtml() {
         const stats = selectionStats();
         const disabled = stats.count ? '' : ' disabled';
+        const allSelected = QC.items.length > 0 &&
+            QC.items.every(item => QC.selected.has(item.id));
         return '<div class="vh-qc-bulk-info">已选 ' + stats.count + ' 段 · ' + stats.chars +
             ' 字 · 预计 ' + stats.mins + ' 分钟</div>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcToggleSelectAll()">' +
+            (allSelected ? '全不选' : '全选') + '</button>' +
             '<button type="button" class="btn btn-success" onclick="vhQcApprove()"' + disabled + '><i class="fas fa-check me-1"></i>通过</button>' +
             '<button type="button" class="btn btn-primary" onclick="vhQcRegenerate()"' + disabled + '><i class="fas fa-rotate me-1"></i>重生成</button>' +
             '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcDeleteAudio()"' + disabled + '>删除音频</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcDismissSelected()"' + disabled + '>删除记录</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcRecheck()"' + disabled + '>重新检查</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcExport()"' + disabled + '>导出</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" data-qc-play-selected onclick="vhQcPlaySelected()"' + disabled + '>试听选中</button>';
@@ -459,8 +473,23 @@
         render();
     };
 
+    window.vhQcToggleSelectAll = function () {
+        const allSelected = QC.items.length > 0 &&
+            QC.items.every(item => QC.selected.has(item.id));
+        QC.selected.clear();
+        if (!allSelected) QC.items.forEach(item => QC.selected.add(item.id));
+        render();
+    };
+
     window.vhQcLoad = async function (force) {
         if (QC.loading) return;
+        if (!force) {
+            const active = document.activeElement;
+            if (active && active.closest && active.closest('#vh-qc-modal-panel') &&
+                    ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) {
+                return;
+            }
+        }
         QC.loading = true;
         try {
             const filter = currentFilter();
@@ -561,6 +590,19 @@
         }
     };
 
+    window.vhQcSetText = async function (id, value) {
+        const item = itemById(id);
+        if (item && (item.text || '') === value) return;
+        try {
+            await API.post('/api/qc/update_text', {id: id, text: value});
+            toast('文本已保存，请重生成', 'info');
+            vhQcLoad(true);
+        } catch (e) {
+            toast('保存文本失败：' + (e.message || e), 'error');
+            vhQcLoad(true);
+        }
+    };
+
     window.vhQcDeleteAudio = async function () {
         const list = ids();
         if (!list.length) return;
@@ -574,6 +616,32 @@
         } catch (e) {
             toast('删除失败：' + (e.message || e), 'error');
         }
+    };
+
+    async function dismissIds(list) {
+        if (!list.length) return;
+        try {
+            const r = await API.post('/api/qc/dismiss', {indices: list});
+            toast('已从异常列表删除 ' + (r.dismissed || 0) + ' 条记录', 'success');
+            list.forEach(id => QC.selected.delete(id));
+            vhQcLoad(true);
+            refreshSummary();
+        } catch (e) {
+            toast('删除记录失败：' + (e.message || e), 'error');
+        }
+    }
+
+    window.vhQcDismissSelected = async function () {
+        const list = ids();
+        if (!list.length) return;
+        if (typeof showConfirm === 'function' &&
+            !await showConfirm('从异常列表删除选中的 ' + list.length +
+                ' 条记录？只删除记录，不改分段、不删音频。')) return;
+        await dismissIds(list);
+    };
+
+    window.vhQcDismissOne = async function (id) {
+        await dismissIds([id]);
     };
 
     window.vhQcRecheck = async function () {
@@ -636,18 +704,27 @@
 
     function updateProgress() {
         const audio = QC.audio;
-        const bar = document.getElementById('vh-qc-player-bar');
+        const range = document.getElementById('vh-qc-player-range');
         const time = document.getElementById('vh-qc-player-time');
         if (!audio) return;
         const duration = Number(audio.duration) || 0;
         const current = Number(audio.currentTime) || 0;
-        const pct = duration ? Math.min(100, current / duration * 100) : 0;
-        if (bar) {
-            bar.style.width = pct + '%';
-            bar.setAttribute('aria-valuenow', String(Math.round(pct)));
-        }
+        const pct = duration ? Math.min(1, current / duration) : 0;
+        if (range) range.value = String(Math.round(pct * 1000));
         if (time) time.textContent = fmtTime(current) + ' / ' + fmtTime(duration);
     }
+
+    window.vhQcSeek = function (value) {
+        const audio = QC.audio;
+        if (!audio) return;
+        const duration = Number(audio.duration) || 0;
+        if (duration <= 0) return;
+        const ratio = Math.max(0, Math.min(1000, Number(value) || 0)) / 1000;
+        try {
+            audio.currentTime = duration * ratio;
+        } catch (e) {}
+        updateProgress();
+    };
 
     function stopAudio(resetQueue = true) {
         if (QC.audio) {
