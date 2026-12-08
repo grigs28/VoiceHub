@@ -107,6 +107,14 @@ PROJECT_RU = [
     ("江都", "jiang1 du1", "江督", "江都地名；都读 dū"),
     ("酋长", "qiu2 zhang3", "酋掌", "酋长；长读 zhǎng"),
     ("弹一曲", "tan2 yi1 qu3", "谈一取", "弹奏一曲；弹读 tán，曲读 qǔ"),
+    # 回名专用：只给 Index 注音，同音字留空 → Breeze 不处理
+    ("横事", "heng4 shi4", "", "回名；横读 hèng，Breeze 不处理，Index 注音"),
+    ("横遭", "heng4 zao1", "", "回名；横读 hèng，Breeze 不处理，Index 注音"),
+    ("救难", "jiu4 nan4", "", "回名；难读 nàn，Breeze 不处理，Index 注音"),
+    ("丧父", "sang4 fu4", "", "回名；丧读 sàng，Breeze 不处理，Index 注音"),
+    ("世好", "shi4 hao3", "", "回名；世好读 shì hǎo（词典有分歧），Breeze 不处理"),
+    ("难新郎", "nan2 xin1 lang2", "", "回名；难读 nán，Breeze 不处理，Index 注音"),
+    ("少妇", "shao4 fu4", "", "回名；少读 shào，Breeze 不处理，Index 注音"),
 ]
 
 # 前次 TTS 归一化实际改过的字（chunks.json.bak-ttsnorm 对比得出）。

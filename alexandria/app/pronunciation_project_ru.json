@@ -780,6 +780,90 @@
    "enabled": true,
    "note": "弹奏一曲；弹读 tán，曲读 qǔ",
    "source": "project"
+  },
+  {
+   "id": "prj_横事",
+   "text": "横事",
+   "pinyin": "heng4 shi4",
+   "homophone": "",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "回名；横读 hèng，Breeze 不处理，Index 注音",
+   "source": "project"
+  },
+  {
+   "id": "prj_横遭",
+   "text": "横遭",
+   "pinyin": "heng4 zao1",
+   "homophone": "",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "回名；横读 hèng，Breeze 不处理，Index 注音",
+   "source": "project"
+  },
+  {
+   "id": "prj_救难",
+   "text": "救难",
+   "pinyin": "jiu4 nan4",
+   "homophone": "",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "回名；难读 nàn，Breeze 不处理，Index 注音",
+   "source": "project"
+  },
+  {
+   "id": "prj_丧父",
+   "text": "丧父",
+   "pinyin": "sang4 fu4",
+   "homophone": "",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "回名；丧读 sàng，Breeze 不处理，Index 注音",
+   "source": "project"
+  },
+  {
+   "id": "prj_世好",
+   "text": "世好",
+   "pinyin": "shi4 hao3",
+   "homophone": "",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "回名；世好读 shì hǎo（词典有分歧），Breeze 不处理",
+   "source": "project"
+  },
+  {
+   "id": "prj_难新郎",
+   "text": "难新郎",
+   "pinyin": "nan2 xin1 lang2",
+   "homophone": "",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "回名；难读 nán，Breeze 不处理，Index 注音",
+   "source": "project"
+  },
+  {
+   "id": "prj_少妇",
+   "text": "少妇",
+   "pinyin": "shao4 fu4",
+   "homophone": "",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "回名；少读 shào，Breeze 不处理，Index 注音",
+   "source": "project"
   }
  ]
 }
