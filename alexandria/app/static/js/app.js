@@ -6021,17 +6021,20 @@
             let firstLabel = '已选章节';
             if (selected.length === 1) {
                 firstLabel = shortLabel
-                    ? `已选章节（第${selected[0].index}章）`
+                    ? `第${selected[0].index}章`
                     : `已选章节（${selected[0].index} ${selected[0].title || ''}）`;
             } else if (selected.length) {
-                firstLabel = `已选章节（${selected.length} 章）`;
+                firstLabel = shortLabel
+                    ? `已选 ${selected.length} 章`
+                    : `已选章节（${selected.length} 章）`;
             }
             const chapterOptions = CHAPTERS.map(c => shortLabel
                 ? '<option value="' + c.index + '">第' + c.index + '章</option>'
                 : '<option value="' + c.index + '">' + c.index + ' ' +
                     escapeHtml(c.title || '') + '</option>').join('');
             return '<option value="selected">' + escapeHtml(firstLabel) + '</option>' +
-                '<option value="all">全部章节</option>' + chapterOptions;
+                '<option value="all">' + (shortLabel ? '全部' : '全部章节') + '</option>' +
+                chapterOptions;
         }
 
         function vhPopulateChapterPickers() {
