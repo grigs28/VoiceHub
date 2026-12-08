@@ -19,6 +19,9 @@ DEFAULT_CONFIG = {
     "duration_tolerance": 0.28,
     "duration_bad_low": 0.45,
     "duration_bad_high": 2.0,
+    # 可疑区间：低于 0.55 或高于 1.60 才提示，避免正常快语速被大量误报
+    "duration_warn_low": 0.55,
+    "duration_warn_high": 1.60,
     # 短句只用绝对时长判断，避免比例误报
     "short_text_chars": 8,
     "short_min_duration": 0.35,
@@ -130,6 +133,17 @@ def check_chunk(chunk, audio_path, cfg=None):
         "audio_mtime": int(os.path.getmtime(audio_path)),
     }
 
+    status, reasons = classify_duration(chars, duration, expected, cfg)
+    return _result(status, reasons, metrics)
+
+
+def classify_duration(chars, duration, expected, cfg=None):
+    """按字数、时长和配置返回 (status, reasons)，供扫描与重新分级复用。"""
+    cfg = cfg or DEFAULT_CONFIG
+    chars = max(0, int(chars or 0))
+    duration = float(duration or 0)
+    expected = float(expected or expected_duration(chars, cfg))
+    ratio = duration / expected if expected > 0 else 0.0
     reasons = []
     short_chars = int(cfg.get("short_text_chars", 8))
     if chars <= short_chars:
@@ -140,22 +154,23 @@ def check_chunk(chunk, audio_path, cfg=None):
     else:
         low = float(cfg.get("duration_bad_low", 0.45))
         high = float(cfg.get("duration_bad_high", 2.0))
-        tol = float(cfg.get("duration_tolerance", 0.28))
+        warn_low = float(cfg.get("duration_warn_low", 0.55))
+        warn_high = float(cfg.get("duration_warn_high", 1.60))
         if ratio < low:
             reasons.append("too_short")
         elif ratio > high:
             reasons.append("too_long")
-        elif ratio < 1.0 - tol or ratio > 1.0 + tol:
+        elif ratio < warn_low or ratio > warn_high:
             reasons.append("duration_warn")
         if duration > expected + float(cfg.get("max_duration_slack", 15.0)):
             if "too_long" not in reasons:
                 reasons.append("too_long")
 
     if "too_short" in reasons or "too_long" in reasons:
-        return _result("bad", reasons, metrics)
+        return "bad", reasons
     if reasons:
-        return _result("warn", reasons, metrics)
-    return _result("ok", [], metrics)
+        return "warn", reasons
+    return "ok", reasons
 
 
 def error_result(reason="generation_failed", chars=0, error=""):
