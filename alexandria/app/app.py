@@ -64,7 +64,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.76"
+APP_VERSION = "0.2.77"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1505,6 +1505,10 @@ process_state = {
     "settings": {"running": False, "logs": TaskLog("settings")},
     "auth": {"running": False, "logs": TaskLog("auth")},
 }
+
+# 每批音频渲染独立的取消 Event；不能放进 process_state，
+# 否则 /api/status/audio 序列化时会遇到 threading.Lock 不可 JSON 化。
+_AUDIO_CANCEL = {"event": None}
 
 
 def _log_event(task_name, message):
@@ -3687,6 +3691,7 @@ async def get_status(task_name: str):
         raise HTTPException(status_code=404, detail="Task not found")
     state = dict(process_state[task_name])
     state.pop("process", None)
+    state.pop("cancel_event", None)
     return state
 
 
@@ -3770,7 +3775,7 @@ async def stop_task(task_name: str):
     st["cancel"] = True
     st.setdefault("logs", []).append("收到停止请求，正在终止任务...")
     if task_name == "audio":
-        event = st.get("cancel_event")
+        event = _AUDIO_CANCEL.get("event")
         if event is not None:
             event.set()
         reset_count = _reset_generating_chunks()
@@ -3788,7 +3793,7 @@ async def stop_task(task_name: str):
                 continue
             child["cancel"] = True
             if child_name == "audio":
-                child_event = child.get("cancel_event")
+                child_event = _AUDIO_CANCEL.get("event")
                 if child_event is not None:
                     child_event.set()
             child_proc = child.get("process")
@@ -4997,7 +5002,7 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
         )
 
     cancel_event = threading.Event()
-    process_state["audio"]["cancel_event"] = cancel_event
+    _AUDIO_CANCEL["event"] = cancel_event
     process_state["audio"]["starting"] = True
 
     def cancel_check():
@@ -5008,7 +5013,7 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
         process_state["audio"]["starting"] = False
         process_state["audio"]["running"] = True
         process_state["audio"]["cancel"] = False
-        process_state["audio"]["cancel_event"] = cancel_event
+        _AUDIO_CANCEL["event"] = cancel_event
         process_state["audio"]["logs"] = TaskLog("audio")
         process_state["audio"]["logs"].append(
             f"Starting parallel generation of {total} chunks with {workers} workers...")
@@ -5038,7 +5043,8 @@ async def generate_batch_endpoint(request: BatchGenerateRequest, background_task
             process_state["audio"]["running"] = False
             process_state["audio"]["cancel"] = False
             process_state["audio"]["starting"] = False
-            process_state["audio"].pop("cancel_event", None)
+            if _AUDIO_CANCEL.get("event") is cancel_event:
+                _AUDIO_CANCEL["event"] = None
             if process_state["audio"].pop("reset_engine_after", False):
                 project_manager.engine = None
 
@@ -5090,7 +5096,7 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
         )
 
     cancel_event = threading.Event()
-    process_state["audio"]["cancel_event"] = cancel_event
+    _AUDIO_CANCEL["event"] = cancel_event
     process_state["audio"]["starting"] = True
 
     def cancel_check():
@@ -5101,7 +5107,7 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
         process_state["audio"]["starting"] = False
         process_state["audio"]["running"] = True
         process_state["audio"]["cancel"] = False
-        process_state["audio"]["cancel_event"] = cancel_event
+        _AUDIO_CANCEL["event"] = cancel_event
         process_state["audio"]["logs"] = TaskLog("audio")
         process_state["audio"]["logs"].append(
             f"Starting batch generation of {total} chunks (batch_size={batch_size}, seed={batch_seed})...")
@@ -5133,7 +5139,8 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
             process_state["audio"]["running"] = False
             process_state["audio"]["cancel"] = False
             process_state["audio"]["starting"] = False
-            process_state["audio"].pop("cancel_event", None)
+            if _AUDIO_CANCEL.get("event") is cancel_event:
+                _AUDIO_CANCEL["event"] = None
             if process_state["audio"].pop("reset_engine_after", False):
                 project_manager.engine = None
 
@@ -5146,7 +5153,7 @@ async def cancel_audio():
     state = process_state["audio"]
     if state.get("running") or state.get("starting"):
         state["cancel"] = True
-        event = state.get("cancel_event")
+        event = _AUDIO_CANCEL.get("event")
         if event is not None:
             event.set()
         reset_count = _reset_generating_chunks()
