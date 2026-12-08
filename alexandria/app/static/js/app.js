@@ -1877,7 +1877,8 @@
 
         function vhResetChunkPlayBtn(btn) {
             if (!btn) return;
-            btn.classList.remove('is-playing');
+            btn.classList.remove('is-playing', 'btn-outline-primary');
+            btn.classList.add('btn-outline-secondary');
             btn.innerHTML = '<i class="fas fa-play"></i> 播放';
         }
 
@@ -1920,7 +1921,8 @@
             VH_CHUNK_AUDIO_ID = id;
             VH_CHUNK_AUDIO_HOST = host;
             VH_CHUNK_AUDIO_BTN = btn;
-            btn.classList.add('is-playing');
+            btn.classList.remove('btn-outline-secondary');
+            btn.classList.add('is-playing', 'btn-outline-primary');
             btn.innerHTML = '<i class="fas fa-stop"></i> 停止';
             audio.onended = () => vhStopChunkAudio();
             audio.onerror = () => {
