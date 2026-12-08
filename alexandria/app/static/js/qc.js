@@ -98,8 +98,11 @@
 .vh-qc-col-resize:hover{background:rgba(77,171,247,.35)}
 .vh-qc-modal-bulk{position:sticky;bottom:0;background:var(--bs-body-bg);z-index:2;padding:8px 0}
 #vh-qc-modal-panel{display:none;flex-direction:column;max-height:calc(100vh - 150px);overflow:hidden}
-#vh-qc-modal-panel .vh-qc-topbar{position:sticky;top:0;z-index:6;background:var(--bs-body-bg);padding:6px 0;border-bottom:1px solid var(--bs-border-color)}
+.vh-qc-sticky-head{flex:0 0 auto;background:var(--bs-body-bg);border-bottom:1px solid var(--bs-border-color);padding-bottom:4px}
+#vh-qc-modal-panel .vh-qc-topbar{position:static;background:var(--bs-body-bg);padding:6px 0}
 #vh-qc-modal-panel .table-responsive{flex:1 1 auto;min-height:180px;overflow:auto}
+#vh-qc-modal-panel .vh-qc-modal-bulk{position:static;padding:4px 0;background:transparent}
+#vh-qc-modal-panel .vh-qc-player{position:static;bottom:auto}
 .vh-qc-player{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--bs-border-color);position:sticky;bottom:52px;background:var(--bs-body-bg);z-index:2}
 .vh-qc-player-info{display:flex;flex-direction:column;min-width:180px;max-width:280px;font-size:12px;color:#cbd5e1;overflow:hidden}
 .vh-qc-player-info span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -155,6 +158,7 @@
         panel.id = 'vh-qc-modal-panel';
         panel.className = 'vh-qc-panel';
         panel.innerHTML =
+            '<div class="vh-qc-sticky-head">' +
             '<div class="d-flex flex-wrap gap-2 align-items-center mb-2 vh-qc-topbar">' +
             '<select class="form-select form-select-sm" style="width:auto" id="vh-qc-status-modal" onchange="vhQcSetFilter(this.value)">' +
             '<option value="">异常 + 可疑</option><option value="bad">仅异常</option>' +
@@ -168,6 +172,15 @@
             '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="vhQcCloseModal()" title="关闭弹窗">关闭</button>' +
             '</div>' +
             '<div class="small text-muted mb-1" id="vh-qc-modal-summary"></div>' +
+            '<div class="vh-qc-bulk vh-qc-modal-bulk" id="vh-qc-modal-bulk"></div>' +
+            '<div class="vh-qc-player" id="vh-qc-player" style="display:none">' +
+            '<div class="vh-qc-player-info"><span id="vh-qc-player-title"></span>' +
+            '<span id="vh-qc-player-time"></span></div>' +
+            '<input type="range" class="form-range vh-qc-progress" id="vh-qc-player-range" ' +
+            'min="0" max="1000" step="1" value="0" oninput="vhQcSeek(this.value)">' +
+            '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcStopAudio()">停止</button>' +
+            '</div>' +
+            '</div>' +
             '<div class="table-responsive"><table class="table table-sm align-middle vh-qc-table">' +
             '<colgroup><col style="width:32px"><col style="width:44px"><col style="width:40px">' +
             '<col style="width:88px"><col style="width:126px"><col style="width:270px">' +
@@ -176,15 +189,7 @@
             '<th>#</th><th>章</th><th>角色</th><th>模型</th>' +
             '<th class="vh-qc-th-text">文本<span class="vh-qc-col-resize" data-col="5" title="拖动调整文本列宽"></span></th>' +
             '<th>时长 / 预计</th><th>问题</th><th>操作</th></tr></thead>' +
-            '<tbody id="vh-qc-modal-list"></tbody></table></div>' +
-            '<div class="vh-qc-player" id="vh-qc-player" style="display:none">' +
-            '<div class="vh-qc-player-info"><span id="vh-qc-player-title"></span>' +
-            '<span id="vh-qc-player-time"></span></div>' +
-            '<input type="range" class="form-range vh-qc-progress" id="vh-qc-player-range" ' +
-            'min="0" max="1000" step="1" value="0" oninput="vhQcSeek(this.value)">' +
-            '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcStopAudio()">停止</button>' +
-            '</div>' +
-            '<div class="vh-qc-bulk vh-qc-modal-bulk" id="vh-qc-modal-bulk"></div>';
+            '<tbody id="vh-qc-modal-list"></tbody></table></div>';
         const logsBody = document.getElementById('logs-body');
         if (logsBody) logsBody.insertAdjacentElement('afterend', panel);
         initTextColumnResize();

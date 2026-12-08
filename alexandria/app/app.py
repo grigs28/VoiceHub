@@ -63,7 +63,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.52"
+APP_VERSION = "0.2.53"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
