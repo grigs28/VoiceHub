@@ -214,10 +214,14 @@ def summary(chunks):
     out = {"bad": 0, "warn": 0, "ok": 0, "approved": 0,
            "dismissed": 0, "unchecked": 0, "error": 0}
     for chunk in chunks:
+        qc_status = (chunk.get("qc") or {}).get("status")
+        if qc_status == "dismissed":
+            out["dismissed"] += 1
+            continue
         if chunk.get("status") == "error":
             out["error"] += 1
             continue
-        status = (chunk.get("qc") or {}).get("status") or "unchecked"
+        status = qc_status or "unchecked"
         if status not in out:
             status = "unchecked"
         out[status] += 1

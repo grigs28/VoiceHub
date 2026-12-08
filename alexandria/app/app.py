@@ -63,7 +63,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.61"
+APP_VERSION = "0.2.62"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4084,9 +4084,12 @@ def _qc_audio_path(chunk):
 
 
 def _qc_effective_status(chunk):
+    qc_status = (chunk.get("qc") or {}).get("status")
+    if qc_status == "dismissed":
+        return "dismissed"
     if chunk.get("status") == "error":
         return "bad"
-    return (chunk.get("qc") or {}).get("status") or "unchecked"
+    return qc_status or "unchecked"
 
 
 def _qc_item(chunk, cfg):
