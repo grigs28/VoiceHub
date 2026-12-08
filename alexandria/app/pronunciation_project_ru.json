@@ -516,6 +516,18 @@
    "enabled": true,
    "note": "说戗了；戗读 qiāng（逆、言语冲突）",
    "source": "project"
+  },
+  {
+   "id": "prj_校士",
+   "text": "校士",
+   "pinyin": "jiao4 shi4",
+   "homophone": "较士",
+   "apply": true,
+   "substitute": true,
+   "priority": 10,
+   "enabled": true,
+   "note": "校士即考校士子；校读 jiào",
+   "source": "project"
   }
  ]
 }
