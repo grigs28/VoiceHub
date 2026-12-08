@@ -63,7 +63,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.50"
+APP_VERSION = "0.2.51"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4047,6 +4047,9 @@ async def update_chunk(index: int, update: ChunkUpdate):
             _drop_chunk_audio(old_chunk.get("audio_path"))
             chunk = project_manager.update_chunk(
                 index, {"status": "pending", "audio_path": None})
+            project_manager._update_chunk_fields(
+                index, qc=qc_lib.error_result(
+                    "model_changed", len(str(chunk.get("text") or ""))))
     logger.info(f"Chunk {index} updated, instruct is now: '{chunk.get('instruct', '')}'")
     _log_event("script_edit", f"编辑分段 #{index}：{chunk.get('speaker', '')}「{str(chunk.get('text', ''))[:24]}」")
     return chunk
@@ -4101,6 +4104,7 @@ def _qc_item(chunk, cfg):
         "chapter": chunk.get("chapter"),
         "chapter_title": chunk.get("chapter_title") or "",
         "speaker": chunk.get("speaker") or "",
+        "model": chunk.get("model") or "",
         "text": chunk.get("text") or "",
         "status": chunk.get("status") or "",
         "audio_path": audio_path or "",
@@ -4154,7 +4158,7 @@ async def qc_approve(request: QcIndicesRequest):
             skipped += 1
             continue
         chunk = chunks[index]
-        if chunk.get("status") == "error":
+        if chunk.get("status") != "done":
             skipped += 1
             continue
         qc = dict(chunk.get("qc") or {})
@@ -4275,6 +4279,9 @@ async def update_chunk_models(request: ChunkModelsRequest):
         _drop_chunk_audio(old.get("audio_path"))
         project_manager.update_chunk(index, {
             "model": new_model, "status": "pending", "audio_path": None})
+        project_manager._update_chunk_fields(
+            index, qc=qc_lib.error_result(
+                "model_changed", len(str(old.get("text") or ""))))
         changed += 1
     _log_event("script_edit", f"保存分段模型设置：{changed} 段")
     return {"status": "ok", "changed": changed}

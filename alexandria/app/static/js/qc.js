@@ -7,6 +7,7 @@
         too_short: '过短',
         too_long: '过长',
         duration_warn: '时长偏差',
+        model_changed: '模型已切换',
     };
     const STATUS_LABELS = {
         bad: '异常',
@@ -25,6 +26,10 @@
         loading: false,
         signature: '',
         audio: null,
+        playingId: null,
+        queue: [],
+        queueIndex: -1,
+        queueMode: false,
     };
 
     function toast(msg, type) {
@@ -80,10 +85,24 @@
 .vh-qc-chip.is-bad{color:var(--bs-danger);border-color:var(--bs-danger)}
 .vh-qc-chip.is-warn{color:var(--bs-warning);border-color:var(--bs-warning)}
 .vh-qc-empty{font-size:12px;color:var(--bs-secondary-color);padding:12px 4px;text-align:center}
-.vh-qc-table{font-size:12px}
+.vh-qc-table{font-size:12px;table-layout:fixed}
 .vh-qc-table td,.vh-qc-table th{vertical-align:middle;white-space:nowrap}
-.vh-qc-table .vh-qc-text-cell{white-space:normal;max-width:420px;min-width:220px}
+.vh-qc-table .vh-qc-text-cell{white-space:normal;overflow-wrap:anywhere;max-width:none;min-width:0}
+.vh-qc-table th:last-child,.vh-qc-table td:last-child{position:sticky;right:0;background:var(--bs-body-bg);z-index:2;box-shadow:-1px 0 0 var(--bs-border-color)}
+.vh-qc-table thead th:last-child{z-index:4}
+.vh-qc-th-text{position:relative}
+.vh-qc-col-resize{position:absolute;top:0;right:-3px;bottom:0;width:7px;cursor:col-resize;z-index:2}
+.vh-qc-col-resize::after{content:'';position:absolute;left:3px;top:22%;bottom:22%;width:1px;background:var(--bs-border-color)}
+.vh-qc-col-resize:hover{background:rgba(77,171,247,.35)}
 .vh-qc-modal-bulk{position:sticky;bottom:0;background:var(--bs-body-bg);z-index:2;padding:8px 0}
+#vh-qc-modal-panel{display:none;flex-direction:column;max-height:calc(100vh - 150px);overflow:hidden}
+#vh-qc-modal-panel .vh-qc-topbar{position:sticky;top:0;z-index:6;background:var(--bs-body-bg);padding:6px 0;border-bottom:1px solid var(--bs-border-color)}
+#vh-qc-modal-panel .table-responsive{flex:1 1 auto;min-height:180px;overflow:auto}
+.vh-qc-player{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--bs-border-color);position:sticky;bottom:52px;background:var(--bs-body-bg);z-index:2}
+.vh-qc-player-info{display:flex;flex-direction:column;min-width:180px;max-width:280px;font-size:12px;color:#cbd5e1;overflow:hidden}
+.vh-qc-player-info span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vh-qc-progress{flex:1;height:8px;margin:0}
+.vh-qc-progress .progress-bar{background:#4dabf7}
 `;
         document.head.appendChild(style);
     }
@@ -133,7 +152,7 @@
         panel.id = 'vh-qc-modal-panel';
         panel.className = 'vh-qc-panel';
         panel.innerHTML =
-            '<div class="d-flex flex-wrap gap-2 align-items-center mb-2">' +
+            '<div class="d-flex flex-wrap gap-2 align-items-center mb-2 vh-qc-topbar">' +
             '<select class="form-select form-select-sm" style="width:auto" id="vh-qc-status-modal" onchange="vhQcSetFilter(this.value)">' +
             '<option value="">异常 + 可疑</option><option value="bad">仅异常</option>' +
             '<option value="warn">仅可疑</option><option value="approved">已通过</option>' +
@@ -146,12 +165,60 @@
             '</div>' +
             '<div class="small text-muted mb-1" id="vh-qc-modal-summary"></div>' +
             '<div class="table-responsive"><table class="table table-sm align-middle vh-qc-table">' +
+            '<colgroup><col style="width:32px"><col style="width:44px"><col style="width:40px">' +
+            '<col style="width:88px"><col style="width:126px"><col style="width:270px">' +
+            '<col style="width:88px"><col style="width:156px"><col style="width:210px"></colgroup>' +
             '<thead><tr><th><input type="checkbox" id="vh-qc-select-all" onchange="vhQcToggleAll(this.checked)"></th>' +
-            '<th>#</th><th>章</th><th>角色</th><th>文本</th><th>时长 / 预计</th><th>问题</th><th>操作</th></tr></thead>' +
+            '<th>#</th><th>章</th><th>角色</th><th>模型</th>' +
+            '<th class="vh-qc-th-text">文本<span class="vh-qc-col-resize" data-col="5" title="拖动调整文本列宽"></span></th>' +
+            '<th>时长 / 预计</th><th>问题</th><th>操作</th></tr></thead>' +
             '<tbody id="vh-qc-modal-list"></tbody></table></div>' +
+            '<div class="vh-qc-player" id="vh-qc-player" style="display:none">' +
+            '<div class="vh-qc-player-info"><span id="vh-qc-player-title"></span>' +
+            '<span id="vh-qc-player-time"></span></div>' +
+            '<div class="progress vh-qc-progress"><div class="progress-bar" id="vh-qc-player-bar"></div></div>' +
+            '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcStopAudio()">停止</button>' +
+            '</div>' +
             '<div class="vh-qc-bulk vh-qc-modal-bulk" id="vh-qc-modal-bulk"></div>';
         const logsBody = document.getElementById('logs-body');
         if (logsBody) logsBody.insertAdjacentElement('afterend', panel);
+        initTextColumnResize();
+    }
+
+    function initTextColumnResize() {
+        const table = document.querySelector('#vh-qc-modal-panel .vh-qc-table');
+        if (!table || table.dataset.colResize) return;
+        table.dataset.colResize = '1';
+        const handle = table.querySelector('.vh-qc-col-resize');
+        const col = table.querySelectorAll('col')[5];
+        if (!handle || !col) return;
+        try {
+            const saved = parseInt(localStorage.getItem('voicehub_qc_text_col') || '', 10);
+            if (saved >= 160 && saved <= 900) col.style.width = saved + 'px';
+        } catch (e) {}
+        let startX = 0;
+        let startW = 320;
+        let dragging = false;
+        handle.addEventListener('pointerdown', (event) => {
+            event.preventDefault();
+            dragging = true;
+            startX = event.clientX;
+            startW = parseFloat(col.style.width) || col.getBoundingClientRect().width || 320;
+            try { handle.setPointerCapture(event.pointerId); } catch (e) {}
+        });
+        handle.addEventListener('pointermove', (event) => {
+            if (!dragging) return;
+            const width = Math.max(160, Math.min(900, startW + event.clientX - startX));
+            col.style.width = width + 'px';
+        });
+        const stop = (event) => {
+            if (!dragging) return;
+            dragging = false;
+            try { handle.releasePointerCapture(event.pointerId); } catch (e) {}
+            try { localStorage.setItem('voicehub_qc_text_col', col.style.width); } catch (e) {}
+        };
+        handle.addEventListener('pointerup', stop);
+        handle.addEventListener('pointercancel', stop);
     }
 
     function railElements() {
@@ -179,12 +246,13 @@
             btn.classList.toggle('is-active', btn.getAttribute('data-vh-log-tab') === QC.tab);
         });
         const showQc = QC.tab === 'qc';
+        if (!showQc) stopAudio();
         railElements().forEach(el => { el.style.display = showQc ? 'none' : ''; });
         modalElements().forEach(el => { el.style.display = showQc ? 'none' : ''; });
         const railPanel = document.getElementById('vh-qc-rail-panel');
         if (railPanel) railPanel.style.display = showQc ? 'flex' : 'none';
         const modalPanel = document.getElementById('vh-qc-modal-panel');
-        if (modalPanel) modalPanel.style.display = showQc ? 'block' : 'none';
+        if (modalPanel) modalPanel.style.display = showQc ? 'flex' : 'none';
         if (showQc) {
             vhQcLoad();
             if (!QC.timer) QC.timer = setInterval(() => {
@@ -203,6 +271,7 @@
     };
 
     window.vhQcCloseModal = function () {
+        stopAudio();
         const el = document.getElementById('logsModal');
         if (el && window.bootstrap) bootstrap.Modal.getOrCreateInstance(el).hide();
     };
@@ -266,7 +335,7 @@
         if (!QC.items.length) {
             return compact
                 ? '<div class="vh-qc-empty">暂无异常段落</div>'
-                : '<tr><td colspan="8" class="text-center text-muted py-3">暂无异常段落</td></tr>';
+                : '<tr><td colspan="9" class="text-center text-muted py-3">暂无异常段落</td></tr>';
         }
         if (compact) return QC.items.map(itemRowCompact).join('');
         return QC.items.map(itemRowFull).join('');
@@ -285,11 +354,20 @@
             esc(STATUS_LABELS[status] || status) + '</span></div>' +
             '</div>' +
             '<div class="vh-qc-row-actions">' +
-            '<button type="button" class="btn btn-success vh-qc-action" onclick="vhQcApproveOne(' + item.id + ')" title="通过">✓</button>' +
+            (item.status === 'done' ? '<button type="button" class="btn btn-success vh-qc-action" onclick="vhQcApproveOne(' + item.id + ')" title="通过">✓</button>' : '') +
             '<button type="button" class="btn btn-primary vh-qc-action" onclick="vhQcRegenerateOne(' + item.id + ')" title="重生成">↻</button>' +
-            (item.audio_url ? '<button type="button" class="btn btn-outline-secondary vh-qc-action" onclick="vhQcPlay(' + item.id + ')" title="试听">▶</button>' : '') +
+            (item.audio_url ? '<button type="button" class="btn btn-outline-secondary vh-qc-action" data-qc-play="' + item.id + '" data-mode="compact" onclick="vhQcTogglePlay(' + item.id + ')" title="试听/停止">▶</button>' : '') +
             '</div>' +
             '</div>';
+    }
+
+    function modelOptions(current) {
+        if (typeof vhChunkModelOptionsHtml === 'function') {
+            return vhChunkModelOptionsHtml(current || '');
+        }
+        const cur = current || '';
+        return '<option value="">默认（当前模型）</option>' +
+            (cur ? '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>' : '');
     }
 
     function itemRowFull(item) {
@@ -301,15 +379,17 @@
             ' onchange="vhQcToggle(' + item.id + ', this.checked)"></td>' +
             '<td>' + item.id + '</td><td>' + (item.chapter || '?') + '</td>' +
             '<td>' + esc(item.speaker) + '</td>' +
-            '<td class="vh-qc-text-cell">' + esc((item.text || '').slice(0, 120)) + '</td>' +
+            '<td><select class="form-select form-select-sm qc-model-select" title="切换该分段的 TTS 模型，切换后需重生成" onchange="vhQcSetModel(' + item.id + ', this.value)">' +
+            modelOptions(item.model || '') + '</select></td>' +
+            '<td class="vh-qc-text-cell">' + esc(item.text || '') + '</td>' +
             '<td>' + metricsText(item) + '</td>' +
             '<td><span class="badge bg-' + statusClass(status) + '">' +
             esc(STATUS_LABELS[status] || status) + '</span> ' +
             '<span class="text-muted">' + esc(reasonText(item)) + '</span></td>' +
             '<td><div class="vh-qc-row-actions">' +
-            '<button type="button" class="btn btn-sm btn-success" onclick="vhQcApproveOne(' + item.id + ')">通过</button>' +
+            (item.status === 'done' ? '<button type="button" class="btn btn-sm btn-success" onclick="vhQcApproveOne(' + item.id + ')">通过</button>' : '') +
             '<button type="button" class="btn btn-sm btn-primary" onclick="vhQcRegenerateOne(' + item.id + ')">重生成</button>' +
-            (item.audio_url ? '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcPlay(' + item.id + ')">试听</button>' : '') +
+            (item.audio_url ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-qc-play="' + item.id + '" data-mode="full" onclick="vhQcTogglePlay(' + item.id + ')">试听</button>' : '') +
             '</div></td>' +
             '</tr>';
     }
@@ -324,7 +404,7 @@
             '<button type="button" class="btn btn-sm btn-outline-danger" onclick="vhQcDeleteAudio()"' + disabled + '>删除音频</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcRecheck()"' + disabled + '>重新检查</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcExport()"' + disabled + '>导出</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhQcPlaySelected()"' + disabled + '>试听选中</button>';
+            '<button type="button" class="btn btn-sm btn-outline-secondary" data-qc-play-selected onclick="vhQcPlaySelected()"' + disabled + '>试听选中</button>';
     }
 
     function syncChecks() {
@@ -361,6 +441,7 @@
             if (badge) badge.textContent = s.attention != null ? s.attention : (QC.items.length || 0);
         });
         syncChecks();
+        syncPlayerUi();
         const selectAll = document.getElementById('vh-qc-select-all');
         if (selectAll) {
             selectAll.checked = QC.items.length > 0 && QC.items.every(item => QC.selected.has(item.id));
@@ -469,6 +550,17 @@
         await regenerateIds([id]);
     };
 
+    window.vhQcSetModel = async function (id, value) {
+        try {
+            await API.post('/api/chunks/' + id, {model: value});
+            toast(value ? ('模型已切换：' + value + '，请重生成') : '已恢复默认模型，请重生成',
+                'info');
+            vhQcLoad(true);
+        } catch (e) {
+            toast('保存模型失败：' + (e.message || e), 'error');
+        }
+    };
+
     window.vhQcDeleteAudio = async function () {
         const list = ids();
         if (!list.length) return;
@@ -507,31 +599,128 @@
         }
     };
 
-    window.vhQcPlay = function (id) {
+    function fmtTime(value) {
+        const sec = Math.max(0, Math.floor(Number(value) || 0));
+        return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }
+
+    function syncPlayerUi() {
+        document.querySelectorAll('[data-qc-play]').forEach(btn => {
+            const id = parseInt(btn.getAttribute('data-qc-play'), 10);
+            const playing = QC.playingId === id;
+            const compact = btn.getAttribute('data-mode') === 'compact';
+            btn.innerText = playing ? (compact ? '■' : '停止') : (compact ? '▶' : '试听');
+            btn.classList.toggle('btn-danger', playing);
+            btn.classList.toggle('btn-outline-secondary', !playing);
+        });
+        document.querySelectorAll('[data-qc-play-selected]').forEach(btn => {
+            btn.innerText = (QC.queueMode && QC.playingId) ? '停止试听' : '试听选中';
+            btn.classList.toggle('btn-danger', QC.queueMode && !!QC.playingId);
+        });
+        const player = document.getElementById('vh-qc-player');
+        if (!player) return;
+        if (!QC.audio || QC.playingId == null) {
+            player.style.display = 'none';
+            return;
+        }
+        const item = itemById(QC.playingId);
+        player.style.display = 'flex';
+        const title = document.getElementById('vh-qc-player-title');
+        if (title) {
+            title.textContent = item
+                ? ('#' + item.id + ' 第' + (item.chapter || '?') + '章 · ' + item.speaker)
+                : '';
+        }
+        updateProgress();
+    }
+
+    function updateProgress() {
+        const audio = QC.audio;
+        const bar = document.getElementById('vh-qc-player-bar');
+        const time = document.getElementById('vh-qc-player-time');
+        if (!audio) return;
+        const duration = Number(audio.duration) || 0;
+        const current = Number(audio.currentTime) || 0;
+        const pct = duration ? Math.min(100, current / duration * 100) : 0;
+        if (bar) {
+            bar.style.width = pct + '%';
+            bar.setAttribute('aria-valuenow', String(Math.round(pct)));
+        }
+        if (time) time.textContent = fmtTime(current) + ' / ' + fmtTime(duration);
+    }
+
+    function stopAudio(resetQueue = true) {
+        if (QC.audio) {
+            try { QC.audio.pause(); } catch (e) {}
+            QC.audio.onended = null;
+            QC.audio.ontimeupdate = null;
+        }
+        QC.audio = null;
+        QC.playingId = null;
+        if (resetQueue) {
+            QC.queueMode = false;
+            QC.queue = [];
+            QC.queueIndex = -1;
+        }
+        syncPlayerUi();
+    }
+
+    function playItem(id, keepQueue = false) {
         const item = itemById(id);
         if (!item || !item.audio_url) return;
-        try {
-            if (QC.audio) QC.audio.pause();
-            QC.audio = new Audio(item.audio_url + '?t=' + Date.now());
-            QC.audio.play();
-        } catch (e) {
-            toast('试听失败：' + (e.message || e), 'error');
+        if (QC.audio) {
+            try { QC.audio.pause(); } catch (e) {}
         }
+        QC.playingId = id;
+        const audio = new Audio(item.audio_url + '?t=' + Date.now());
+        QC.audio = audio;
+        audio.ontimeupdate = updateProgress;
+        audio.onloadedmetadata = updateProgress;
+        audio.onended = () => {
+            if (QC.queueMode && QC.queueIndex >= 0 &&
+                    QC.queueIndex + 1 < QC.queue.length) {
+                QC.queueIndex += 1;
+                playItem(QC.queue[QC.queueIndex], true);
+            } else {
+                stopAudio();
+            }
+        };
+        audio.play().catch(err => {
+            toast('试听失败：' + (err.message || err), 'error');
+            stopAudio();
+        });
+        syncPlayerUi();
+    }
+
+    window.vhQcTogglePlay = function (id) {
+        if (QC.playingId === id) {
+            stopAudio();
+            return;
+        }
+        QC.queueMode = false;
+        QC.queue = [];
+        QC.queueIndex = -1;
+        playItem(id);
     };
 
     window.vhQcPlaySelected = function () {
+        if (QC.queueMode && QC.playingId) {
+            stopAudio();
+            return;
+        }
         const list = selectedItems().filter(item => item.audio_url);
-        if (!list.length) return;
-        let index = 0;
-        const playNext = () => {
-            if (index >= list.length) return;
-            const item = list[index++];
-            if (QC.audio) QC.audio.pause();
-            QC.audio = new Audio(item.audio_url + '?t=' + Date.now());
-            QC.audio.onended = playNext;
-            QC.audio.play();
-        };
-        playNext();
+        if (!list.length) {
+            toast('没有可试听的分段', 'warning');
+            return;
+        }
+        QC.queueMode = true;
+        QC.queue = list.map(item => item.id);
+        QC.queueIndex = 0;
+        playItem(QC.queue[0], true);
+    };
+
+    window.vhQcStopAudio = function () {
+        stopAudio();
     };
 
     window.vhQcExport = function () {
@@ -567,6 +756,14 @@
             QC.summaryTimer = setInterval(refreshSummary, 8000);
         }
         refreshSummary();
+        if (typeof vhLoadChunkModels === 'function') {
+            Promise.resolve(vhLoadChunkModels()).then(() => {
+                QC.signature = '';
+                if (QC.tab === 'qc') render();
+            });
+        }
+        const modalEl = document.getElementById('logsModal');
+        if (modalEl) modalEl.addEventListener('hidden.bs.modal', stopAudio);
     }
 
     if (document.readyState === 'loading') {
