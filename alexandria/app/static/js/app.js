@@ -6020,14 +6020,13 @@
             const selected = vhSelectedChapters();
             let firstLabel = '已选章节';
             if (selected.length === 1) {
-                firstLabel = `已选章节（${selected[0].index} ${selected[0].title || ''}）`;
+                firstLabel = `已选章节（第${selected[0].index}章）`;
             } else if (selected.length) {
                 firstLabel = `已选章节（${selected.length} 章）`;
             }
             return '<option value="selected">' + escapeHtml(firstLabel) + '</option>' +
                 '<option value="all">全部章节</option>' +
-                CHAPTERS.map(c => '<option value="' + c.index + '">' + c.index + ' ' +
-                    escapeHtml(c.title || '') + '</option>').join('');
+                CHAPTERS.map(c => '<option value="' + c.index + '">第' + c.index + '章</option>').join('');
         }
 
         function vhPopulateChapterPickers() {
@@ -6126,8 +6125,8 @@
         }
 
         function vhCdFiltered() {
-            const q = vhCdSearchText.trim().toLowerCase();
-            return CHAPTERS.filter(c => !q || (c.title || '').toLowerCase().includes(q));
+            const q = vhCdSearchText.trim();
+            return CHAPTERS.filter(c => !q || String(c.index).includes(q));
         }
 
         function vhCdRender() {
@@ -6146,14 +6145,13 @@
                     '<td><input class="form-check-input" type="checkbox" ' +
                         (vhCdSelected.has(c.index) ? 'checked ' : '') +
                         'onchange="vhCdToggle(' + c.index + ', this.checked)"></td>' +
-                    '<td class="text-muted small">' + c.index + '</td>' +
-                    '<td>' + escapeHtml(c.title || '(无标题)') + '</td>' +
+                    '<td>第' + c.index + '章</td>' +
                     '<td class="small">' + (c.chars || 0) + '</td>' +
                     '<td>' + chapterStatusBadge(c.status) + '</td>' +
                     '<td class="small text-muted">' + chunkText + '</td>' +
                     '<td><button type="button" class="btn btn-sm btn-outline-secondary" onclick="vhCdOnly(' + c.index + ')">仅此章</button></td>' +
                     '</tr>';
-            }).join('') : '<tr><td colspan="7" class="text-center text-muted py-3">没有章节</td></tr>';
+            }).join('') : '<tr><td colspan="6" class="text-center text-muted py-3">没有章节</td></tr>';
 
             const selected = CHAPTERS.filter(c => vhCdSelected.has(c.index));
             const chars = selected.reduce((sum, c) => sum + (c.chars || 0), 0);
