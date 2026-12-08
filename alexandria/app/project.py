@@ -368,6 +368,13 @@ class ProjectManager:
                     chunk.pop("audio_path", None)
                     chunk.pop("qc", None)
 
+            # 锁定：批量重新生成时跳过该分段
+            if "locked" in data:
+                if data["locked"]:
+                    chunk["locked"] = True
+                else:
+                    chunk.pop("locked", None)
+
             # pause_after: set or clear (None removes the key)
             if "pause_after" in data:
                 if data["pause_after"] is not None:
@@ -1102,10 +1109,15 @@ class ProjectManager:
 
         results = {"completed": [], "failed": [], "cancelled": 0}
 
-        # Filter out empty-text chunks
+        # Filter out empty-text and locked chunks
         chunks = self.load_chunks()
         if chunks:
-            indices = [i for i in indices if 0 <= i < len(chunks) and chunks[i].get("text", "").strip()]
+            before = len(indices)
+            indices = [i for i in indices if 0 <= i < len(chunks)
+                       and chunks[i].get("text", "").strip()
+                       and not chunks[i].get("locked")]
+            if len(indices) != before:
+                print(f"Skipped {before - len(indices)} locked/empty chunks")
 
         total = len(indices)
 
@@ -1268,9 +1280,14 @@ class ProjectManager:
         # Load chunks and voice config
         chunks = self.load_chunks()
 
-        # Filter out empty-text chunks
+        # Filter out empty-text and locked chunks
         if chunks:
-            indices = [i for i in indices if 0 <= i < len(chunks) and chunks[i].get("text", "").strip()]
+            before = len(indices)
+            indices = [i for i in indices if 0 <= i < len(chunks)
+                       and chunks[i].get("text", "").strip()
+                       and not chunks[i].get("locked")]
+            if len(indices) != before:
+                print(f"Skipped {before - len(indices)} locked/empty chunks")
 
         total = len(indices)
 

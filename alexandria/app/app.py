@@ -63,7 +63,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.58"
+APP_VERSION = "0.2.59"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1260,6 +1260,7 @@ class ChunkUpdate(BaseModel):
     speaker: Optional[str] = None
     model: Optional[str] = None
     pause_after: Optional[int] = None
+    locked: Optional[bool] = None
 
 class BatchGenerateRequest(BaseModel):
     indices: List[int]
@@ -3185,7 +3186,7 @@ async def mark_chunks_status(request: ChunkStatusRequest):
     wanted = {int(i) for i in request.indices}
     changed = 0
     for i, chunk in enumerate(chunks):
-        if i in wanted:
+        if i in wanted and not chunk.get("locked"):
             chunk["status"] = status
             chunk.pop("qc", None)
             changed += 1
@@ -4354,6 +4355,7 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
         text = str(item.get("text") or "")
         instruct = str(item.get("instruct") or "")
         model = norm(item.get("model"))
+        locked = bool(item.get("locked", (old_chunk or {}).get("locked", False)))
         pause_after = item.get("pause_after")
         try:
             pause_after = int(pause_after) if pause_after not in (None, "") else None
@@ -4392,6 +4394,8 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
         }
         if qc:
             entry["qc"] = qc
+        if locked:
+            entry["locked"] = True
         if pause_after is not None:
             entry["pause_after"] = pause_after
         new_items.append(entry)

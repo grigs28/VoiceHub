@@ -1942,6 +1942,28 @@
             draft.dirty = true;
         };
 
+        window.vhToggleChunkLock = async (id, checked) => {
+            const draft = vhCurrentDraft();
+            const chunk = draft ? draft.chunks.find(c => c.id === id) : null;
+            if (chunk) chunk.locked = checked;
+            try {
+                await API.post(`/api/chunks/${id}`, {locked: checked});
+                [editorAllChunks, cachedChunks].forEach(list => {
+                    const item = (list || []).find(c => c.id === id);
+                    if (item) item.locked = checked;
+                });
+                const tr = document.querySelector(`tr[data-id="${id}"]`);
+                if (tr) tr.classList.toggle('is-locked', checked);
+                showToast(checked ? '已锁定：批量重新生成会跳过此分段' : '已解锁', 'success');
+            } catch (e) {
+                if (chunk) chunk.locked = !checked;
+                const tr = document.querySelector(`tr[data-id="${id}"]`);
+                const input = tr ? tr.querySelector('.chunk-lock-switch input') : null;
+                if (input) input.checked = !checked;
+                showToast('保存锁定状态失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
         function vhBuildEditorGroups(chunks) {
             const order = [];
             const map = new Map();
@@ -2123,6 +2145,7 @@
                 text: c.text || '',
                 instruct: c.instruct || '',
                 model: c.model || '',
+                locked: !!c.locked,
                 pause_after: (c.pause_after === undefined ? null : c.pause_after),
                 chapter_title: c.chapter_title || ''
             }));
@@ -2269,7 +2292,15 @@
                     return `
                         <tr data-id="${chunk.id}" class="chunk-row" onclick="vhSelectChunkRow(event, ${chunk.id})">
                             <td class="text-center align-middle" style="white-space:nowrap;">
-                                <button class="chunk-action-btn chunk-toggle-btn" onclick="toggleChunkExpand(this)" title="Expand/collapse"><i class="fas fa-chevron-down"></i></button><button class="chunk-action-btn" onclick="insertChunkAfter(${chunk.id})" title="Insert line below"><i class="fas fa-plus"></i></button><button class="chunk-action-btn" onclick="deleteChunk(${chunk.id})" title="Delete line"><i class="fas fa-trash" style="color:#dc3545;"></i></button>
+                                <div class="form-check form-switch chunk-lock-switch" title="锁定后，全部重新生成和批量渲染会跳过此分段">
+                                    <input class="form-check-input" type="checkbox" ${chunk.locked ? 'checked' : ''}
+                                           onchange="vhToggleChunkLock(${chunk.id}, this.checked)">
+                                </div>
+                                <div class="chunk-row-buttons">
+                                    <button class="chunk-action-btn chunk-toggle-btn" onclick="toggleChunkExpand(this)" title="展开 / 收起"><i class="fas fa-chevron-down"></i></button>
+                                    <button class="chunk-action-btn" onclick="insertChunkAfter(${chunk.id})" title="在下方插入一行"><i class="fas fa-plus"></i></button>
+                                    <button class="chunk-action-btn" onclick="deleteChunk(${chunk.id})" title="删除此行"><i class="fas fa-trash" style="color:#dc3545;"></i></button>
+                                </div>
                             </td>
                             <td>${buildSpeakerSelect(chunk)}</td>
                             <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}</td>
@@ -2636,7 +2667,7 @@
             try {
                 const chunks = filterEditorChunks(await API.get('/api/chunks'));
                 const toProcess = (regenerateAll ? chunks : chunks.filter(c => c.status !== 'done'))
-                    .filter(c => c.text && c.text.trim());
+                    .filter(c => c.text && c.text.trim() && !c.locked);
 
                 if (toProcess.length === 0) {
                     showToast("No non-empty chunks to render!", 'warning');
@@ -2727,7 +2758,7 @@
             try {
                 const chunks = filterEditorChunks(await API.get('/api/chunks'));
                 const toProcess = (regenerateAll ? chunks : chunks.filter(c => c.status !== 'done'))
-                    .filter(c => c.text && c.text.trim());
+                    .filter(c => c.text && c.text.trim() && !c.locked);
                 if (toProcess.length === 0) {
                     showToast('没有需要渲染的非空分段', 'warning');
                     return;
@@ -8603,7 +8634,7 @@
                         ? filterEditorChunks(allChunks)
                         : allChunks;
                     const pending = scopedChunks.length
-                        ? scopedChunks.filter(c => (c.text || '').trim() && c.status !== 'done').length
+                        ? scopedChunks.filter(c => (c.text || '').trim() && c.status !== 'done' && !c.locked).length
                         : 0;
                     extra.innerHTML = '<div class="vh-editor-actions">' +
                         '<label class="form-check form-check-inline mb-0 vh-qc-toggle" title="生成后立即检查时长、缺失音频等异常">' +

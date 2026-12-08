@@ -740,6 +740,17 @@
             transition: transform 0.2s ease, color 0.15s ease;
         }
         .chunk-action-btn:hover { color: var(--cinnabar); }
+        .chunk-lock-switch {
+            margin: 0 auto 2px;
+            padding-left: 2.1em;
+            min-height: 0;
+            width: 2.2em;
+        }
+        .chunk-lock-switch .form-check-input {
+            margin-left: -2.1em;
+            cursor: pointer;
+        }
+        .chunk-row-buttons { display: flex; justify-content: center; gap: 1px; }
         .chunk-row.expanded .chunk-toggle-btn { transform: rotate(180deg); }
         .chunk-row.is-selected > td {
             background: rgba(13, 115, 119, 0.22) !important;
