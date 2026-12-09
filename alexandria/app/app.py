@@ -64,7 +64,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.84"
+APP_VERSION = "0.2.85"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1272,6 +1272,13 @@ class BatchGenerateRequest(BaseModel):
 
 class TitleModelRequest(BaseModel):
     model: str = "indextts2-5"
+
+
+class GenerateAllRequest(BaseModel):
+    mode: str = "pending"       # pending | all
+    qc: Optional[bool] = True
+    chapters: Optional[List[int]] = None
+    workers: Optional[int] = None
 
 class QcIndicesRequest(BaseModel):
     indices: List[int]
@@ -5178,6 +5185,147 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
 
     background_tasks.add_task(task)
     return {"status": "started", "batch_seed": batch_seed, "batch_size": batch_size, "total_chunks": total}
+
+@app.post("/api/generate_all")
+async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: BackgroundTasks):
+    """全后台渲染：一次请求跑完所有选中章节/模型，前端只负责看进度和停止。"""
+    state = process_state["audio"]
+    if state.get("running") or state.get("starting"):
+        raise HTTPException(status_code=400, detail="Audio generation already running")
+    if process_state["qc"].get("running"):
+        raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
+
+    mode = (request.mode or "pending").strip().lower()
+    if mode not in ("pending", "all"):
+        raise HTTPException(status_code=400, detail="mode 必须是 pending 或 all")
+
+    chunks = project_manager.load_chunks()
+    if not chunks:
+        raise HTTPException(status_code=400, detail="没有分段")
+    wanted = {int(c) for c in (request.chapters or [])}
+    indices = []
+    for i, chunk in enumerate(chunks):
+        text = str(chunk.get("text") or "").strip()
+        if not text or chunk.get("locked"):
+            continue
+        if wanted and chunk.get("chapter") not in wanted:
+            continue
+        if mode == "pending" and chunk.get("status") == "done":
+            continue
+        indices.append(i)
+    if not indices:
+        return {"status": "nothing", "mode": mode, "total": 0}
+
+    for i in indices:
+        chunks[i]["status"] = "pending"
+        chunks[i].pop("qc", None)
+    project_manager.save_chunks(chunks)
+
+    workers = 2
+    if os.path.exists(CONFIG_PATH):
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            workers = max(1, int((cfg.get("tts") or {}).get("parallel_workers", 2)))
+        except (OSError, ValueError, TypeError):
+            pass
+    if request.workers:
+        workers = max(1, min(int(request.workers), workers))
+
+    total = len(indices)
+    cancel_event = threading.Event()
+    _AUDIO_CANCEL["event"] = cancel_event
+    state["starting"] = True
+
+    def cancel_check():
+        return cancel_event.is_set()
+
+    def task():
+        state["starting"] = False
+        state["running"] = True
+        state["cancel"] = False
+        state["logs"] = TaskLog("audio")
+        state["logs"].append(
+            f"Starting background render: mode={mode}, total={total}, workers={workers}")
+        totals = {"completed": 0, "failed": 0, "cancelled": 0}
+        try:
+            current = project_manager.load_chunks()
+            override = {}
+            default = {}
+            for i in indices:
+                if not (0 <= i < len(current)):
+                    continue
+                chunk = current[i]
+                if chunk.get("locked") or not str(chunk.get("text") or "").strip():
+                    continue
+                model = (chunk.get("model") or "").strip()
+                if model:
+                    override.setdefault(model, []).append(i)
+                else:
+                    chapter = chunk.get("chapter")
+                    default.setdefault(chapter, []).append(i)
+
+            groups = [(f"模型 {m}", ids, m, False) for m, ids in override.items()]
+            for chapter in sorted(default, key=lambda x: (x is None, x)):
+                label = f"第 {chapter} 章" if chapter is not None else "未分章"
+                groups.append((label, default[chapter], None, True))
+
+            for label, ids, model, is_default in groups:
+                if cancel_check():
+                    break
+                state["logs"].append(f"[{label}] 开始 {len(ids)} 段")
+
+                def progress(done, failed, total_, label=label):
+                    state["logs"].append(
+                        f"[{label}] {done + failed}/{total_}（{done} done, {failed} failed）")
+
+                try:
+                    if is_default:
+                        res = project_manager.generate_chunks_batch(
+                            ids, -1, workers, progress,
+                            cancel_check=cancel_check,
+                            qc_enabled=bool(request.qc))
+                    else:
+                        model_workers = 2 if model.startswith("indextts2") else workers
+                        model_workers = max(1, min(model_workers, workers))
+                        res = project_manager.generate_chunks_parallel(
+                            ids, model_workers, progress,
+                            cancel_check=cancel_check,
+                            qc_enabled=bool(request.qc))
+                except Exception as e:  # noqa: BLE001
+                    logger.error("background render group %s failed: %s", label, e)
+                    state["logs"].append(f"[{label}] 错误：{e}")
+                    res = {"completed": [], "failed": ids, "cancelled": 0}
+
+                completed = len(res.get("completed") or [])
+                failed = len(res.get("failed") or [])
+                cancelled = int(res.get("cancelled") or 0)
+                totals["completed"] += completed
+                totals["failed"] += failed
+                totals["cancelled"] += cancelled
+                state["logs"].append(
+                    f"[{label}] 完成：{completed} 成功, {failed} 失败, {cancelled} 取消")
+                if cancel_check():
+                    break
+
+            state["logs"].append(
+                "Background render complete: "
+                f"{totals['completed']} succeeded, {totals['failed']} failed, "
+                f"{totals['cancelled']} cancelled")
+        except Exception as e:  # noqa: BLE001
+            logger.error("background render error: %s", e)
+            state["logs"].append(f"Background render error: {e}")
+        finally:
+            state["running"] = False
+            state["cancel"] = False
+            state["starting"] = False
+            _reset_generating_chunks()
+            if _AUDIO_CANCEL.get("event") is cancel_event:
+                _AUDIO_CANCEL["event"] = None
+
+    background_tasks.add_task(task)
+    return {"status": "started", "mode": mode, "total": total, "workers": workers}
+
 
 @app.post("/api/cancel_audio")
 async def cancel_audio():

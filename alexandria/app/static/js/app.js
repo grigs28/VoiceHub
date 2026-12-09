@@ -2772,7 +2772,44 @@
             }
         };
 
+        let VH_RENDER_POLL = null;
+
+        function vhUpdateRenderProgress(st) {
+            const el = document.getElementById('vh-render-progress');
+            if (!el) return;
+            const logs = st && st.logs ? st.logs : [];
+            const last = logs.length ? logs[logs.length - 1] : '';
+            if (st && st.running) el.textContent = last || '后台渲染中…';
+            else if (last && /complete|错误|Error/i.test(last)) el.textContent = last;
+        }
+
+        function vhStartRenderPoll() {
+            if (VH_RENDER_POLL) clearInterval(VH_RENDER_POLL);
+            VH_RENDER_POLL = setInterval(async () => {
+                try {
+                    const st = await API.get('/api/status/audio');
+                    vhUpdateRenderProgress(st);
+                    if (typeof applyRunButtonState === 'function') {
+                        applyRunButtonState('audio', !!st.running);
+                    }
+                    if (!st.running) {
+                        clearInterval(VH_RENDER_POLL);
+                        VH_RENDER_POLL = null;
+                        isRenderingAll = false;
+                        cancelRender(true);
+                        await loadChunks(true);
+                        if (typeof vhLoadNovels === 'function') vhLoadNovels();
+                        if (typeof vhUpdateStepHead === 'function') vhUpdateStepHead();
+                    }
+                } catch (e) { /* keep polling */ }
+            }, 3000);
+        }
+
         window.cancelRender = async (skipApi = false) => {
+            if (VH_RENDER_POLL) {
+                clearInterval(VH_RENDER_POLL);
+                VH_RENDER_POLL = null;
+            }
             isRenderingAll = false;
             const batchBtn = document.getElementById('btn-batch-fast');
             const regenBtn = document.getElementById('btn-regen-all');
@@ -2790,12 +2827,29 @@
             }
         };
 
-        window.startRender = (regenerateAll = false) => {
-            const mode = document.getElementById('tts-mode').value;
-            if (mode === 'external') {
-                renderAll(regenerateAll);
-            } else {
-                renderBatchFast(regenerateAll);
+        window.startRender = async (regenerateAll = false) => {
+            if (isRenderingAll) return;
+            const mode = regenerateAll ? 'all' : 'pending';
+            if (regenerateAll && !await showConfirm(
+                    '全部重新生成会重做已完成的分段（锁定的回名会跳过），继续？')) {
+                return;
+            }
+            const payload = {
+                mode: mode,
+                qc: (typeof vhQcEnabled === 'function' ? vhQcEnabled() : true)
+            };
+            try {
+                const r = await API.post('/api/generate_all', payload);
+                if (r.status === 'nothing') {
+                    showToast('没有需要渲染的分段', 'warning');
+                    return;
+                }
+                isRenderingAll = true;
+                showToast('已开始后台渲染：' + r.total + ' 段', 'success', 5000);
+                if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
+                vhStartRenderPoll();
+            } catch (e) {
+                showToast('启动渲染失败：' + (e.message || String(e)), 'error');
             }
         };
 
@@ -6699,6 +6753,13 @@
         }
 
         function applyRunButtonState(task, running) {
+            if (task === 'audio' && typeof vhUpdateRenderProgress === 'function') {
+                vhUpdateRenderProgress({
+                    running: running,
+                    logs: (typeof LOG_STATE !== 'undefined' && LOG_STATE.audio)
+                        ? (LOG_STATE.audio.logs || []) : []
+                });
+            }
             const pending = VH_TASK_PENDING[task];
             if (running) {
                 if (pending) pending.seen = true;
@@ -8821,6 +8882,7 @@
                         '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>' +
                         '<button class="btn btn-outline-secondary" onclick="vhSetTitleModel(\'indextts2\')" title="把所有回名分段的模型设为 IndexTTS2，其余保持默认 Breeze"><i class="fas fa-book-open me-1"></i>回名用 IndexTTS2</button>' +
                         '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
+                        '<span id="vh-render-progress" class="small text-muted ms-2" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
                         '</div>';
                 } else if (VH_STEP === 6) {
                     const merged = vhStepDone(6);
