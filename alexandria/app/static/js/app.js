@@ -6428,6 +6428,45 @@
         let dsbSaveMetaTimer = null;
         let dsbSaveRowsTimer = null;
         let dsbCurrentProject = '';
+        const DSB_STATUS_CN = {
+            pending: '待生成',
+            generating: '生成中',
+            done: '已完成',
+            error: '出错',
+        };
+
+        function dsbEmotionValues() {
+            const values = new Set();
+            dsbRows.forEach(r => {
+                const v = String(r.emotion || '').trim();
+                if (v) values.add(v);
+            });
+            return Array.from(values).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+        }
+
+        function dsbUpdateEmotionFilter() {
+            const sel = document.getElementById('dsb-emotion-filter');
+            if (!sel) return;
+            const current = sel.value;
+            const values = dsbEmotionValues();
+            sel.innerHTML = '<option value="">全部</option>' +
+                values.map(v => '<option value="' + escapeHtml(v) + '">' +
+                    escapeHtml(v) + '</option>').join('');
+            sel.value = values.includes(current) ? current : '';
+        }
+
+        window.dsbOnEmotionFilterChange = function () {
+            dsbRenderTable();
+        };
+
+        function dsbVisibleRows() {
+            const sel = document.getElementById('dsb-emotion-filter');
+            const filter = sel ? sel.value : '';
+            return dsbRows.map((row, i) => ({row, i})).filter(x => {
+                if (!filter) return true;
+                return String(x.row.emotion || '').trim() === filter;
+            });
+        }
 
         // Clean up legacy localStorage
         localStorage.removeItem('alexandria-dsb-form');
@@ -6436,8 +6475,8 @@
             try {
                 const projects = await API.get('/api/dataset_builder/list');
                 const select = document.getElementById('dsb-project-select');
-                select.innerHTML = '<option value="">-- Select project --</option>' +
-                    projects.map(p => `<option value="${p.name}">${p.name} (${p.done_count}/${p.sample_count})</option>`).join('');
+                select.innerHTML = '<option value="">-- 选择项目 --</option>' +
+                    projects.map(p => `<option value="${p.name}">${p.name}（已完成 ${p.done_count}/${p.sample_count}）</option>`).join('');
                 if (selectName) {
                     select.value = selectName;
                     dsbOnProjectChange();
@@ -6478,6 +6517,7 @@
                     speaker: s.speaker || '',
                 }));
                 if (dsbRows.length === 0) dsbAddRow();
+                dsbUpdateEmotionFilter();
                 dsbRenderTable();
                 // Resume polling if batch is running
                 if (result.running) {
@@ -6493,13 +6533,13 @@
         }
 
         window.dsbCreateProject = async () => {
-            const name = prompt('Dataset name:');
+            const name = prompt('数据集名称：');
             if (!name || !name.trim()) return;
             try {
                 const result = await API.post('/api/dataset_builder/create', { name: name.trim() });
                 await dsbLoadProjects(result.name);
             } catch (e) {
-                showToast('Failed to create project: ' + e.message, 'error');
+                showToast('创建数据集失败：' + e.message, 'error');
             }
         };
 
@@ -6587,7 +6627,7 @@
 
         window.dsbDeleteProject = async () => {
             if (!dsbCurrentProject) return;
-            if (!await showConfirm(`Delete project "${dsbCurrentProject}" and all its samples?`)) return;
+            if (!await showConfirm(`删除数据集「${dsbCurrentProject}」及其全部样本？`)) return;
             try {
                 await fetch(`/api/dataset_builder/${encodeURIComponent(dsbCurrentProject)}`, { method: 'DELETE' });
                 dsbCurrentProject = '';
@@ -6597,7 +6637,7 @@
                 dsbRenderTable();
                 await dsbLoadProjects();
             } catch (e) {
-                showToast('Delete failed: ' + e.message, 'error');
+                showToast('删除失败：' + e.message, 'error');
             }
         };
 
@@ -6630,6 +6670,9 @@
 
         function dsbAddRow(emotion = '', text = '', seed = '') {
             dsbRows.push({ emotion, text, seed, status: 'pending', audio_url: null });
+            const filter = document.getElementById('dsb-emotion-filter');
+            if (filter) filter.value = '';
+            dsbUpdateEmotionFilter();
             dsbRenderTable();
             dsbSaveRows();
             // Focus the new emotion field
@@ -6642,6 +6685,7 @@
 
         function dsbRemoveRow(index) {
             dsbRows.splice(index, 1);
+            dsbUpdateEmotionFilter();
             dsbRenderTable();
             dsbSaveRows();
             dsbUpdateRefDropdown();
@@ -6651,14 +6695,14 @@
             const statusColor = row.status === 'done' ? 'success' :
                                 row.status === 'generating' ? 'warning' :
                                 row.status === 'error' ? 'danger' : 'secondary';
-            const statusLabel = row.status || 'pending';
+            const statusLabel = DSB_STATUS_CN[row.status] || row.status || '待生成';
 
             let actionHtml = '';
             if (row.status === 'generating') {
                 actionHtml = '<div class="progress" style="width:80px;height:20px;"><div class="progress-bar progress-bar-striped progress-bar-animated bg-warning" style="width:100%"></div></div>';
             } else {
                 const genLabel = row.status === 'done' ? '<i class="fas fa-redo"></i>' : '<i class="fas fa-play"></i>';
-                actionHtml = `<button class="btn btn-sm btn-primary" onclick="dsbGenSample(${i})" title="${row.status === 'done' ? 'Regenerate' : 'Generate'}">${genLabel}</button>`;
+                actionHtml = `<button class="btn btn-sm btn-primary" onclick="dsbGenSample(${i})" title="${row.status === 'done' ? '重新生成' : '生成'}">${genLabel}</button>`;
             }
 
             let audioHtml = '';
@@ -6668,8 +6712,8 @@
 
             return `<tr data-dsb-idx="${i}" data-dsb-status="${row.status || 'pending'}" data-dsb-audio="${row.audio_url || ''}" class="${row.status === 'generating' ? 'table-info' : ''}">
                 <td class="text-center align-middle">${i + 1}</td>
-                <td><input type="text" class="form-control form-control-sm" value="${(row.emotion || '').replace(/"/g, '&quot;')}" onchange="dsbUpdateRow(${i}, 'emotion', this.value)" placeholder="e.g. Savagely sarcastic"></td>
-                <td><textarea class="form-control form-control-sm" rows="2" onchange="dsbUpdateRow(${i}, 'text', this.value)" placeholder="Sample text...">${(row.text || '').replace(/</g, '&lt;')}</textarea></td>
+                <td><input type="text" class="form-control form-control-sm" list="dsb-emotion-choices" value="${(row.emotion || '').replace(/"/g, '&quot;')}" onchange="dsbUpdateRow(${i}, 'emotion', this.value)" placeholder="例如：愤怒 / 温柔 / 说书人"></td>
+                <td><textarea class="form-control form-control-sm" rows="2" onchange="dsbUpdateRow(${i}, 'text', this.value)" placeholder="样本文本…">${(row.text || '').replace(/</g, '&lt;')}</textarea></td>
                 <td><input type="number" class="form-control form-control-sm" value="${row.seed ?? ''}" onchange="dsbUpdateRow(${i}, 'seed', this.value)" placeholder="-" style="width:65px;" min="-1"></td>
                 <td class="text-center align-middle">
                     <span class="badge bg-${statusColor}">${statusLabel}</span>
@@ -6680,7 +6724,7 @@
                     <div class="d-flex align-items-center gap-1">
                         ${actionHtml}
                         ${audioHtml}
-                        <button class="btn btn-sm btn-outline-danger ms-auto" onclick="dsbRemoveRow(${i})" title="Delete row"><i class="fas fa-trash"></i></button>
+                        <button class="btn btn-sm btn-outline-danger ms-auto" onclick="dsbRemoveRow(${i})" title="删除行"><i class="fas fa-trash"></i></button>
                     </div>
                 </td>
             </tr>`;
@@ -6688,10 +6732,14 @@
 
         function dsbRenderTable(changedIndices) {
             const tbody = document.getElementById('dsb-table-body');
+            const filterSel = document.getElementById('dsb-emotion-filter');
+            const filter = filterSel ? filterSel.value : '';
+            const visible = dsbVisibleRows();
 
-            // Full rebuild if no specific indices or row count changed
-            if (!changedIndices || tbody.children.length !== dsbRows.length) {
-                tbody.innerHTML = dsbRows.map((row, i) => dsbBuildRowHtml(row, i)).join('');
+            // 有筛选时始终整表重建；无筛选时保留原来的局部更新
+            if (filter || !changedIndices || tbody.children.length !== visible.length) {
+                tbody.innerHTML = visible
+                    .map(x => dsbBuildRowHtml(x.row, x.i)).join('');
                 dsbUpdateProgress();
                 dsbUpdateGenAllLabel();
                 return;
@@ -6716,6 +6764,10 @@
         window.dsbUpdateRow = (index, field, value) => {
             if (dsbRows[index]) {
                 dsbRows[index][field] = value;
+                if (field === 'emotion') {
+                    dsbUpdateEmotionFilter();
+                    dsbRenderTable();
+                }
                 dsbSaveRows();
             }
         };
@@ -6753,7 +6805,7 @@
             const select = document.getElementById('dsb-ref-select');
             const doneSamples = dsbRows.map((r, i) => ({ index: i, row: r })).filter(x => x.row.status === 'done');
             select.innerHTML = doneSamples.length === 0
-                ? '<option value="0">No completed samples yet</option>'
+                ? '<option value="0">暂无已完成样本</option>'
                 : doneSamples.map(x => `<option value="${x.index}">${x.index + 1}. ${(x.row.emotion || 'neutral').substring(0, 30)} - "${(x.row.text || '').substring(0, 40)}..."</option>`).join('');
         }
 
@@ -6761,11 +6813,11 @@
         window.dsbGenSample = async (index) => {
             const name = dsbCurrentProject;
             const rootDesc = document.getElementById('dsb-description').value.trim();
-            if (!name) { showToast('Select or create a project first.', 'warning'); return; }
-            if (!rootDesc) { showToast('Enter a root voice description first.', 'warning'); return; }
+            if (!name) { showToast('请先选择或新建数据集项目', 'warning'); return; }
+            if (!rootDesc) { showToast('请先填写根音色描述', 'warning'); return; }
 
             const row = dsbRows[index];
-            if (!row || !row.text.trim()) { showToast('This row has no text.', 'warning'); return; }
+            if (!row || !row.text.trim()) { showToast('这一行没有文本', 'warning'); return; }
             if (row.source === 'import' && !await showConfirm(
                     '这一行是外部导入音频。重新生成会用 Root Voice Description 覆盖它，继续？')) {
                 return;
@@ -6835,15 +6887,15 @@
         window.dsbGenerateAll = async (regenAll = false) => {
             const name = dsbCurrentProject;
             const rootDesc = document.getElementById('dsb-description').value.trim();
-            if (!name) { showToast('Select or create a project first.', 'warning'); return; }
-            if (!rootDesc) { showToast('Enter a root voice description first.', 'warning'); return; }
+            if (!name) { showToast('请先选择或新建数据集项目', 'warning'); return; }
+            if (!rootDesc) { showToast('请先填写根音色描述', 'warning'); return; }
 
             const samples = dsbRows.filter(r =>
                 r.text.trim() && (!regenAll || r.source !== 'import'));
             if (samples.length === 0) {
                 showToast(regenAll
                     ? '没有可批量重生成的非导入样本；导入音频请单条重新生成'
-                    : 'Add at least one sample with text.', 'warning');
+                    : '请至少添加一条有文本的样本', 'warning');
                 return;
             }
 
@@ -6853,7 +6905,7 @@
                 : dsbRows.map((r, i) => i).filter(i =>
                     dsbRows[i].text.trim() && dsbRows[i].status !== 'done');
 
-            if (indices.length === 0) { showToast('All samples are already generated.', 'warning'); return; }
+            if (indices.length === 0) { showToast('所有样本都已生成', 'warning'); return; }
             if (regenAll && !await showConfirm(
                     `重新生成 ${indices.length} 条非导入样本？导入样本不会被覆盖。`)) return;
 
@@ -6881,7 +6933,7 @@
                 // Start polling
                 dsbStartPolling(name);
             } catch (e) {
-                showToast('Batch generation failed: ' + e.message, 'error');
+                showToast('批量生成失败：' + e.message, 'error');
                 dsbStopBatch();
             }
         };
@@ -6982,7 +7034,7 @@
             reader.onload = (e) => {
                 try {
                     const data = JSON.parse(e.target.result);
-                    if (!Array.isArray(data)) throw new Error('Expected JSON array');
+                    if (!Array.isArray(data)) throw new Error('JSON 必须是数组');
                     dsbRows = data.map(item => ({
                         emotion: item.emotion || item.instruct || '',
                         text: item.text || '',
@@ -6990,10 +7042,13 @@
                         status: 'pending',
                         audio_url: null,
                     }));
+                    const filter = document.getElementById('dsb-emotion-filter');
+                    if (filter) filter.value = '';
+                    dsbUpdateEmotionFilter();
                     dsbRenderTable();
                     dsbSaveRows();
                 } catch (err) {
-                    showToast('Import failed: ' + err.message, 'error');
+                    showToast('导入失败：' + err.message, 'error');
                 }
             };
             reader.readAsText(file);
@@ -7019,26 +7074,26 @@
         // Save as training dataset
         window.dsbSave = async () => {
             const name = dsbCurrentProject;
-            if (!name) { showToast('Select or create a project first.', 'warning'); return; }
+            if (!name) { showToast('请先选择或新建数据集项目', 'warning'); return; }
 
             const doneSamples = dsbRows.filter(r => r.status === 'done');
-            if (doneSamples.length === 0) { showToast('No completed samples to save. Generate some first.', 'warning'); return; }
+            if (doneSamples.length === 0) { showToast('没有已完成样本可保存，请先生成或导入样本', 'warning'); return; }
 
             const refIdx = parseInt(document.getElementById('dsb-ref-select').value) || 0;
 
-            if (!await showConfirm(`Save "${name}" as training dataset with ${doneSamples.length} samples?`)) return;
+            if (!await showConfirm(`将「${name}」保存为训练数据集？共 ${doneSamples.length} 条样本。`)) return;
 
             const statusEl = document.getElementById('dsb-save-status');
-            statusEl.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>Saving...';
+            statusEl.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>保存中…';
 
             try {
                 const result = await API.post('/api/dataset_builder/save', {
                     name,
                     ref_index: refIdx,
                 });
-                statusEl.innerHTML = `<span class="text-success"><i class="fas fa-check me-1"></i>Saved! ${result.sample_count} samples.</span>`;
+                statusEl.innerHTML = `<span class="text-success"><i class="fas fa-check me-1"></i>已保存 ${result.sample_count} 条样本</span>`;
             } catch (e) {
-                statusEl.innerHTML = `<span class="text-danger">Save failed: ${escapeHtml(e.message)}</span>`;
+                statusEl.innerHTML = `<span class="text-danger">保存失败：${escapeHtml(e.message)}</span>`;
             }
         };
 

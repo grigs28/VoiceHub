@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.14"
+APP_VERSION = "0.3.15"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -7005,6 +7005,22 @@ def _save_builder_state(name, state):
 
 _IMPORT_AUDIO_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".opus"}
 _IMPORT_MAX_SCAN_ROWS = 200000
+_EMOTION_CN = {
+    "angry": "愤怒",
+    "fearful": "恐惧",
+    "happy": "开心",
+    "neutral": "中性",
+    "playfulness": "俏皮",
+    "playful": "俏皮",
+    "sad": "悲伤",
+    "surprise": "惊讶",
+    "surprised": "惊讶",
+}
+
+
+def _cn_emotion(value):
+    raw = str(value or "").strip()
+    return _EMOTION_CN.get(raw.lower(), raw)
 _IMPORT_AUDIO_KEYS = ("audio_filepath", "audio_path", "audio", "wav", "wav_filename",
                       "file", "filename", "path", "file_name")
 _IMPORT_TEXT_KEYS = ("text", "transcript", "sentence", "normalized_text",
@@ -7210,7 +7226,7 @@ def _collect_import_rows(root, metadata_path, speaker=None):
             "audio_path": audio_path,
             "text": text,
             "speaker": spk,
-            "emotion": emo,
+            "emotion": _cn_emotion(emo),
         })
     return rows, skipped
 
