@@ -32,7 +32,10 @@ from scenes.router import create_scenes_router
 from media_library.router import create_media_router
 from media_library.volume import create_volume_router
 from media_library.sfx import create_sfx_router
-from media_library.voices import create_voice_router
+from media_library.voices import (create_voice_router, _load_manifest as _load_voice_library_manifest,
+                                  _save_manifest as _save_voice_library_manifest,
+                                  _validate_clone_source as _validate_voice_library_source,
+                                  _MANIFEST_LOCK as _VOICE_LIBRARY_LOCK)
 from media_library.balance import create_balance_router
 from media_library.pronunciation_api import create_pronunciation_router
 from media_library import qc as qc_lib
@@ -65,7 +68,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.11"
+APP_VERSION = "0.3.12"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2624,6 +2627,8 @@ class TtsCompareRequest(BaseModel):
     text: str
     instruct: str = ""
     language: Optional[str] = None
+    # 对比页草稿：只覆盖本次合成，不写 voice_config.json
+    voice_override: Optional[dict] = None
 
 
 class TtsCompareDeleteRequest(BaseModel):
@@ -2635,6 +2640,16 @@ class TtsCompareSaveVoiceRequest(BaseModel):
     name: str
     description: str = ""
     sample_text: str = ""
+
+
+class TtsCompareLibraryRequest(BaseModel):
+    url: str
+    name: str
+    ref_text: str = ""
+    description: str = ""
+    model: str = ""
+    voice: str = ""
+    type: str = ""
 
 
 @app.get("/api/tts/compare/options")
@@ -2649,11 +2664,65 @@ async def tts_compare_options():
             "name": name,
             "type": cfg.get("type") or "custom",
             "description": cfg.get("character_style") or cfg.get("description") or "",
+            "design_description": cfg.get("description") or "",
             "alias_of": cfg.get("alias_of") or "",
             "duo_with": cfg.get("duo_with") or [],
+            "voice": cfg.get("voice") or "",
+            "ref_audio": cfg.get("ref_audio") or "",
+            "ref_text": cfg.get("ref_text") or "",
+            "character_style": cfg.get("character_style") or cfg.get("default_style") or "",
+            "adapter_id": cfg.get("adapter_id") or "",
+            "model": cfg.get("model") or cfg.get("tts_model") or "",
+            "models": cfg.get("models") or [],
         })
     voices.sort(key=lambda v: v["name"])
     return {"voices": voices}
+
+
+_COMPARE_OVERRIDE_KEYS = {
+    "type", "voice", "ref_audio", "ref_text", "description",
+    "adapter_id", "character_style",
+}
+
+
+def _compare_ref_audio_path(raw):
+    """校验对比草稿的参考音频：必须存在，且在数据目录内。"""
+    raw = str(raw or "").strip()
+    if not raw:
+        return None
+    path = raw if os.path.isabs(raw) else os.path.join(ROOT_DIR, raw)
+    path = os.path.realpath(path)
+    roots = [os.path.realpath(ROOT_DIR), os.path.realpath(DATA_DIR)]
+    if not any(path == root or path.startswith(root + os.sep) for root in roots):
+        return None
+    return path if os.path.isfile(path) else None
+
+
+def _compare_voice_override(voice, base, override):
+    """把对比页草稿合并到角色配置，并做类型必填校验。"""
+    merged = dict(base or {})
+    incoming = {k: override.get(k) for k in _COMPARE_OVERRIDE_KEYS
+                if k in override and override.get(k) is not None}
+    merged.update(incoming)
+    voice_type = str(merged.get("type") or "custom").strip()
+    if voice_type not in ("custom", "clone", "design", "builtin_lora", "lora"):
+        raise HTTPException(status_code=400, detail=f"不支持的类型：{voice_type}")
+    if voice_type == "clone":
+        ref_path = _compare_ref_audio_path(merged.get("ref_audio"))
+        if not ref_path:
+            raise HTTPException(status_code=400, detail="克隆音色需要有效的参考音频")
+        if not str(merged.get("ref_text") or "").strip():
+            raise HTTPException(status_code=400, detail="克隆音色需要参考文本")
+        merged["ref_audio"] = ref_path
+        merged["ref_text"] = str(merged.get("ref_text") or "").strip()
+    elif voice_type == "design":
+        if not str(merged.get("description") or "").strip():
+            raise HTTPException(status_code=400, detail="音色设计需要音色描述")
+    elif voice_type in ("lora", "builtin_lora"):
+        if not str(merged.get("adapter_id") or "").strip():
+            raise HTTPException(status_code=400, detail="LoRA 音色需要 adapter_id")
+    merged["type"] = voice_type
+    return merged
 
 
 @app.post("/api/tts/compare/speak")
@@ -2668,10 +2737,21 @@ async def tts_compare_speak(request: TtsCompareRequest):
     model = (request.model or "").strip()
     if not model:
         raise HTTPException(status_code=400, detail="请选择模型")
+    if not voice:
+        raise HTTPException(status_code=400, detail="请选择音色")
 
     voice_config = _load_json_file(VOICE_CONFIG_PATH, {}) or {}
-    if voice not in voice_config:
+    base = voice_config.get(voice)
+    if not base and not request.voice_override:
         raise HTTPException(status_code=400, detail=f"音色不存在：{voice}")
+    voice_type = "custom"
+    if request.voice_override:
+        merged = _compare_voice_override(voice, base or {}, request.voice_override)
+        voice_config = dict(voice_config)
+        voice_config[voice] = merged
+        voice_type = str(merged.get("type") or "custom")
+    elif isinstance(base, dict):
+        voice_type = str(base.get("type") or "custom")
 
     config = _load_json_file(CONFIG_PATH, {}) or {}
     tts_cfg = dict(config.get("tts") or {})
@@ -2707,7 +2787,8 @@ async def tts_compare_speak(request: TtsCompareRequest):
     rel = os.path.relpath(out_path, TTS_COMPARE_DIR).replace("\\", "/")
     _log_event("tts_compare", f"对比合成：{model} / {voice} / {duration}s")
     return {"ok": True, "url": "/tts_compare/" + rel,
-            "model": model, "voice": voice, "duration": duration}
+            "model": model, "voice": voice, "duration": duration,
+            "text": text, "type": voice_type}
 
 
 @app.post("/api/tts/compare/delete")
@@ -2773,6 +2854,96 @@ async def tts_compare_save_voice(request: TtsCompareSaveVoiceRequest):
     _save_manifest(DESIGNED_VOICES_MANIFEST, manifest)
     _log_event("tts_compare", f"复制对比音频到已保存音色：{name}（{voice_id}）")
     return {"status": "saved", "voice_id": voice_id, "name": name}
+
+
+@app.post("/api/tts/compare/save_library")
+async def tts_compare_save_library(request: TtsCompareLibraryRequest):
+    """把对比结果入到资源库音色（voice_library），入库时可命名。"""
+    path = str(request.url or "").split("?", 1)[0]
+    if not path.startswith("/tts_compare/"):
+        raise HTTPException(status_code=400, detail="无效的对比音频地址")
+    rel = path[len("/tts_compare/"):]
+    root = os.path.realpath(TTS_COMPARE_DIR)
+    source = os.path.realpath(os.path.join(root, rel))
+    if not source.startswith(root + os.sep) or not os.path.isfile(source):
+        raise HTTPException(status_code=404, detail="对比音频不存在")
+
+    name = str(request.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="请填写入库音色名称")
+    if len(name) > 80:
+        raise HTTPException(status_code=400, detail="入库名称最多 80 字")
+    ref_text = str(request.ref_text or "").strip()
+    if not ref_text:
+        raise HTTPException(status_code=400, detail="资源库音色需要参考文本，请先填写对比文本")
+
+    check = _validate_voice_library_source(source, ref_text)
+    if not check.get("clone_ready"):
+        warnings = check.get("warnings") or []
+        raise HTTPException(
+            status_code=400,
+            detail="不能入库：" + ("；".join(str(w) for w in warnings)
+                                 or "音频不满足资源库克隆参考要求"),
+        )
+
+    with open(source, "rb") as f:
+        raw = f.read()
+    digest = hashlib.sha256(raw).hexdigest()
+    ext = os.path.splitext(source)[1].lower() or ".wav"
+    generated_dir = os.path.join(VOICE_LIBRARY_DIR, "generated")
+    os.makedirs(generated_dir, exist_ok=True)
+    rel_path = "generated/" + digest[:16] + ext
+    dest = os.path.join(VOICE_LIBRARY_DIR, rel_path)
+
+    tags = [t for t in (request.model, request.type, request.voice) if str(t).strip()]
+    item = {
+        "path": rel_path,
+        "name": name,
+        "site": "generated",
+        "site_label": "本书生成",
+        "gender": "",
+        "age": "",
+        "style": tags,
+        "tags": tags,
+        "language": "zh-CN",
+        "license": "本书生成",
+        "source_url": "",
+        "author": "VoiceHub",
+        "notes": f"语音合成对比：{request.model or '未知模型'} / {request.voice or '对比音色'}",
+        "ref_text": ref_text,
+        "duration": check.get("duration", 0),
+        "sample_rate": check.get("sample_rate", 0),
+        "channels": check.get("channels", 0),
+        "sha256": digest,
+        "created": time.time(),
+    }
+
+    duplicate = False
+    with _VOICE_LIBRARY_LOCK:
+        items = list(_load_voice_library_manifest().values())
+        existing = next(
+            (it for it in items
+             if it.get("sha256") == digest and it.get("site") == "generated"),
+            None,
+        )
+        if existing:
+            for key in ("name", "ref_text", "style", "tags", "notes",
+                        "duration", "sample_rate", "channels"):
+                if item.get(key) not in (None, "", []):
+                    existing[key] = item[key]
+            _save_voice_library_manifest(items)
+            rel_path = existing.get("path") or rel_path
+            duplicate = True
+        else:
+            if not os.path.exists(dest):
+                shutil.copy2(source, dest)
+            items.append(item)
+            _save_voice_library_manifest(items)
+
+    _log_event("tts_compare",
+               f"对比结果入库：{name}（{rel_path}，{request.model or '未知模型'}）")
+    return {"status": "saved", "name": name, "path": rel_path,
+            "duplicate": duplicate, "check": check}
 
 
 @app.post("/api/llm/test")

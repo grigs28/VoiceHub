@@ -4970,6 +4970,7 @@
         let VH_COMPARE_LOADED = false;
         let VH_COMPARE_RUNNING = false;
         let VH_COMPARE_VOICES = [];
+        let VH_COMPARE_MODELS = [];
         let VH_COMPARE_CAROUSEL = false;
         let VH_COMPARE_CAROUSEL_INDEX = 0;
         let VH_COMPARE_TIMER = null;
@@ -5012,6 +5013,242 @@
                 .map(input => input.value);
         }
 
+        function vhCompareEditEnabled() {
+            const el = document.getElementById('vh-compare-edit-enabled');
+            return !!(el && el.checked);
+        }
+
+        function vhCompareEditType() {
+            const el = document.getElementById('vh-compare-type');
+            return el ? el.value : 'custom';
+        }
+
+        function vhCompareAllowedModels() {
+            let models = VH_COMPARE_MODELS.slice();
+            if (vhCompareEditEnabled()) {
+                const cap = vhVoiceModelCapability(vhCompareEditType());
+                models = models.filter(m => vhModelSupportsCapability(m, cap));
+            }
+            return models;
+        }
+
+        function vhCompareRenderModels(keepValues) {
+            const modelBox = document.getElementById('vh-compare-models');
+            if (!modelBox) return;
+            const models = vhCompareAllowedModels();
+            const edit = vhCompareEditEnabled();
+            const cap = edit ? vhVoiceModelCapability(vhCompareEditType()) : '';
+            const prev = Array.isArray(keepValues)
+                ? keepValues : vhCompareSelectedValues('vh-compare-models');
+            const current = (typeof VH_TTS_CURRENT_MODEL !== 'undefined' && VH_TTS_CURRENT_MODEL)
+                ? VH_TTS_CURRENT_MODEL : '';
+            const defaultModel = models.some(m => m.id === current)
+                ? current : (models[0] ? models[0].id : '');
+            let checked = models
+                .filter(m => prev.includes(m.id))
+                .map(m => m.id);
+            if (!checked.length && defaultModel) checked = [defaultModel];
+            if ((cap === 'lora') && checked.length > 1) checked = [checked[0]];
+            modelBox.innerHTML = models.length
+                ? models.map((m, i) =>
+                    '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
+                    'id="vh-compare-model-' + i + '" value="' + escapeHtml(m.id) + '"' +
+                    (checked.includes(m.id) ? ' checked' : '') + '>' +
+                    '<label class="form-check-label small" for="vh-compare-model-' + i + '">' +
+                    escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</label></div>').join('')
+                : '<div class="text-muted small">没有支持当前类型的模型</div>';
+            modelBox.querySelectorAll('input').forEach(input => {
+                input.addEventListener('change', () => {
+                    if (cap === 'lora' && input.checked) {
+                        modelBox.querySelectorAll('input').forEach(other => {
+                            if (other !== input) other.checked = false;
+                        });
+                    }
+                    if (!VH_COMPARE_RUNNING) vhCompareClearResults();
+                    if (cap === 'lora') vhCompareLoadLoraAdapters();
+                });
+            });
+            if (cap === 'lora') vhCompareLoadLoraAdapters();
+        }
+
+        function vhCompareRenderVoices() {
+            const voiceNames = VH_COMPARE_VOICES.map(v => v.name);
+            const chosen = voiceNames.includes('NARRATOR')
+                ? ['NARRATOR'] : (voiceNames[0] ? [voiceNames[0]] : []);
+            const voiceBox = document.getElementById('vh-compare-voices');
+            if (!voiceBox) return;
+            voiceBox.innerHTML = VH_COMPARE_VOICES.length
+                ? VH_COMPARE_VOICES.map((v, i) =>
+                    '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
+                    'id="vh-compare-voice-' + i + '" value="' + escapeHtml(v.name) + '"' +
+                    (chosen.includes(v.name) ? ' checked' : '') + '>' +
+                    '<label class="form-check-label small" for="vh-compare-voice-' + i + '">' +
+                    escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</label></div>').join('')
+                : '<div class="text-muted small">没有可用音色</div>';
+            voiceBox.querySelectorAll('input').forEach(input => {
+                input.addEventListener('change', () => {
+                    if (!VH_COMPARE_RUNNING) vhCompareClearResults();
+                });
+            });
+            vhCompareSetVoiceListEnabled(!vhCompareEditEnabled());
+        }
+
+        function vhCompareRenderEditVoices() {
+            const sel = document.getElementById('vh-compare-edit-voice');
+            if (!sel) return;
+            const cur = sel.value;
+            sel.innerHTML = VH_COMPARE_VOICES.map(v =>
+                '<option value="' + escapeHtml(v.name) + '">' +
+                escapeHtml(v.name) + (v.type ? ' · ' + escapeHtml(v.type) : '') +
+                '</option>').join('');
+            const names = VH_COMPARE_VOICES.map(v => v.name);
+            if (cur && names.includes(cur)) sel.value = cur;
+            else if (names.includes('NARRATOR')) sel.value = 'NARRATOR';
+            else if (names.length) sel.value = names[0];
+        }
+
+        function vhCompareSetVoiceListEnabled(enabled) {
+            const voiceBox = document.getElementById('vh-compare-voices');
+            if (!voiceBox) return;
+            voiceBox.style.opacity = enabled ? '' : '0.45';
+            voiceBox.querySelectorAll('input').forEach(input => {
+                input.disabled = !enabled;
+            });
+        }
+
+        function vhCompareFillDraftFromVoice() {
+            const sel = document.getElementById('vh-compare-edit-voice');
+            const voice = sel ? sel.value : '';
+            const item = VH_COMPARE_VOICES.find(v => v.name === voice) || {};
+            const typeEl = document.getElementById('vh-compare-type');
+            const t = ['custom', 'clone', 'design', 'builtin_lora', 'lora'].includes(item.type)
+                ? item.type : 'custom';
+            if (typeEl) typeEl.value = t;
+            const preset = document.getElementById('vh-compare-preset-voice');
+            if (preset) preset.value = item.voice || 'Serena';
+            const refAudio = document.getElementById('vh-compare-ref-audio');
+            if (refAudio) refAudio.value = item.ref_audio || '';
+            const refText = document.getElementById('vh-compare-ref-text');
+            if (refText) refText.value = item.ref_text || '';
+            const desc = document.getElementById('vh-compare-design-desc');
+            if (desc) desc.value = item.design_description || item.description || '';
+            const adapter = document.getElementById('vh-compare-adapter');
+            if (adapter) adapter.value = item.adapter_id || '';
+            const style = document.getElementById('vh-compare-style');
+            if (style) style.value = item.character_style || '';
+            vhCompareTypeChange();
+            if ((t === 'lora' || t === 'builtin_lora') && item.model) {
+                const box = document.getElementById('vh-compare-models');
+                if (box) {
+                    box.querySelectorAll('input').forEach(el => {
+                        el.checked = el.value === item.model;
+                    });
+                }
+                vhCompareLoadLoraAdapters();
+            }
+        }
+
+        window.vhCompareEditVoiceChange = function () {
+            vhCompareFillDraftFromVoice();
+            if (!VH_COMPARE_RUNNING) vhCompareClearResults();
+        };
+
+        window.vhCompareTypeChange = function () {
+            const type = vhCompareEditType();
+            const preset = document.getElementById('vh-compare-preset-group');
+            const clone = document.getElementById('vh-compare-clone-group');
+            const design = document.getElementById('vh-compare-design-group');
+            const lora = document.getElementById('vh-compare-lora-group');
+            if (preset) preset.style.display = type === 'custom' ? '' : 'none';
+            if (clone) clone.style.display = type === 'clone' ? 'flex' : 'none';
+            if (design) design.style.display = type === 'design' ? '' : 'none';
+            if (lora) lora.style.display = (type === 'lora' || type === 'builtin_lora') ? '' : 'none';
+            vhCompareRenderModels();
+            if (!VH_COMPARE_RUNNING) vhCompareClearResults();
+        };
+
+        window.vhCompareEditToggle = function () {
+            const enabled = vhCompareEditEnabled();
+            const body = document.getElementById('vh-compare-edit-body');
+            if (body) body.classList.toggle('d-none', !enabled);
+            vhCompareSetVoiceListEnabled(!enabled);
+            if (enabled) {
+                vhCompareRenderEditVoices();
+                vhCompareFillDraftFromVoice();
+            } else {
+                vhCompareRenderModels();
+            }
+            if (!VH_COMPARE_RUNNING) vhCompareClearResults();
+        };
+
+        window.vhComparePickLibrary = function () {
+            if (typeof window.vhLibraryPick !== 'function') {
+                showToast('资源库尚未加载', 'warning');
+                return;
+            }
+            window.vhLibraryPick(function (item) {
+                const ref = document.getElementById('vh-compare-ref-audio');
+                const text = document.getElementById('vh-compare-ref-text');
+                if (ref) ref.value = item.abs_path || item.path || '';
+                if (text) text.value = item.ref_text || '';
+            });
+        };
+
+        window.vhCompareUploadRef = async function (input) {
+            const file = input.files && input.files[0];
+            if (!file) return;
+            const form = new FormData();
+            form.append('file', file);
+            try {
+                const res = await fetch('/api/clone_voices/upload', {method: 'POST', body: form});
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || '上传失败');
+                const ref = document.getElementById('vh-compare-ref-audio');
+                const text = document.getElementById('vh-compare-ref-text');
+                if (ref) ref.value = 'clone_voices/' + data.filename;
+                if (text) { text.value = ''; text.focus(); }
+                showToast('已上传参考音频，请填写对应参考文本', 'success', 5000);
+            } catch (e) {
+                showToast('上传失败：' + (e.message || String(e)), 'error');
+            } finally {
+                input.value = '';
+            }
+        };
+
+        window.vhCompareAuditionRef = function () {
+            const ref = (document.getElementById('vh-compare-ref-audio')?.value || '').trim();
+            const audio = document.getElementById('vh-compare-ref-player');
+            if (!audio) return;
+            if (!audio.paused) { audio.pause(); return; }
+            if (!ref) { showToast('没有可试听的参考音频', 'warning'); return; }
+            audio.src = (typeof vhRefAudioUrl === 'function' ? vhRefAudioUrl(ref) : '/' + ref) +
+                '?t=' + Date.now();
+            audio.play().catch(e => showToast('试听失败：' + e.message, 'error'));
+        };
+
+        async function vhCompareLoadLoraAdapters() {
+            const type = vhCompareEditType();
+            if (type !== 'lora' && type !== 'builtin_lora') return;
+            const list = document.getElementById('vh-compare-lora-adapters');
+            const hint = document.getElementById('vh-compare-lora-hint');
+            if (!list) return;
+            const model = vhCompareSelectedValues('vh-compare-models')[0] || 'voxcpm2';
+            try {
+                const data = await API.get('/api/tts/lora?model=' + encodeURIComponent(model));
+                const adapters = data.adapters || [];
+                list.innerHTML = adapters.map(a =>
+                    '<option value="' + escapeHtml(a.id) + '">' +
+                    escapeHtml(a.id) + '</option>').join('');
+                if (hint) {
+                    hint.textContent = adapters.length
+                        ? (model + ' 可用 adapter：' + adapters.map(a => a.id).join('、'))
+                        : (data.error || (model + ' 暂无 LoRA adapter'));
+                }
+            } catch (e) {
+                if (hint) hint.textContent = '读取 adapter 失败：' + (e.message || String(e));
+            }
+        }
+
         async function vhCompareLoadOptions(force) {
             if (VH_COMPARE_LOADED && !force) return;
             try {
@@ -5020,48 +5257,17 @@
                     API.get('/api/tts/models').catch(() => ({models: []}))
                 ]);
                 VH_COMPARE_VOICES = opt.voices || [];
-                const models = (modelsData.models || []).filter(m => !m.design_only);
-                const current = (typeof VH_TTS_CURRENT_MODEL !== 'undefined' && VH_TTS_CURRENT_MODEL)
-                    ? VH_TTS_CURRENT_MODEL : '';
-                const defaultModel = models.some(m => m.id === current)
-                    ? current : (models[0] ? models[0].id : '');
-
-                const modelBox = document.getElementById('vh-compare-models');
-                if (modelBox) {
-                    modelBox.innerHTML = models.length
-                        ? models.map((m, i) =>
-                            '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
-                            'id="vh-compare-model-' + i + '" value="' + escapeHtml(m.id) + '"' +
-                            (m.id === defaultModel ? ' checked' : '') + '>' +
-                            '<label class="form-check-label small" for="vh-compare-model-' + i + '">' +
-                            escapeHtml(m.id) + ' · ' + escapeHtml(m.desc || '') + '</label></div>').join('')
-                        : '<div class="text-muted small">没有可用模型</div>';
-                    modelBox.querySelectorAll('input').forEach(input => {
-                        input.addEventListener('change', () => {
-                            if (!VH_COMPARE_RUNNING) vhCompareClearResults();
-                        });
-                    });
+                VH_COMPARE_MODELS = (modelsData.models || []).filter(m => !m.design_only);
+                const presetSel = document.getElementById('vh-compare-preset-voice');
+                if (presetSel) {
+                    presetSel.innerHTML = AVAILABLE_VOICES.map(v =>
+                        '<option value="' + escapeHtml(v) + '">' +
+                        escapeHtml(vhVoiceOptionLabel(v)) + '</option>').join('');
+                    presetSel.value = 'Serena';
                 }
-
-                const voiceNames = VH_COMPARE_VOICES.map(v => v.name);
-                const chosen = voiceNames.includes('NARRATOR')
-                    ? ['NARRATOR'] : (voiceNames[0] ? [voiceNames[0]] : []);
-                const voiceBox = document.getElementById('vh-compare-voices');
-                if (voiceBox) {
-                    voiceBox.innerHTML = VH_COMPARE_VOICES.length
-                        ? VH_COMPARE_VOICES.map((v, i) =>
-                            '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
-                            'id="vh-compare-voice-' + i + '" value="' + escapeHtml(v.name) + '"' +
-                            (chosen.includes(v.name) ? ' checked' : '') + '>' +
-                            '<label class="form-check-label small" for="vh-compare-voice-' + i + '">' +
-                            escapeHtml(v.name) + ' · ' + escapeHtml(v.type || '') + '</label></div>').join('')
-                        : '<div class="text-muted small">没有可用音色</div>';
-                    voiceBox.querySelectorAll('input').forEach(input => {
-                        input.addEventListener('change', () => {
-                            if (!VH_COMPARE_RUNNING) vhCompareClearResults();
-                        });
-                    });
-                }
+                vhCompareRenderVoices();
+                vhCompareRenderEditVoices();
+                vhCompareRenderModels();
                 VH_COMPARE_LOADED = true;
             } catch (e) {
                 const status = document.getElementById('vh-compare-status');
@@ -5094,6 +5300,10 @@
             if (!box) return null;
             const row = document.createElement('div');
             row.className = 'border rounded p-2 mb-2 vh-compare-row is-pending';
+            row.dataset.model = job.model || '';
+            row.dataset.voice = job.voice || '';
+            row.dataset.text = job.text || '';
+            row.dataset.type = job.type || '';
             row.innerHTML =
                 '<div class="d-flex align-items-start gap-2">' +
                 '<input type="checkbox" class="form-check-input mt-1 vh-compare-select">' +
@@ -5127,6 +5337,10 @@
                 box.appendChild(row);
             }
             row.classList.remove('is-pending');
+            row.dataset.model = data.model || row.dataset.model || '';
+            row.dataset.voice = data.voice || row.dataset.voice || '';
+            row.dataset.text = data.text || row.dataset.text || '';
+            row.dataset.type = data.type || row.dataset.type || '';
             row.innerHTML =
                 '<div class="d-flex align-items-start gap-2">' +
                 '<input type="checkbox" class="form-check-input mt-1 vh-compare-select">' +
@@ -5137,8 +5351,10 @@
                 (data.duration ? ' · ' + data.duration + 's' : '') + '</span>' +
                 '</div>' +
                 '<audio controls preload="none" class="w-100" src="' + escapeHtml(data.url) + '"></audio>' +
-                '<div class="d-flex gap-2 align-items-center mt-1">' +
+                '<div class="d-flex flex-wrap gap-2 align-items-center mt-1">' +
                 '<a class="small" href="' + escapeHtml(data.url) + '" download>下载</a>' +
+                '<button type="button" class="btn btn-sm btn-outline-primary" ' +
+                'onclick="vhCompareSaveLibrary(this)">入库资源库</button>' +
                 '<button type="button" class="btn btn-sm btn-outline-secondary" ' +
                 'onclick="vhCompareSaveVoice(this)">复制到已保存音色</button>' +
                 '</div>' +
@@ -5200,6 +5416,31 @@
             vhCompareUpdateSelectionButtons();
         }
 
+        window.vhCompareSaveLibrary = async function (btn) {
+            const row = btn.closest('.vh-compare-row');
+            if (!row) return;
+            const audio = row.querySelector('audio');
+            const url = audio ? audio.getAttribute('src') : '';
+            if (!url) return;
+            const model = row.dataset.model || '';
+            const voice = row.dataset.voice || '';
+            const type = row.dataset.type || '';
+            const text = row.dataset.text || '';
+            const defaultName = (model + '_' + voice || '对比音色')
+                .replace(/[\\/:*?"<>|]/g, '_');
+            const name = (window.prompt('入库音色名称', defaultName) || '').trim();
+            if (!name) return;
+            try {
+                await API.post('/api/tts/compare/save_library', {
+                    url, name, ref_text: text,
+                    model, voice, type,
+                });
+                showToast('已入库资源库音色：' + name, 'success', 5000);
+            } catch (e) {
+                showToast('入库失败：' + (e.message || String(e)), 'error', 7000);
+            }
+        };
+
         async function vhCompareSaveVoice(btn) {
             const row = btn.closest('.vh-compare-row');
             if (!row) return;
@@ -5247,19 +5488,71 @@
             }
             const instruct = document.getElementById('vh-compare-instruct').value.trim();
             const language = document.getElementById('vh-compare-language').value;
-            const jobs = [];
+            const edit = vhCompareEditEnabled();
             const models = vhCompareSelectedValues('vh-compare-models');
-            const voices = vhCompareSelectedValues('vh-compare-voices');
-            if (!models.length || !voices.length) {
-                showToast('请至少选择一个模型和一个音色', 'warning');
+            if (!models.length) {
+                showToast('请至少选择一个模型', 'warning');
                 return;
             }
-            const total = models.length * voices.length;
+            const jobs = [];
+            let editType = '';
+            let override = null;
+            let voices = [];
+            if (edit) {
+                const voiceSel = document.getElementById('vh-compare-edit-voice');
+                const voice = voiceSel ? voiceSel.value : '';
+                if (!voice) {
+                    showToast('请选择要编辑的角色', 'warning');
+                    return;
+                }
+                editType = vhCompareEditType();
+                const refAudio = (document.getElementById('vh-compare-ref-audio')?.value || '').trim();
+                const refText = (document.getElementById('vh-compare-ref-text')?.value || '').trim();
+                const desc = (document.getElementById('vh-compare-design-desc')?.value || '').trim();
+                const adapter = (document.getElementById('vh-compare-adapter')?.value || '').trim();
+                if (editType === 'clone' && (!refAudio || !refText)) {
+                    showToast('克隆音色需要参考音频和参考文本', 'warning');
+                    return;
+                }
+                if (editType === 'design' && !desc) {
+                    showToast('音色设计需要音色描述', 'warning');
+                    return;
+                }
+                if ((editType === 'lora' || editType === 'builtin_lora') && !adapter) {
+                    showToast('LoRA 音色需要 adapter_id', 'warning');
+                    return;
+                }
+                override = {
+                    type: editType,
+                    voice: (document.getElementById('vh-compare-preset-voice')?.value || '').trim(),
+                    ref_audio: refAudio,
+                    ref_text: refText,
+                    description: desc,
+                    adapter_id: adapter,
+                    character_style: (document.getElementById('vh-compare-style')?.value || '').trim(),
+                };
+                voices = [voice];
+                models.forEach(m => jobs.push({
+                    model: m, voice, text, type: editType,
+                    voice_override: override,
+                }));
+            } else {
+                voices = vhCompareSelectedValues('vh-compare-voices');
+                if (!voices.length) {
+                    showToast('请至少选择一个音色', 'warning');
+                    return;
+                }
+                const typeByName = {};
+                VH_COMPARE_VOICES.forEach(v => { typeByName[v.name] = v.type || 'custom'; });
+                models.forEach(m => voices.forEach(v => jobs.push({
+                    model: m, voice: v, text, type: typeByName[v] || 'custom',
+                })));
+            }
+            const total = jobs.length;
             if (total > 24) {
                 showToast('一次最多生成 24 条，请减少模型或音色', 'warning');
                 return;
             }
-            models.forEach(m => voices.forEach(v => jobs.push({model: m, voice: v})));
             vhCompareStopCarousel();
 
             const box = document.getElementById('vh-compare-results');
@@ -5295,7 +5588,8 @@
                             voice: job.voice,
                             text,
                             instruct,
-                            language
+                            language,
+                            voice_override: job.voice_override || null,
                         });
                         vhCompareRow(data, pendingRows[i]);
                     } catch (e) {

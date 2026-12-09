@@ -727,6 +727,80 @@
                 </div>
                 <div class="card-body">
                     <p class="text-muted small mb-2" id="vh-compare-desc">选择模型和音色，按组合生成对比；结果在下方。</p>
+                    <div class="border rounded p-2 mb-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="vh-compare-edit-enabled"
+                                       onchange="vhCompareEditToggle()">
+                                <label class="form-check-label" for="vh-compare-edit-enabled">编辑音色后对比</label>
+                            </div>
+                            <span class="small text-muted">勾选后只对比一个角色；不勾则用已保存音色多选对比。</span>
+                        </div>
+                        <div id="vh-compare-edit-body" class="d-none mt-2">
+                            <div class="row g-2 mb-2">
+                                <div class="col-md-3">
+                                    <label class="form-label" for="vh-compare-edit-voice">角色</label>
+                                    <select class="form-select form-select-sm" id="vh-compare-edit-voice"
+                                            onchange="vhCompareEditVoiceChange()"></select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label" for="vh-compare-type">类型</label>
+                                    <select class="form-select form-select-sm" id="vh-compare-type"
+                                            onchange="vhCompareTypeChange()">
+                                        <option value="custom">预置音色（Qwen）</option>
+                                        <option value="clone">声音克隆</option>
+                                        <option value="design">音色设计</option>
+                                        <option value="builtin_lora">内置音色</option>
+                                        <option value="lora">LoRA 音色</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6" id="vh-compare-preset-group">
+                                    <label class="form-label" for="vh-compare-preset-voice">音色</label>
+                                    <select class="form-select form-select-sm" id="vh-compare-preset-voice"></select>
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-2" id="vh-compare-clone-group">
+                                <div class="col-md-7">
+                                    <label class="form-label" for="vh-compare-ref-audio">参考音频</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="form-control form-control-sm" id="vh-compare-ref-audio">
+                                        <button class="btn btn-outline-secondary" type="button"
+                                                onclick="vhComparePickLibrary()" title="从资源库音色选择">音色库</button>
+                                        <button class="btn btn-outline-secondary" type="button"
+                                                onclick="document.getElementById('vh-compare-ref-file').click()">上传</button>
+                                        <button class="btn btn-outline-secondary" type="button"
+                                                onclick="vhCompareAuditionRef()">试听</button>
+                                        <input type="file" id="vh-compare-ref-file" class="d-none"
+                                               accept=".wav,.mp3,.flac,.ogg,audio/*"
+                                               onchange="vhCompareUploadRef(this)">
+                                    </div>
+                                </div>
+                                <div class="col-md-5">
+                                    <label class="form-label" for="vh-compare-ref-text">参考文本</label>
+                                    <input type="text" class="form-control form-control-sm" id="vh-compare-ref-text"
+                                           placeholder="与参考音频逐字对应">
+                                </div>
+                            </div>
+                            <div class="mb-2" id="vh-compare-design-group">
+                                <label class="form-label" for="vh-compare-design-desc">音色描述</label>
+                                <textarea class="form-control form-control-sm" id="vh-compare-design-desc" rows="2"
+                                          placeholder="例如：中年男声，低沉浑厚，语速中速"></textarea>
+                            </div>
+                            <div class="mb-2" id="vh-compare-lora-group">
+                                <label class="form-label" for="vh-compare-adapter">LoRA adapter ID</label>
+                                <input type="text" class="form-control form-control-sm" id="vh-compare-adapter"
+                                       list="vh-compare-lora-adapters" placeholder="例如：fdspeech">
+                                <datalist id="vh-compare-lora-adapters"></datalist>
+                                <div class="form-text" id="vh-compare-lora-hint"></div>
+                            </div>
+                            <div class="mb-1">
+                                <label class="form-label" for="vh-compare-style">角色风格</label>
+                                <input type="text" class="form-control form-control-sm" id="vh-compare-style"
+                                       placeholder="例如：青年男声，沉稳克制，语速稍缓">
+                            </div>
+                        </div>
+                    </div>
+                    <audio id="vh-compare-ref-player" class="d-none"></audio>
                     <div class="row g-2 mb-2">
                         <div class="col-md-6">
                             <label class="form-label">模型（可多选）</label>
