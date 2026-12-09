@@ -192,6 +192,9 @@ class ProjectManager:
         entry = cfg.get(canonical) or cfg.get(speaker) or {}
         if not isinstance(entry, dict):
             return ""
+        if str(entry.get("type") or "") in ("lora", "builtin_lora"):
+            # 网关 LoRA 目前只有 VoxCPM2 原生 adapter
+            return "voxcpm2"
         return str(entry.get("model") or entry.get("tts_model") or "").strip()
 
     def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):

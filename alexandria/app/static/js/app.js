@@ -1643,7 +1643,11 @@
                     ? '声音克隆只复刻参考音频的音色，当前 ImageHub clone 接口不支持逐句表演指令或角色风格。'
                     : (type === 'design'
                         ? '音色设计会把角色描述与逐句表演指令合并后送入 TTS。'
-                        : (type === 'custom' ? '预置音色只支持 Qwen 模型；优先使用逐句表演指令，缺失时使用这里的角色风格。' : ''));
+                        : (type === 'custom'
+                            ? '预置音色只支持 Qwen 模型；优先使用逐句表演指令，缺失时使用这里的角色风格。'
+                            : ((type === 'lora' || type === 'builtin_lora')
+                                ? 'LoRA 音色当前只支持 VoxCPM2 原生 adapter；adapter 由网关提供。'
+                                : '')));
             }
             const hint = document.getElementById('ve-model-hint');
             if (hint) {
@@ -1652,10 +1656,13 @@
                     : (type === 'design'
                         ? '音色设计只列出支持设计的模型'
                         : ((type === 'lora' || type === 'builtin_lora')
-                            ? 'LoRA 音色按克隆模型列出'
+                            ? 'LoRA 音色只列出支持 LoRA 的模型（VoxCPM2）'
                             : '克隆音色只列出支持克隆的模型'));
                 hint.textContent = '该角色普通正文使用的模型；' + capLabel +
                     '，回名、字典命中仍按各自模型。';
+            }
+            if (type === 'lora' || type === 'builtin_lora') {
+                vhLoadLoraAdapters();
             }
             const modelSel = document.getElementById('ve-model');
             const current = (typeof initialModel === 'string')
@@ -1853,7 +1860,15 @@
                     return;
                 }
             }
-            if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
+            if (type === 'lora' || type === 'builtin_lora') {
+                const adapterEl = document.getElementById('ve-adapter');
+                const adapterId = adapterEl ? adapterEl.value.trim() : '';
+                if (!adapterId) {
+                    showToast('请选择或填写 LoRA adapter', 'warning');
+                    return;
+                }
+                cfg.adapter_id = adapterId;
+            }
             const duoEl = document.getElementById('ve-duo-with');
             if (duoEl) {
                 const members = duoEl.value.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean);
@@ -2708,6 +2723,7 @@
 
         const VH_MODEL_LABELS = {
             'qwen3-tts': 'Qwen3-TTS',
+            voxcpm2: 'VoxCPM2',
             cosyvoice3: 'CosyVoice3 0.5B',
             indextts2: 'IndexTTS2 1.5B',
             moss: 'MOSS-TTS 1.7B',
@@ -2901,6 +2917,7 @@
         function vhVoiceModelCapability(type) {
             if (type === 'custom') return 'preset';
             if (type === 'design') return 'design';
+            if (type === 'lora' || type === 'builtin_lora') return 'lora';
             return 'clone';
         }
 
@@ -2915,7 +2932,29 @@
                 return !!(model && model.design) ||
                     ['cosyvoice3', 'moss-vg', 'qwen3-tts', 'breeze-tts', 'voxcpm2'].includes(id);
             }
+            if (cap === 'lora') return id === 'voxcpm2';
             return true;
+        }
+
+        async function vhLoadLoraAdapters() {
+            const list = document.getElementById('ve-lora-adapters');
+            const hint = document.getElementById('ve-lora-hint');
+            if (!list) return;
+            try {
+                const data = await API.get('/api/tts/lora?model=voxcpm2');
+                const adapters = data.adapters || [];
+                list.innerHTML = adapters.map(a =>
+                    '<option value="' + escapeHtml(a.id) + '">' +
+                    escapeHtml(a.id) + '</option>').join('');
+                if (hint) {
+                    hint.textContent = adapters.length
+                        ? ('网关可用 adapter：' + adapters.map(a => a.id).join('、'))
+                        : (data.error || '网关暂无 LoRA adapter');
+                }
+            } catch (e) {
+                if (hint) hint.textContent = '读取 adapter 失败：' +
+                    (e.message || String(e));
+            }
         }
 
         async function vhPopulateVoiceModelSelect(current, type) {

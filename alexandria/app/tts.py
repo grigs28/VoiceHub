@@ -1129,6 +1129,9 @@ class TTSEngine:
             "text": text,
             "language": self._gateway_language(),
         }
+        adapter_id = str(voice_data.get("adapter_id") or "").strip()
+        if adapter_id and target == "voxcpm2":
+            payload["adapter_id"] = adapter_id
         # VoiceHub 已按模型生成好的发音文本，网关原样透传（tts_text 优先级最高）
         if tts_text and tts_text != text:
             payload["tts_text"] = {target: tts_text}
@@ -1139,6 +1142,8 @@ class TTSEngine:
         if not instruct and not (target == "breeze-tts"
                                  and voice_data.get("type") == "clone"):
             instruct = (voice_data.get("character_style") or "").strip()
+        if voice_data.get("type") in ("lora", "builtin_lora"):
+            instruct = (instruct_text or "").strip()
         if voice_data.get("type") == "clone":
             payload["voice_id"] = self._gateway_register_clone(speaker, voice_data, model=target)
         elif voice_data.get("type") == "design":
@@ -1400,7 +1405,8 @@ class TTSEngine:
                 text, speaker, voice_config, output_path, instruct_text, model=model,
                 tts_text=tts_text)
         elif voice_type in ("lora", "builtin_lora"):
-            return self.generate_lora_voice(text, instruct_text, voice_data, output_path)
+            return self.generate_lora_voice(text, instruct_text, voice_data, output_path,
+                                            model=model, tts_text=tts_text)
         elif voice_type == "design":
             return self.generate_design_voice(text, instruct_text, voice_data, output_path,
                                               model=model, tts_text=tts_text)
@@ -1557,18 +1563,22 @@ class TTSEngine:
 
     # ── LoRA voice generation ────────────────────────────────────
 
-    def generate_lora_voice(self, text, instruct_text, voice_data, output_path):
+    def generate_lora_voice(self, text, instruct_text, voice_data, output_path,
+                            model=None, tts_text=None):
         """Generate audio using a LoRA-finetuned Base model.
 
-        The adapter directory must contain:
-          - PEFT adapter weights (adapter_model.safetensors / adapter_config.json)
-          - ref_sample.wav (reference audio for voice cloning prompt)
-          - training_meta.json (with ref_sample_text)
-
-        The LoRA weights refine voice identity beyond what the reference alone provides.
+        gateway 模式：走 VoxCPM2 原生 adapter（adapter_id）。
+        local 模式：PEFT adapter 目录 + ref_sample.wav + training_meta.json。
         """
+        if self._mode == "gateway":
+            adapter_id = str(voice_data.get("adapter_id") or "").strip()
+            if not adapter_id:
+                print("Error: LoRA voice missing adapter_id")
+                return False
+            return self._gateway_speak(text, instruct_text, "__lora__", voice_data,
+                                       output_path, model="voxcpm2", tts_text=tts_text)
         if self._mode == "imagehub":
-            print("LoRA 音色在 70 训练服务中使用；50 web 不加载 LoRA。")
+            print("LoRA 音色需要网关 VoxCPM2 adapter；ImageHub 本机接口不支持。")
             return False
         try:
             import torch

@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.2"
+APP_VERSION = "0.3.3"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2439,6 +2439,31 @@ async def tts_gateway_models():
     except Exception as e:  # noqa: BLE001
         return {"models": [], "error": f"连接网关失败：{e}"}
     return {"models": models, "gateway_url": gw}
+
+
+@app.get("/api/tts/lora")
+async def tts_gateway_lora(model: str = "voxcpm2"):
+    """从网关读取 LoRA adapter 列表；当前仅 VoxCPM2。"""
+    config = _load_json_file(CONFIG_PATH, {}) or {}
+    tts = config.get("tts", {}) if isinstance(config, dict) else {}
+    gw = (tts.get("gateway_url")
+          or os.environ.get("VOICEHUB_TTS_GATEWAY_URL",
+                            "http://192.168.0.70:5576")).rstrip("/")
+    key = (tts.get("gateway_key")
+           or os.environ.get("VOICEHUB_TTS_GATEWAY_KEY", "")).strip()
+
+    def _fetch():
+        headers = {"X-Api-Key": key} if key else {}
+        r = requests.get(gw + "/api/lora", params={"model": model},
+                         headers=headers, timeout=10)
+        r.raise_for_status()
+        return r.json()
+
+    try:
+        data = await asyncio.to_thread(_fetch)
+    except Exception as e:  # noqa: BLE001
+        return {"adapters": [], "error": f"连接网关失败：{e}"}
+    return data
 
 
 class TtsCompareRequest(BaseModel):
