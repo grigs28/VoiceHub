@@ -1388,6 +1388,14 @@
                                 title="按数据集分类筛选项目">
                             <option value="">全部分类</option>
                         </select>
+                        <select class="form-select form-select-sm" id="dsb-project-gender"
+                                style="max-width: 120px;" onchange="dsbApplyProjectGender()"
+                                title="按说话人性别筛选项目">
+                            <option value="">全部性别</option>
+                            <option value="male">男</option>
+                            <option value="female">女</option>
+                            <option value="unknown">未标注</option>
+                        </select>
                         <select class="form-select" id="dsb-project-select" style="max-width: 320px;" onchange="dsbOnProjectChange()">
                             <option value="">-- 选择项目 --</option>
                         </select>

@@ -6485,17 +6485,26 @@
             const catSel = document.getElementById('dsb-project-category');
             if (!select) return;
             const category = catSel ? catSel.value : '';
-            const filtered = category
+            const genderSel = document.getElementById('dsb-project-gender');
+            const gender = genderSel ? genderSel.value : '';
+            let filtered = category
                 ? DSB_PROJECTS.filter(p => dsbProjectCategory(p.name) === category)
                 : DSB_PROJECTS.slice();
+            if (gender) {
+                filtered = filtered.filter(p => gender === 'unknown'
+                    ? !p.gender : p.gender === gender);
+            }
             const selected = selectedName || select.value || '';
             let html = '<option value="">-- 选择项目 --</option>';
             if (selected && !filtered.some(p => p.name === selected)) {
                 const cur = DSB_PROJECTS.find(p => p.name === selected);
                 if (cur) {
+                    const g = cur.gender === 'male' ? '男' :
+                        (cur.gender === 'female' ? '女' : '');
                     html += '<optgroup label="当前项目"><option value="' +
                         escapeHtml(cur.name) + '">' + escapeHtml(cur.name) +
-                        '（已完成 ' + cur.done_count + '/' + cur.sample_count + '）</option></optgroup>';
+                        '（' + (g ? g + ' · ' : '') + '已完成 ' + cur.done_count + '/' +
+                        cur.sample_count + '）</option></optgroup>';
                 }
             }
             const groups = {};
@@ -6506,9 +6515,11 @@
             Object.keys(groups).sort((a, b) => a.localeCompare(b, 'zh-CN')).forEach(cat => {
                 html += '<optgroup label="' + escapeHtml(cat) + '">';
                 groups[cat].forEach(p => {
+                    const g = p.gender === 'male' ? '男' :
+                        (p.gender === 'female' ? '女' : '');
                     html += '<option value="' + escapeHtml(p.name) + '">' +
-                        escapeHtml(p.name) + '（已完成 ' + p.done_count + '/' +
-                        p.sample_count + '）</option>';
+                        escapeHtml(p.name) + '（' + (g ? g + ' · ' : '') +
+                        '已完成 ' + p.done_count + '/' + p.sample_count + '）</option>';
                 });
                 html += '</optgroup>';
             });
@@ -6517,6 +6528,10 @@
         }
 
         window.dsbApplyProjectCategory = function () {
+            dsbRenderProjectSelect(document.getElementById('dsb-project-select').value);
+        };
+
+        window.dsbApplyProjectGender = function () {
             dsbRenderProjectSelect(document.getElementById('dsb-project-select').value);
         };
 

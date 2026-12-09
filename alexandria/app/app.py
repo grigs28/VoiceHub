@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.16"
+APP_VERSION = "0.3.17"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -7245,6 +7245,19 @@ def _convert_import_audio(src, dest):
         logger.warning("import audio convert failed: %s", e)
         return False
 
+def _builder_gender(name, state):
+    """从项目名/描述推断说话人性别；无法判断返回空。"""
+    explicit = str((state or {}).get("gender") or "").strip().lower()
+    if explicit in ("male", "female", "男", "女"):
+        return "male" if explicit in ("male", "男") else "female"
+    text = (str(name or "") + " " + str((state or {}).get("description") or "")).lower()
+    if "female" in text or "女" in text:
+        return "female"
+    if "male" in text or "男" in text:
+        return "male"
+    return ""
+
+
 @app.get("/api/dataset_builder/list")
 async def dataset_builder_list():
     """List existing dataset builder projects."""
@@ -7258,6 +7271,7 @@ async def dataset_builder_list():
                 projects.append({
                     "name": name,
                     "description": state.get("description", ""),
+                    "gender": _builder_gender(name, state),
                     "sample_count": len(samples),
                     "done_count": sum(1 for s in samples if s.get("status") == "done"),
                 })
