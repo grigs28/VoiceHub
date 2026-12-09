@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.4"
+APP_VERSION = "0.3.5"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2444,16 +2444,12 @@ async def tts_gateway_models():
 @app.get("/api/tts/lora")
 async def tts_gateway_lora(model: str = "voxcpm2"):
     """从网关读取 LoRA adapter 列表；当前仅 VoxCPM2。"""
-    config = _load_json_file(CONFIG_PATH, {}) or {}
-    tts = config.get("tts", {}) if isinstance(config, dict) else {}
-    gw = (tts.get("gateway_url")
-          or os.environ.get("VOICEHUB_TTS_GATEWAY_URL",
-                            "http://192.168.0.70:5576")).rstrip("/")
-    key = (tts.get("gateway_key")
-           or os.environ.get("VOICEHUB_TTS_GATEWAY_KEY", "")).strip()
+    gw, key, write_key, principal, visibility = _lora_gateway()
 
     def _fetch():
         headers = {"X-Api-Key": key} if key else {}
+        if write_key:
+            headers = {"X-LoRA-Key": write_key, "X-Principal": principal}
         r = requests.get(gw + "/api/lora", params={"model": model},
                          headers=headers, timeout=10)
         r.raise_for_status()
@@ -2474,7 +2470,12 @@ def _lora_gateway():
                             "http://192.168.0.70:5576")).rstrip("/")
     key = (tts.get("gateway_key")
            or os.environ.get("VOICEHUB_TTS_GATEWAY_KEY", "")).strip()
-    return gw, key
+    write_key = os.environ.get("VOICEHUB_LORA_WRITE_KEY", "").strip()
+    principal = (os.environ.get("VOICEHUB_LORA_PRINCIPAL")
+                 or "service:voicehub").strip()
+    visibility = (os.environ.get("VOICEHUB_LORA_VISIBILITY")
+                  or "public").strip()
+    return gw, key, write_key, principal, visibility
 
 
 @app.post("/api/tts/lora/upload")
@@ -2494,15 +2495,21 @@ async def tts_gateway_lora_upload(
         raise HTTPException(status_code=400, detail="adapter 不能超过 512MB")
     if len(config_data) > 1024 * 1024:
         raise HTTPException(status_code=400, detail="config 不能超过 1MB")
-    gw, key = _lora_gateway()
+    gw, key, write_key, principal, visibility = _lora_gateway()
+    if not write_key:
+        raise HTTPException(status_code=503,
+                            detail="VoiceHub 未配置 VOICEHUB_LORA_WRITE_KEY")
 
     def _post():
         headers = {"X-Api-Key": key} if key else {}
+        headers["X-LoRA-Key"] = write_key
+        headers["X-Principal"] = principal
         return requests.post(
             gw + "/api/lora/upload",
             headers=headers,
             data={"model": model, "adapter_id": adapter_id,
-                  "overwrite": "true" if overwrite else "false"},
+                  "overwrite": "true" if overwrite else "false",
+                  "owner": principal, "visibility": visibility},
             files={
                 "file": (file.filename or "lora_weights.safetensors",
                          file_data, file.content_type or "application/octet-stream"),
@@ -2526,10 +2533,15 @@ async def tts_gateway_lora_delete(adapter_id: str):
     """删除网关 VoxCPM2 LoRA adapter；需要网关 admin key。"""
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", adapter_id or ""):
         raise HTTPException(status_code=400, detail="adapter_id 非法")
-    gw, key = _lora_gateway()
+    gw, key, write_key, principal, visibility = _lora_gateway()
+    if not write_key:
+        raise HTTPException(status_code=503,
+                            detail="VoiceHub 未配置 VOICEHUB_LORA_WRITE_KEY")
 
     def _delete():
         headers = {"X-Api-Key": key} if key else {}
+        headers["X-LoRA-Key"] = write_key
+        headers["X-Principal"] = principal
         return requests.delete(gw + "/api/lora/" + adapter_id,
                                headers=headers, timeout=30)
 
