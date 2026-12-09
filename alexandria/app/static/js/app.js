@@ -6471,14 +6471,73 @@
         // Clean up legacy localStorage
         localStorage.removeItem('alexandria-dsb-form');
 
+        let DSB_PROJECTS = [];
+
+        function dsbProjectCategory(name) {
+            const n = String(name || '').toLowerCase();
+            if (n.startsWith('csemotions_')) return 'CSEMOTIONS';
+            if (n.startsWith('aishell3_')) return 'AISHELL-3';
+            return '自建 / 其他';
+        }
+
+        function dsbRenderProjectSelect(selectedName) {
+            const select = document.getElementById('dsb-project-select');
+            const catSel = document.getElementById('dsb-project-category');
+            if (!select) return;
+            const category = catSel ? catSel.value : '';
+            const filtered = category
+                ? DSB_PROJECTS.filter(p => dsbProjectCategory(p.name) === category)
+                : DSB_PROJECTS.slice();
+            const selected = selectedName || select.value || '';
+            let html = '<option value="">-- 选择项目 --</option>';
+            if (selected && !filtered.some(p => p.name === selected)) {
+                const cur = DSB_PROJECTS.find(p => p.name === selected);
+                if (cur) {
+                    html += '<optgroup label="当前项目"><option value="' +
+                        escapeHtml(cur.name) + '">' + escapeHtml(cur.name) +
+                        '（已完成 ' + cur.done_count + '/' + cur.sample_count + '）</option></optgroup>';
+                }
+            }
+            const groups = {};
+            filtered.forEach(p => {
+                const cat = dsbProjectCategory(p.name);
+                (groups[cat] = groups[cat] || []).push(p);
+            });
+            Object.keys(groups).sort((a, b) => a.localeCompare(b, 'zh-CN')).forEach(cat => {
+                html += '<optgroup label="' + escapeHtml(cat) + '">';
+                groups[cat].forEach(p => {
+                    html += '<option value="' + escapeHtml(p.name) + '">' +
+                        escapeHtml(p.name) + '（已完成 ' + p.done_count + '/' +
+                        p.sample_count + '）</option>';
+                });
+                html += '</optgroup>';
+            });
+            select.innerHTML = html;
+            if (selected) select.value = selected;
+        }
+
+        window.dsbApplyProjectCategory = function () {
+            dsbRenderProjectSelect(document.getElementById('dsb-project-select').value);
+        };
+
         async function dsbLoadProjects(selectName) {
             try {
                 const projects = await API.get('/api/dataset_builder/list');
-                const select = document.getElementById('dsb-project-select');
-                select.innerHTML = '<option value="">-- 选择项目 --</option>' +
-                    projects.map(p => `<option value="${p.name}">${p.name}（已完成 ${p.done_count}/${p.sample_count}）</option>`).join('');
+                DSB_PROJECTS = projects;
+                const catSel = document.getElementById('dsb-project-category');
+                if (catSel) {
+                    const currentCat = catSel.value;
+                    const cats = Array.from(new Set(projects.map(p => dsbProjectCategory(p.name))))
+                        .sort((a, b) => a.localeCompare(b, 'zh-CN'));
+                    catSel.innerHTML = '<option value="">全部分类</option>' +
+                        cats.map(c => '<option value="' + escapeHtml(c) + '">' +
+                            escapeHtml(c) + '</option>').join('');
+                    catSel.value = cats.includes(currentCat) ? currentCat : '';
+                }
+                const current = selectName ||
+                    (document.getElementById('dsb-project-select') || {}).value || '';
+                dsbRenderProjectSelect(current);
                 if (selectName) {
-                    select.value = selectName;
                     dsbOnProjectChange();
                 }
             } catch (e) { console.error('Failed to load projects:', e); }

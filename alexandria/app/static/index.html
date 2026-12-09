@@ -1382,7 +1382,12 @@
                 </div>
                 <div class="card-body">
                     <!-- Project Selector -->
-                    <div class="d-flex align-items-center gap-2 mb-3">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                        <select class="form-select form-select-sm" id="dsb-project-category"
+                                style="max-width: 160px;" onchange="dsbApplyProjectCategory()"
+                                title="按数据集分类筛选项目">
+                            <option value="">全部分类</option>
+                        </select>
                         <select class="form-select" id="dsb-project-select" style="max-width: 320px;" onchange="dsbOnProjectChange()">
                             <option value="">-- 选择项目 --</option>
                         </select>
