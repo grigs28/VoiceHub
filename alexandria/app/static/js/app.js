@@ -2871,10 +2871,12 @@
         function vhUpdateRenderProgress(st) {
             const el = document.getElementById('vh-render-progress');
             if (!el) return;
-            const logs = st && st.logs ? st.logs : [];
-            const last = logs.length ? logs[logs.length - 1] : '';
-            if (st && st.running) el.textContent = last || '后台渲染中…';
-            else if (last && /complete|错误|Error/i.test(last)) el.textContent = last;
+            if (!st || !st.running) {
+                el.textContent = '';
+                return;
+            }
+            const logs = st.logs || [];
+            el.textContent = logs.length ? logs[logs.length - 1] : '后台渲染中…';
         }
 
         function vhStartRenderPoll() {
