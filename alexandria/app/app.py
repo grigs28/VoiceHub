@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.95"
+APP_VERSION = "0.2.96"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2423,6 +2423,7 @@ async def tts_gateway_models():
                 "id": mid,
                 "desc": desc,
                 "design": bool(info.get("design")),
+                "capabilities": info.get("capabilities") or {},
                 "sample_rate": info.get("sample_rate") or 24000,
                 "configured": info.get("configured", 0) or 0,
                 "running": info.get("running", 0) or 0,

@@ -2406,7 +2406,7 @@ sudo update-ca-certificates</pre>
     </div>
     <script src="/static/i18n-zh.js"></script>
     <div class="modal fade" id="voiceEditModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="ve-title">编辑角色音色</h5>
@@ -2414,11 +2414,16 @@ sudo update-ca-certificates</pre>
                 </div>
                 <div class="modal-body">
                     <input type="hidden" id="ve-name">
+                    <div class="vh-voice-type-help">
+                        <div><strong>预置音色（Qwen）</strong>：读每段正文，不需要参考文本；只有 Qwen 模型有预置音色。</div>
+                        <div><strong>音色设计</strong>：读每段正文 + 音色描述，不需要参考文本。</div>
+                        <div><strong>声音克隆</strong>：读每段正文；需要参考音频 + 逐字对应的参考文本。</div>
+                    </div>
                     <div class="row g-3">
                         <div class="col-md-4">
                             <label class="form-label">类型</label>
                             <select class="form-select form-select-sm" id="ve-type" onchange="vhVoiceEditTypeChange()">
-                                <option value="custom">自定义音色</option>
+                                <option value="custom">预置音色（Qwen）</option>
                                 <option value="clone">声音克隆</option>
                                 <option value="design">音色设计</option>
                                 <option value="builtin_lora">内置音色</option>
@@ -2445,7 +2450,7 @@ sudo update-ca-certificates</pre>
                             <select class="form-select form-select-sm" id="ve-model"></select>
                         </div>
                         <div class="col-md-8 d-flex align-items-end">
-                            <div class="form-text mb-1">该角色普通正文使用的模型；回名、字典命中仍按各自模型。</div>
+                            <div class="vh-voice-help mb-1" id="ve-model-hint">该角色普通正文使用的模型；回名、字典命中仍按各自模型。</div>
                         </div>
                     </div>
                     <div class="mt-2 d-none" id="ve-alias-new-row">
@@ -2457,7 +2462,7 @@ sudo update-ca-certificates</pre>
                             <button class="btn btn-primary" type="button" onclick="vhConfirmAddAlias()">添加</button>
                             <button class="btn btn-outline-secondary" type="button" onclick="vhCancelAddAlias()">取消</button>
                         </div>
-                        <div class="form-text">保存时会把当前角色配置复制给新名称，并把当前角色指向它。</div>
+                        <div class="vh-voice-help">保存时会把当前角色配置复制给新名称，并把当前角色指向它。</div>
                     </div>
                     <div class="row g-2 mt-1">
                         <div class="col-md-6">
@@ -2473,11 +2478,11 @@ sudo update-ca-certificates</pre>
                             <label class="form-label" for="ve-duo-gain">第二人音量 dB</label>
                             <input type="number" class="form-control form-control-sm" id="ve-duo-gain" value="-1.5" min="-12" max="6" step="0.5">
                         </div>
-                        <div class="form-text">填两个角色名后，该角色每次渲染会用两个音色各合成一遍，再按延迟和音量混合。留空则按普通单人音色处理。</div>
+                        <div class="vh-voice-help col-12">填两个角色名后，该角色每次渲染会用两个音色各合成一遍，再按延迟和音量混合。留空则按普通单人音色处理。</div>
                     </div>
                     <div class="mt-3">
-                        <label class="form-label">角色风格</label>
-                        <input type="text" class="form-control form-control-sm" id="ve-style"
+                        <label class="form-label vh-voice-label-white" for="ve-style">角色风格</label>
+                        <input type="text" class="form-control form-control-sm vh-voice-white-input" id="ve-style"
                                placeholder="例如：青年男声，沉稳克制，语速稍缓">
                     </div>
                     <div class="row g-2 mt-1" id="ve-clone-group">
@@ -2512,7 +2517,7 @@ sudo update-ca-certificates</pre>
                         <label class="form-label">LoRA 适配器 ID</label>
                         <input type="text" class="form-control form-control-sm" id="ve-adapter">
                     </div>
-                    <div class="form-text mt-2" id="ve-note"></div>
+                    <div class="vh-voice-help mt-2" id="ve-note"></div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-primary me-auto" id="ve-regenerate" onclick="vhRegenerateVoice()">重新生成音色</button>

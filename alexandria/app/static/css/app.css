@@ -2899,3 +2899,29 @@
     border-color: rgba(0, 0, 0, 0.25);
 }
 .vh-dict-cyan { background: #14b8a6; }
+
+/* 编辑角色音色：类型说明与高对比度帮助文字 */
+.vh-voice-type-help {
+    font-size: 13px;
+    line-height: 1.75;
+    color: #e6efec;
+    margin: 0 0 12px;
+}
+.vh-voice-type-help strong {
+    color: var(--teal);
+    font-weight: 600;
+}
+.vh-voice-help {
+    font-size: 13px;
+    line-height: 1.65;
+    color: #dce8e4;
+}
+.vh-voice-label-white {
+    color: #fff;
+}
+.vh-voice-white-input {
+    color: #fff;
+}
+.vh-voice-white-input::placeholder {
+    color: #b7c6c1;
+}
