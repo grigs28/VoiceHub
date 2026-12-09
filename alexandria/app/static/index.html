@@ -2548,6 +2548,23 @@ sudo update-ca-certificates</pre>
                                list="ve-lora-adapters" placeholder="例如：fdspeech">
                         <datalist id="ve-lora-adapters"></datalist>
                         <div class="vh-voice-help" id="ve-lora-hint">LoRA 音色只支持 VoxCPM2 adapter；从网关读取。</div>
+                        <div class="row g-2 mt-1">
+                            <div class="col-md-5">
+                                <input type="file" id="ve-lora-file" accept=".safetensors"
+                                       class="form-control form-control-sm" title="lora_weights.safetensors">
+                            </div>
+                            <div class="col-md-5">
+                                <input type="file" id="ve-lora-config" accept=".json"
+                                       class="form-control form-control-sm" title="lora_config.json">
+                            </div>
+                            <div class="col-md-2 d-flex gap-1">
+                                <button class="btn btn-sm btn-outline-primary" type="button"
+                                        onclick="vhUploadLoraAdapter()">上传</button>
+                                <button class="btn btn-sm btn-outline-danger" type="button"
+                                        onclick="vhDeleteLoraAdapter()">删除</button>
+                            </div>
+                        </div>
+                        <div class="vh-voice-help mt-1" id="ve-lora-upload-status"></div>
                     </div>
                     <div class="vh-voice-help mt-2" id="ve-note"></div>
         </div>

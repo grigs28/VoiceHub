@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.3"
+APP_VERSION = "0.3.4"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2464,6 +2464,83 @@ async def tts_gateway_lora(model: str = "voxcpm2"):
     except Exception as e:  # noqa: BLE001
         return {"adapters": [], "error": f"连接网关失败：{e}"}
     return data
+
+
+def _lora_gateway():
+    config = _load_json_file(CONFIG_PATH, {}) or {}
+    tts = config.get("tts", {}) if isinstance(config, dict) else {}
+    gw = (tts.get("gateway_url")
+          or os.environ.get("VOICEHUB_TTS_GATEWAY_URL",
+                            "http://192.168.0.70:5576")).rstrip("/")
+    key = (tts.get("gateway_key")
+           or os.environ.get("VOICEHUB_TTS_GATEWAY_KEY", "")).strip()
+    return gw, key
+
+
+@app.post("/api/tts/lora/upload")
+async def tts_gateway_lora_upload(
+        model: str = Form("voxcpm2"),
+        adapter_id: str = Form(...),
+        overwrite: bool = Form(False),
+        file: UploadFile = File(...),
+        config: UploadFile = File(...)):
+    """把 VoxCPM2 LoRA adapter 透传给网关；需要网关 admin key。"""
+    adapter_id = (adapter_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", adapter_id):
+        raise HTTPException(status_code=400, detail="adapter_id 只能包含字母数字._-，1~64 字符")
+    file_data = await file.read()
+    config_data = await config.read()
+    if len(file_data) > 512 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="adapter 不能超过 512MB")
+    if len(config_data) > 1024 * 1024:
+        raise HTTPException(status_code=400, detail="config 不能超过 1MB")
+    gw, key = _lora_gateway()
+
+    def _post():
+        headers = {"X-Api-Key": key} if key else {}
+        return requests.post(
+            gw + "/api/lora/upload",
+            headers=headers,
+            data={"model": model, "adapter_id": adapter_id,
+                  "overwrite": "true" if overwrite else "false"},
+            files={
+                "file": (file.filename or "lora_weights.safetensors",
+                         file_data, file.content_type or "application/octet-stream"),
+                "config": (config.filename or "lora_config.json",
+                           config_data, config.content_type or "application/json"),
+            },
+            timeout=600)
+
+    try:
+        r = await asyncio.to_thread(_post)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=f"网关不可达：{e}")
+    if r.status_code >= 400:
+        raise HTTPException(status_code=r.status_code, detail=r.text[:500])
+    _log_event("voice_config", f"上传 LoRA adapter：{adapter_id}")
+    return r.json()
+
+
+@app.delete("/api/tts/lora/{adapter_id}")
+async def tts_gateway_lora_delete(adapter_id: str):
+    """删除网关 VoxCPM2 LoRA adapter；需要网关 admin key。"""
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", adapter_id or ""):
+        raise HTTPException(status_code=400, detail="adapter_id 非法")
+    gw, key = _lora_gateway()
+
+    def _delete():
+        headers = {"X-Api-Key": key} if key else {}
+        return requests.delete(gw + "/api/lora/" + adapter_id,
+                               headers=headers, timeout=30)
+
+    try:
+        r = await asyncio.to_thread(_delete)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=f"网关不可达：{e}")
+    if r.status_code >= 400:
+        raise HTTPException(status_code=r.status_code, detail=r.text[:500])
+    _log_event("voice_config", f"删除 LoRA adapter：{adapter_id}")
+    return r.json()
 
 
 class TtsCompareRequest(BaseModel):

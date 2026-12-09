@@ -2957,6 +2957,76 @@
             }
         }
 
+        window.vhUploadLoraAdapter = async function () {
+            const idEl = document.getElementById('ve-adapter');
+            const fileEl = document.getElementById('ve-lora-file');
+            const configEl = document.getElementById('ve-lora-config');
+            const status = document.getElementById('ve-lora-upload-status');
+            const adapterId = idEl ? idEl.value.trim() : '';
+            const file = fileEl && fileEl.files && fileEl.files[0];
+            const config = configEl && configEl.files && configEl.files[0];
+            if (!adapterId) {
+                showToast('先填写 adapter_id', 'warning');
+                return;
+            }
+            if (!file || !config) {
+                showToast('需要 .safetensors 和 lora_config.json 两个文件', 'warning');
+                return;
+            }
+            const form = new FormData();
+            form.append('model', 'voxcpm2');
+            form.append('adapter_id', adapterId);
+            form.append('overwrite', 'false');
+            form.append('file', file);
+            form.append('config', config);
+            if (status) status.textContent = '上传中…';
+            try {
+                const res = await fetch('/api/tts/lora/upload', {method: 'POST', body: form});
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    const detail = typeof data.detail === 'string'
+                        ? data.detail : JSON.stringify(data.detail || data);
+                    throw new Error(detail || ('HTTP ' + res.status));
+                }
+                if (status) status.textContent = '已上传：' + (data.id || adapterId);
+                showToast('LoRA adapter 已上传', 'success');
+                vhLoadLoraAdapters();
+            } catch (e) {
+                if (status) status.textContent = '上传失败：' + (e.message || String(e));
+                showToast('上传失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
+        window.vhDeleteLoraAdapter = async function () {
+            const idEl = document.getElementById('ve-adapter');
+            const status = document.getElementById('ve-lora-upload-status');
+            const adapterId = idEl ? idEl.value.trim() : '';
+            if (!adapterId) {
+                showToast('先填写 adapter_id', 'warning');
+                return;
+            }
+            if (!await showConfirm('删除 LoRA adapter「' + adapterId +
+                    '」？正在使用的 adapter 不能删。')) return;
+            if (status) status.textContent = '删除中…';
+            try {
+                const res = await fetch('/api/tts/lora/' +
+                    encodeURIComponent(adapterId), {method: 'DELETE'});
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    const detail = typeof data.detail === 'string'
+                        ? data.detail : JSON.stringify(data.detail || data);
+                    throw new Error(detail || ('HTTP ' + res.status));
+                }
+                if (status) status.textContent = '已删除：' + adapterId;
+                showToast('LoRA adapter 已删除', 'success');
+                if (idEl && idEl.value.trim() === adapterId) idEl.value = '';
+                vhLoadLoraAdapters();
+            } catch (e) {
+                if (status) status.textContent = '删除失败：' + (e.message || String(e));
+                showToast('删除失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
         async function vhPopulateVoiceModelSelect(current, type) {
             const sel = document.getElementById('ve-model');
             if (!sel) return;
