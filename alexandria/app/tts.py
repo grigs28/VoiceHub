@@ -1100,8 +1100,10 @@ class TTSEngine:
         import hashlib
         with open(ref, "rb") as f:
             raw = f.read()
-        key = hashlib.sha256(raw).hexdigest()
         target = (model or self._gateway_model).strip() or self._gateway_model
+        # 同一参考音在不同模型下要分别注册，voice_id 不能跨模型复用
+        text_digest = hashlib.sha256(ref_text.encode("utf-8")).hexdigest()[:16]
+        key = f"clone:{target}:{hashlib.sha256(raw).hexdigest()}:{text_digest}"
         with self._gateway_voice_lock:
             cached = self._gateway_voice_ids.get(key)
             if cached:

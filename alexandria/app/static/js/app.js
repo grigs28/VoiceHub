@@ -1630,6 +1630,7 @@
         let VH_EDIT_PREVIEW_TEXT = '';
         let VH_EDIT_PREVIEW_SAVED = false;
         let VH_EDIT_SPEAK_PATH = '';
+        let VH_EDIT_MODEL_ORDER = [];
 
         function vhVoiceEditTypeChange(initialModels) {
             const type = document.getElementById('ve-type').value;
@@ -2109,6 +2110,10 @@
             const models = vhVoiceModelSelected();
             const delayEl = document.getElementById('ve-model-delay');
             const gainEl = document.getElementById('ve-model-gain');
+            let previewDelay = parseInt(delayEl ? delayEl.value : '100', 10);
+            if (!Number.isFinite(previewDelay)) previewDelay = 100;
+            let previewGain = parseFloat(gainEl ? gainEl.value : '-1.5');
+            if (!Number.isFinite(previewGain)) previewGain = -1.5;
             const idle = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.disabled = true;
@@ -2117,9 +2122,8 @@
             try {
                 const r = await API.post('/api/voice_clone_preview', {
                     name, text, ref_audio: refAudio, ref_text: refText, model,
-                    models,
-                    model_delay_ms: parseInt(delayEl ? delayEl.value : '100', 10) || 100,
-                    model_gain_db: parseFloat(gainEl ? gainEl.value : '-1.5')
+                    models, model_delay_ms: previewDelay,
+                    model_gain_db: previewGain
                 });
                 if (VH_EDIT_SPEAK_PATH) {
                     const old = VH_EDIT_SPEAK_PATH;
