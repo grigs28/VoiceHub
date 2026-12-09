@@ -43,6 +43,7 @@ from math import ceil
 # Import ProjectManager
 from project import ProjectManager
 from tts import TTSEngine
+import pronunciation as pronunciation_lib
 from default_prompts import load_default_prompts
 from review_prompts import load_review_prompts
 from persona_prompts import load_persona_prompts
@@ -64,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.85"
+APP_VERSION = "0.2.86"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1183,6 +1184,8 @@ class TTSConfig(BaseModel):
     gateway_url: str = "http://192.168.0.70:5576"
     gateway_key: str = ""
     model: str = "cosyvoice3"
+    title_model: str = ""   # 回名分段使用；空 = 跟随 model
+    dict_model: str = ""    # 字典命中正文使用；空 = 跟随 model
     design_model: str = ""  # 目标模型不支持设计时，用于生成参考音色的模型
     persona_batch_size: int = 10  # 角色音色设计/预览的分批数量
     device: str = "auto"  # local mode: "auto", "cuda:0", "cpu", etc.
@@ -2321,6 +2324,12 @@ async def save_config(config: AppConfig):
 
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+    old_tts = (old.get("tts") or {})
+    new_tts = (data.get("tts") or {})
+    model_changed = any((old_tts.get(k) or "") != (new_tts.get(k) or "")
+                        for k in ("model", "title_model", "dict_model"))
+    if model_changed and not process_state["audio"].get("running"):
+        project_manager.clear_dict_marks()
     # Reset engine so it picks up new TTS settings on next use.
     # 音频渲染进行中不重置，避免在途分段切换模型/被网关卸载打断。
     if process_state["audio"].get("running"):
@@ -4434,6 +4443,7 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
             status = old_chunk.get("status", "pending")
             audio_path = old_chunk.get("audio_path")
             qc = old_chunk.get("qc")
+            dict_fields = {k: old_chunk[k] for k in _DICT_FIELDS if k in old_chunk}
             kept_ids.add(old_chunk.get("id"))
         else:
             if old_chunk:
@@ -4441,6 +4451,7 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
             status = "pending"
             audio_path = None
             qc = None
+            dict_fields = {}
 
         entry = {
             "id": old_chunk.get("id") if old_chunk else None,
@@ -4455,6 +4466,7 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
         }
         if qc:
             entry["qc"] = qc
+        entry.update(dict_fields)
         if locked:
             entry["locked"] = True
         if pause_after is not None:
@@ -5186,6 +5198,63 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
     background_tasks.add_task(task)
     return {"status": "started", "batch_seed": batch_seed, "batch_size": batch_size, "total_chunks": total}
 
+_DICT_FIELDS = ("dict_hit", "dict_color", "dict_count", "dict_model",
+                "dict_entries", "dict_checked_at")
+_PINYIN_MODELS = {"indextts2-5", "indextts2", "moss15", "moss15-8b",
+                  "fish-s2-pro", "voxcpm2"}
+
+
+@app.post("/api/pronunciation/check_all")
+async def pronunciation_check_all():
+    """全书字典检查：只标记，不生成音频。"""
+    state = process_state["audio"]
+    if state.get("running") or state.get("starting"):
+        raise HTTPException(status_code=400, detail="音频任务运行中，请稍后")
+    if process_state["qc"].get("running"):
+        raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
+
+    chunks = project_manager.load_chunks()
+    if not chunks:
+        raise HTTPException(status_code=400, detail="没有分段")
+    tts_cfg = project_manager._load_tts_config()
+    entries = pronunciation_lib.merged_entries(
+        project_manager.data_dir, project_manager.novel_dir())
+    index = pronunciation_lib.build_index(entries)
+    stats = {"total": len(chunks), "hit_chunks": 0, "red": 0, "orange": 0,
+             "cyan": 0, "no_hit": 0}
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    for chunk in chunks:
+        text = str(chunk.get("text") or "")
+        matches = pronunciation_lib.resolve_index(text, index) if text else []
+        if not matches:
+            stats["no_hit"] += 1
+            for key in _DICT_FIELDS:
+                chunk.pop(key, None)
+            continue
+        title = project_manager.is_title_chunk(chunk)
+        model = project_manager.routing_model(chunk, tts_cfg, is_dict_hit=True)
+        _tts_text, _mode, applied = pronunciation_lib.render(text, matches, model)
+        if title and model not in _PINYIN_MODELS:
+            color = "red"
+        elif applied > 0:
+            color = "cyan"
+        else:
+            color = "orange"
+        chunk["dict_hit"] = True
+        chunk["dict_color"] = color
+        chunk["dict_count"] = len(matches)
+        chunk["dict_model"] = model
+        chunk["dict_entries"] = [m.get("text") or "" for m in matches[:8]]
+        chunk["dict_checked_at"] = now
+        stats[color] += 1
+        stats["hit_chunks"] += 1
+
+    project_manager.save_chunks(chunks)
+    _log_event("audio", f"字典检查：命中 {stats['hit_chunks']} 段 "
+                        f"(红 {stats['red']} / 橙 {stats['orange']} / 青 {stats['cyan']})")
+    return {"status": "ok", **stats}
+
+
 @app.post("/api/generate_all")
 async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: BackgroundTasks):
     """全后台渲染：一次请求跑完所有选中章节/模型，前端只负责看进度和停止。"""
@@ -5250,6 +5319,8 @@ async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: B
         totals = {"completed": 0, "failed": 0, "cancelled": 0}
         try:
             current = project_manager.load_chunks()
+            tts_cfg = project_manager._load_tts_config()
+            default_model = str(tts_cfg.get("model") or "cosyvoice3").strip()
             override = {}
             default = {}
             for i in indices:
@@ -5258,8 +5329,8 @@ async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: B
                 chunk = current[i]
                 if chunk.get("locked") or not str(chunk.get("text") or "").strip():
                     continue
-                model = (chunk.get("model") or "").strip()
-                if model:
+                model = project_manager.effective_model(chunk, tts_cfg)
+                if model != default_model:
                     override.setdefault(model, []).append(i)
                 else:
                     chapter = chunk.get("chapter")

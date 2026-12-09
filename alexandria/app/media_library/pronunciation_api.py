@@ -159,6 +159,7 @@ def create_pronunciation_router(manager) -> APIRouter:
         entry = _clean_entry(payload, "system", existing)
         action = _upsert(entries, entry)
         pron.save_system(data_dir(), entries)
+        manager.clear_dict_marks()
         return {"ok": True, "action": action, "entry": entry}
 
     @router.post("/api/pronunciation/system/delete")
@@ -167,6 +168,7 @@ def create_pronunciation_router(manager) -> APIRouter:
         entries = [e for e in pron.load_system(data_dir())
                    if e.get("id") not in ids and e.get("text") not in ids]
         pron.save_system(data_dir(), entries)
+        manager.clear_dict_marks()
         return {"ok": True, "remaining": len(entries)}
 
     @router.post("/api/pronunciation/system/import")
@@ -184,6 +186,7 @@ def create_pronunciation_router(manager) -> APIRouter:
             else:
                 updated += 1
         pron.save_system(data_dir(), entries)
+        manager.clear_dict_marks()
         return {"ok": True, "created": created, "updated": updated,
                 "skipped": skipped, "total": len(entries)}
 
@@ -213,6 +216,7 @@ def create_pronunciation_router(manager) -> APIRouter:
         entry = _clean_entry(payload, "project", existing)
         action = _upsert(entries, entry)
         pron.save_project(novel_dir(), entries)
+        manager.clear_dict_marks()
         return {"ok": True, "action": action, "entry": entry}
 
     @router.post("/api/pronunciation/project/delete")
@@ -221,6 +225,7 @@ def create_pronunciation_router(manager) -> APIRouter:
         entries = [e for e in pron.load_project(novel_dir())
                    if e.get("id") not in ids and e.get("text") not in ids]
         pron.save_project(novel_dir(), entries)
+        manager.clear_dict_marks()
         return {"ok": True, "remaining": len(entries)}
 
     @router.post("/api/pronunciation/project/import")
@@ -238,6 +243,7 @@ def create_pronunciation_router(manager) -> APIRouter:
             else:
                 updated += 1
         pron.save_project(novel_dir(), entries)
+        manager.clear_dict_marks()
         return {"ok": True, "created": created, "updated": updated,
                 "skipped": skipped, "total": len(entries)}
 
@@ -252,6 +258,7 @@ def create_pronunciation_router(manager) -> APIRouter:
             else:
                 updated += 1
         pron.save_project(novel_dir(), entries)
+        manager.clear_dict_marks()
         return {"ok": True, "created": created, "updated": updated,
                 "total": len(entries)}
 

@@ -2843,3 +2843,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* STEP 05 字典命中徽章 */
+.vh-dict-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #fff;
+    vertical-align: 1px;
+}
+.vh-dict-red { background: #dc3545; }
+.vh-dict-orange { background: #fd7e14; }
+.vh-dict-cyan { background: #0d9488; }

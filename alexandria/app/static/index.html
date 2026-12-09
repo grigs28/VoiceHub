@@ -1828,6 +1828,20 @@
                         onchange="vhQuickSetDesignModel(this.value)"></select>
                 <div class="form-text">设计阶段使用；留空跟随 TTS 模型</div>
             </div>
+            <div class="mb-3">
+                <label class="form-label">回名模型</label>
+                <select class="form-select form-select-sm" id="vh-quick-title-model"
+                        title="回名分段使用的模型；留空跟随全局 TTS 模型"
+                        onchange="vhQuickSetTitleModel(this.value)"></select>
+                <div class="form-text">只影响回名分段；留空跟随全局 TTS 模型</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">字典模型</label>
+                <select class="form-select form-select-sm" id="vh-quick-dict-model"
+                        title="字典检查标记的正文使用；建议选带「拼」的模型"
+                        onchange="vhQuickSetDictModel(this.value)"></select>
+                <div class="form-text">字典检查标记的正文使用；建议选带「拼」的模型</div>
+            </div>
             <div class="mb-3" id="vh-quick-batch-wrap">
                 <label class="form-label">每批角色数</label>
                 <input class="form-control form-control-sm" id="vh-quick-persona-batch"

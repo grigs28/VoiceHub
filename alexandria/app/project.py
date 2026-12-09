@@ -24,6 +24,10 @@ import pronunciation as pronunciation_lib
 
 MAX_CHUNK_CHARS = 500
 
+_TITLE_RE = re.compile(r"^[。，]第[一二三四五六七八九十百零〇两0-9]+回[。.：:]")
+_DICT_FIELDS = ("dict_hit", "dict_color", "dict_count", "dict_model",
+                "dict_entries", "dict_checked_at")
+
 def get_speaker(entry):
     """Get speaker from entry, checking both 'speaker' and 'type' fields."""
     return entry.get("speaker") or entry.get("type") or ""
@@ -149,6 +153,42 @@ class ProjectManager:
             return os.path.dirname(os.path.realpath(self.chunks_path))
         except OSError:
             return self.root_dir
+
+    def is_title_chunk(self, chunk):
+        return bool(_TITLE_RE.match(str((chunk or {}).get("text") or "").strip()))
+
+    def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):
+        """按分段类别选模型：回名 > 字典命中正文 > 手动/全局。"""
+        cfg = tts_cfg if isinstance(tts_cfg, dict) else self._load_tts_config()
+        title_model = str(cfg.get("title_model") or "").strip()
+        dict_model = str(cfg.get("dict_model") or "").strip()
+        default = str(cfg.get("model") or "cosyvoice3").strip()
+        chunk_model = str((chunk or {}).get("model") or "").strip()
+        if self.is_title_chunk(chunk):
+            # 回名永远用回名模型（空则回名分段自己的模型/全局），不落到字典模型
+            return title_model or chunk_model or default
+        hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
+        if hit and dict_model:
+            return dict_model
+        return chunk_model or default
+
+    def effective_model(self, chunk, tts_cfg=None):
+        return self.routing_model(chunk, tts_cfg)
+
+    def clear_dict_marks(self):
+        chunks = self.load_chunks()
+        changed = 0
+        for chunk in chunks:
+            removed = False
+            for key in _DICT_FIELDS:
+                if key in chunk:
+                    chunk.pop(key, None)
+                    removed = True
+            if removed:
+                changed += 1
+        if changed:
+            self.save_chunks(chunks)
+        return changed
 
     def get_engine(self):
         if self.engine:
@@ -365,6 +405,8 @@ class ProjectManager:
                     chunk.pop("model", None)
                 chunk["status"] = "pending"
                 chunk.pop("qc", None)
+                for key in _DICT_FIELDS:
+                    chunk.pop(key, None)
 
             # 内部状态更新（重置/重新生成）
             if "status" in data and data["status"]:
@@ -394,6 +436,8 @@ class ProjectManager:
             if "text" in data or "instruct" in data or "speaker" in data:
                 chunk["status"] = "pending"
                 chunk.pop("qc", None)
+                for key in _DICT_FIELDS:
+                    chunk.pop(key, None)
 
             self.save_chunks(chunks)
             return chunk
@@ -458,10 +502,10 @@ class ProjectManager:
                 print(f"Chunk {index}: model override = {model_override}")
 
             # 发音词典：按目标模型生成 tts_text；网关卡只做透传/转换
+            tts_cfg = self._load_tts_config()
+            target_model = self.effective_model(chunk, tts_cfg)
             tts_text = None
             try:
-                tts_cfg = self._load_tts_config()
-                target_model = (model_override or tts_cfg.get("model") or "cosyvoice3").strip()
                 pron = pronunciation_lib.apply_to_text(
                     self.data_dir, self.novel_dir(), text, target_model)
                 if pron.get("applied"):
@@ -474,7 +518,7 @@ class ProjectManager:
 
             # Pass canonical speaker to the TTS engine so it uses the aliased config
             success = engine.generate_voice(text, instruct, speaker_to_use, voice_config,
-                                            temp_path, model=model_override,
+                                            temp_path, model=target_model,
                                             tts_text=tts_text)
 
             # 停止渲染后，在途请求可能刚返回；丢弃结果，不写音频/状态
@@ -1186,13 +1230,16 @@ class ProjectManager:
 
         print(f"Starting parallel generation of {total} chunks with {max_workers} workers...")
 
-        # 按分段指定的模型分组；网关同一时间只驻留一个模型，
-        # 同组内并行、组间串行，避免并发切模型互相打断。
+        # 按分段实际模型分组（回名模型 / 字典模型 / 手动 / 全局）；
+        # 网关同一时间只驻留一个模型，同组内并行、组间串行。
         from collections import OrderedDict
+        tts_cfg = self._load_tts_config()
+        default_model = str(tts_cfg.get("model") or "cosyvoice3").strip()
         groups = OrderedDict()
         for idx in indices:
-            m = (chunks[idx].get("model") or "").strip() or "__default__"
-            groups.setdefault(m, []).append(idx)
+            m = self.effective_model(chunks[idx], tts_cfg)
+            key = "__default__" if m == default_model else m
+            groups.setdefault(key, []).append(idx)
 
         cancelled = False
         for model, group in groups.items():
@@ -1372,11 +1419,13 @@ class ProjectManager:
         if total == 0:
             return results
 
-        # 有分段指定了模型：批处理无法按模型拆批，退回按模型分组的并行生成，
-        # 避免并发切模型互相打断。
-        if chunks and any((chunks[i].get("model") or "").strip()
+        # 有分段实际模型不同于全局模型（回名/字典/手动覆盖）：
+        # 批处理无法按模型拆批，退回按模型分组的并行生成。
+        tts_cfg = self._load_tts_config()
+        default_model = str(tts_cfg.get("model") or "cosyvoice3").strip()
+        if chunks and any(self.effective_model(chunks[i], tts_cfg) != default_model
                           for i in indices if 0 <= i < len(chunks)):
-            print("Per-chunk model overrides present; using grouped parallel generation")
+            print("Effective model overrides present; using grouped parallel generation")
             return self.generate_chunks_parallel(
                 indices, max_workers=max(1, int(batch_size or 4)),
                 progress_callback=progress_callback, cancel_check=cancel_check,

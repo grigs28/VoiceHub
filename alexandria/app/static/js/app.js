@@ -204,6 +204,8 @@
         let VH_PENDING_TTS_MODE = '';
         let VH_TTS_CURRENT_MODEL = '';
         let VH_TTS_CURRENT_MODE = '';
+        let VH_TTS_TITLE_MODEL = '';
+        let VH_TTS_DICT_MODEL = '';
 
         window.vhUpdateQuickDesignVisibility = function () {
             const quick = document.getElementById('vh-quick-tts-model');
@@ -307,6 +309,21 @@
                 };
                 fillDesignSelect(document.getElementById('tts-design-model'));
                 fillDesignSelect(document.getElementById('vh-quick-design-model'));
+                const pinyinSet = new Set([
+                    'indextts2-5', 'indextts2', 'moss15', 'moss15-8b',
+                    'fish-s2-pro', 'voxcpm2'
+                ]);
+                const fillRouting = (id, wanted) => {
+                    const select = document.getElementById(id);
+                    if (!select) return;
+                    select.innerHTML = '<option value="">跟随全局 TTS 模型</option>' +
+                        models.map(m => '<option value="' + escapeHtml(m.id) + '">' +
+                            (pinyinSet.has(m.id) ? '拼 ' : '') +
+                            escapeHtml(labels[m.id] || m.id) + '</option>').join('');
+                    select.value = (wanted && models.some(m => m.id === wanted)) ? wanted : '';
+                };
+                fillRouting('vh-quick-title-model', VH_TTS_TITLE_MODEL);
+                fillRouting('vh-quick-dict-model', VH_TTS_DICT_MODEL);
                 VH_PENDING_DESIGN_MODEL = '';
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
@@ -368,7 +385,56 @@
             if (!el) return;
             bootstrap.Offcanvas.getOrCreateInstance(el).show();
             vhLoadTtsModels();
+            vhLoadRoutingModelSettings();
             vhUpdateTtsSummary();
+        };
+
+        async function vhLoadRoutingModelSettings() {
+            try {
+                const cfg = await API.get('/api/config');
+                const tts = (cfg && cfg.tts) || {};
+                VH_TTS_TITLE_MODEL = tts.title_model || '';
+                VH_TTS_DICT_MODEL = tts.dict_model || '';
+            } catch (e) { /* keep current */ }
+            const titleSel = document.getElementById('vh-quick-title-model');
+            const dictSel = document.getElementById('vh-quick-dict-model');
+            if (titleSel) titleSel.value = VH_TTS_TITLE_MODEL;
+            if (dictSel) dictSel.value = VH_TTS_DICT_MODEL;
+        }
+
+        window.vhQuickSetTitleModel = async function (value) {
+            try {
+                const cfg = await API.get('/api/config');
+                cfg.tts = cfg.tts || {};
+                cfg.tts.title_model = value || '';
+                await API.post('/api/config', cfg);
+                VH_TTS_TITLE_MODEL = value || '';
+                showToast('回名模型：' + (value || '跟随全局') +
+                    '；字典标记已清除，请重新检查', 'success', 6000);
+            } catch (e) {
+                showToast('保存回名模型失败：' + (e.message || e), 'error');
+            }
+        };
+
+        window.vhQuickSetDictModel = async function (value) {
+            try {
+                const cfg = await API.get('/api/config');
+                cfg.tts = cfg.tts || {};
+                cfg.tts.dict_model = value || '';
+                await API.post('/api/config', cfg);
+                VH_TTS_DICT_MODEL = value || '';
+                const pinyin = new Set([
+                    'indextts2-5', 'indextts2', 'moss15', 'moss15-8b',
+                    'fish-s2-pro', 'voxcpm2'
+                ]);
+                const tip = value && !pinyin.has(value)
+                    ? '；非拼音模型，空同音字/生僻字可能仍读不对'
+                    : '';
+                showToast('字典模型：' + (value || '跟随全局') + tip +
+                    '；字典标记已清除，请重新检查', value && !pinyin.has(value) ? 'warning' : 'success', 7000);
+            } catch (e) {
+                showToast('保存字典模型失败：' + (e.message || e), 'error');
+            }
         };
 
         window.vhUpdateTtsSummary = function () {
@@ -867,6 +933,8 @@
                 await API.post('/api/config', config);
                 VH_TTS_CURRENT_MODEL = config.tts.mode === 'gateway' ? config.tts.model : '';
                 VH_TTS_CURRENT_MODE = config.tts.mode;
+                VH_TTS_TITLE_MODEL = (config.tts || {}).title_model || '';
+                VH_TTS_DICT_MODEL = (config.tts || {}).dict_model || '';
                 const quickBatch = document.getElementById('vh-quick-persona-batch');
                 if (quickBatch) quickBatch.value = config.tts.persona_batch_size;
                 const quickWorkers = document.getElementById('vh-quick-parallel-workers');
@@ -2203,6 +2271,18 @@
             'indextts2-5', 'indextts2', 'moss15', 'moss15-8b', 'fish-s2-pro', 'voxcpm2'
         ]);
 
+        function vhDictBadgeHtml(chunk) {
+            if (!chunk || !chunk.dict_hit) return '';
+            const color = ['red', 'orange', 'cyan'].includes(chunk.dict_color)
+                ? chunk.dict_color : 'cyan';
+            const entries = (chunk.dict_entries || []).join('、');
+            const model = chunk.dict_model || '';
+            const tip = '字典命中：' + (entries || ((chunk.dict_count || 0) + ' 个')) +
+                (model ? ' · 模型 ' + model : '');
+            return ' <span class="vh-dict-badge vh-dict-' + color + '" title="' +
+                escapeHtml(tip) + '">字' + (chunk.dict_count || 0) + '</span>';
+        }
+
         function vhChunkModelOptionsHtml(current) {
             const models = (window._chunkModels && window._chunkModels.length)
                 ? window._chunkModels : VH_MODEL_FALLBACK;
@@ -2436,7 +2516,7 @@
                                 ${buildSpeakerSelect(chunk)}
                                 ${typeof chunkVolumeHtml === 'function' ? chunkVolumeHtml(chunk) : ''}
                             </td>
-                            <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}</td>
+                            <td class="small text-muted">${chunk.chapter != null ? ('第 ' + chunk.chapter + ' 章') : '—'}${vhDictBadgeHtml(chunk)}</td>
                             <td><textarea class="form-control form-control-sm chunk-text" rows="2" onchange="updateEditorChunk(${chunk.id}, 'text', this.value)">${escapeHtml(chunk.text)}</textarea></td>
                             <td>
                                 <textarea class="form-control form-control-sm chunk-instruct" rows="2" onchange="updateEditorChunk(${chunk.id}, 'instruct', this.value)" title="Short TTS direction (3-8 words)">${escapeHtml(chunk.instruct || '')}</textarea>
@@ -2757,6 +2837,20 @@
             } catch (e) {
                 showToast("Failed to start generation: " + e.message, 'error');
                 loadChunks(true); // Revert UI with full redraw
+            }
+        };
+
+        window.vhDictCheckAll = async function () {
+            if (!await showConfirm('对全书执行字典检查？只标记，不生成音频。')) return;
+            showToast('字典检查中…', 'info', 5000);
+            try {
+                const r = await API.post('/api/pronunciation/check_all', {});
+                showToast('字典检查完成：命中 ' + r.hit_chunks + ' 段（红 ' +
+                    r.red + ' / 橙 ' + r.orange + ' / 青 ' + r.cyan + '）',
+                    'success', 9000);
+                await loadChunks(true);
+            } catch (e) {
+                showToast('字典检查失败：' + (e.message || String(e)), 'error');
             }
         };
 
@@ -8875,12 +8969,12 @@
                             (function(){try{return localStorage.getItem('voicehub_qc_enabled') !== '0';}catch(e){return true;}})()) ? 'checked' : '') +
                         ' onchange="vhQcSetEnabled(this.checked)">' +
                         '<span class="form-check-label small">生成并检查</span></label>' +
+                        '<button class="btn btn-outline-secondary btn-sm" onclick="vhDictCheckAll()" title="全书检查字典命中，只标记不生成音频">字典检查</button>' +
                         '<button class="btn btn-outline-primary" onclick="vhSaveEditorChunks()" title="保存本章的新增、删除、文本、模型等修改"><i class="fas fa-save me-1"></i>保存</button>' +
                         '<button class="btn btn-outline-warning" onclick="vhResetCurrentChapter()" title="重置当前章节的全部分段音频"><i class="fas fa-rotate-left me-1"></i>重置本章</button>' +
                         '<button class="btn btn-primary" id="btn-play-seq" onclick="vhPlayWithAutoRender()" title="预览已生成音频"><i class="fas fa-play me-1"></i>顺序播放</button>' +
                         '<button class="btn btn-secondary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
                         '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>' +
-                        '<button class="btn btn-outline-secondary" onclick="vhSetTitleModel(\'indextts2\')" title="把所有回名分段的模型设为 IndexTTS2，其余保持默认 Breeze"><i class="fas fa-book-open me-1"></i>回名用 IndexTTS2</button>' +
                         '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
                         '<span id="vh-render-progress" class="small text-muted ms-2" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
                         '</div>';
