@@ -1,6 +1,7 @@
 import os
 import sys
 import gc
+import csv
 import json
 import asyncio
 import shutil
@@ -68,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.12"
+APP_VERSION = "0.3.13"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1370,6 +1371,18 @@ class DatasetBuilderUpdateMetaRequest(BaseModel):
 class DatasetBuilderUpdateRowsRequest(BaseModel):
     name: str
     rows: List[dict]  # [{emotion, text, seed}]
+
+
+class DatasetImportScanRequest(BaseModel):
+    name: str
+    root: str
+    metadata_file: Optional[str] = None
+    speaker: Optional[str] = None
+    max_rows: int = 500
+
+
+class DatasetImportRequest(DatasetImportScanRequest):
+    replace: bool = False
 
 class ContextualReviewRequest(BaseModel):
     window_size: int = 4
@@ -6987,6 +7000,225 @@ def _save_builder_state(name, state):
     with open(os.path.join(work_dir, "state.json"), "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2, ensure_ascii=False)
 
+
+# ── Dataset Builder：导入外部数据集 ─────────────────────────────
+
+_IMPORT_AUDIO_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".opus"}
+_IMPORT_AUDIO_KEYS = ("audio_filepath", "audio_path", "audio", "wav", "wav_filename",
+                      "file", "filename", "path", "file_name")
+_IMPORT_TEXT_KEYS = ("text", "transcript", "sentence", "normalized_text",
+                     "raw_text", "label", "content", "transcription")
+_IMPORT_SPEAKER_KEYS = ("speaker", "speaker_id", "spk", "spk_id", "voice",
+                        "client_id", "speaker_name")
+_IMPORT_EMOTION_KEYS = ("emotion", "style", "mood", "tone")
+
+
+def _dataset_import_roots():
+    roots = [DATA_DIR, "/hostopt"]
+    extra = os.environ.get("VOICEHUB_DATASET_IMPORT_ROOTS", "")
+    roots.extend(p.strip() for p in extra.split(",") if p.strip())
+    out = []
+    for raw in roots:
+        path = os.path.realpath(raw)
+        if os.path.isdir(path) and path not in out:
+            out.append(path)
+    return out
+
+
+def _resolve_import_root(raw):
+    raw = str(raw or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="请填写服务器上的数据集目录")
+    path = raw if os.path.isabs(raw) else os.path.join(DATA_DIR, raw)
+    path = os.path.realpath(path)
+    roots = _dataset_import_roots()
+    if not any(path == r or path.startswith(r + os.sep) for r in roots):
+        raise HTTPException(
+            status_code=400,
+            detail="目录不在允许的导入范围；请放到数据目录，或配置 VOICEHUB_DATASET_IMPORT_ROOTS",
+        )
+    if not os.path.isdir(path):
+        raise HTTPException(status_code=404, detail="数据集目录不存在")
+    return path
+
+
+def _import_pick(row, keys):
+    if not isinstance(row, dict):
+        return ""
+    lowered = {str(k).strip().lower(): v for k, v in row.items()}
+    for key in keys:
+        value = lowered.get(key)
+        if isinstance(value, dict):
+            for sub in ("path", "file", "filename", "audio"):
+                sub_val = value.get(sub)
+                if sub_val is not None and str(sub_val).strip():
+                    return str(sub_val).strip()
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def _find_import_metadata(root, requested=None):
+    if requested:
+        path = requested if os.path.isabs(requested) else os.path.join(root, requested)
+        path = os.path.realpath(path)
+        if not (path.startswith(root + os.sep) and os.path.isfile(path)):
+            raise HTTPException(status_code=400, detail="标注文件不存在或不在数据集目录内")
+        return path
+    names = ("metadata.jsonl", "metadata.csv", "metadata.json", "data.jsonl",
+             "data.csv", "transcript.txt", "metadata.txt", "labels.csv")
+    for name in names:
+        path = os.path.join(root, name)
+        if os.path.isfile(path):
+            return path
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        if os.path.realpath(dirpath) != root and dirpath.count(os.sep) - root.count(os.sep) >= 2:
+            dirnames[:] = []
+            continue
+        for name in names:
+            if name in filenames:
+                return os.path.join(dirpath, name)
+    raise HTTPException(status_code=400, detail="没有找到 metadata.jsonl / metadata.csv / transcript.txt")
+
+
+def _parse_import_metadata(path):
+    suffix = os.path.splitext(path)[1].lower()
+    rows = []
+    if suffix == ".jsonl":
+        with open(path, "r", encoding="utf-8-sig") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(item, list):
+                    rows.extend(item)
+                elif isinstance(item, dict):
+                    rows.append(item)
+    elif suffix == ".json":
+        with open(path, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if isinstance(data, list):
+            rows = data
+        elif isinstance(data, dict):
+            for key in ("samples", "items", "data", "rows"):
+                if isinstance(data.get(key), list):
+                    rows = data[key]
+                    break
+    elif suffix == ".csv":
+        with open(path, "r", encoding="utf-8-sig", newline="") as f:
+            sample = f.read(8192)
+            f.seek(0)
+            delimiter = ","
+            try:
+                delimiter = csv.Sniffer().sniff(sample, delimiters=",|\t;").delimiter
+            except csv.Error:
+                pass
+            reader = csv.reader(f, delimiter=delimiter)
+            all_rows = [r for r in reader if any(str(c).strip() for c in r)]
+        if not all_rows:
+            return rows
+        header = [str(c).strip().lower() for c in all_rows[0]]
+        has_header = (any(k in header for k in _IMPORT_AUDIO_KEYS)
+                      and any(k in header for k in _IMPORT_TEXT_KEYS))
+        if has_header:
+            for raw in all_rows[1:]:
+                rows.append({header[i]: raw[i] for i in range(min(len(header), len(raw)))})
+        else:
+            for raw in all_rows:
+                if len(raw) < 2:
+                    continue
+                rows.append({"audio": raw[0], "text": raw[1]})
+    elif suffix in (".txt", ".tsv"):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            for line in f:
+                line = line.rstrip("\r\n")
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                sep = "|" if "|" in line else ("\t" if "\t" in line else None)
+                if not sep:
+                    continue
+                parts = [p.strip() for p in line.split(sep)]
+                if len(parts) >= 2 and parts[0] and parts[1]:
+                    rows.append({"audio": parts[0], "text": parts[1]})
+    else:
+        raise HTTPException(status_code=400, detail=f"不支持的标注文件格式：{suffix}")
+    return rows
+
+
+def _resolve_import_audio(root, metadata_path, raw):
+    raw = str(raw or "").strip()
+    if not raw:
+        return None
+    candidates = []
+    if os.path.isabs(raw):
+        candidates.append(raw)
+    else:
+        candidates.append(os.path.join(root, raw))
+        candidates.append(os.path.join(os.path.dirname(metadata_path), raw))
+    for candidate in candidates:
+        path = os.path.realpath(candidate)
+        if not (path == root or path.startswith(root + os.sep)):
+            continue
+        if os.path.isfile(path) and os.path.splitext(path)[1].lower() in _IMPORT_AUDIO_EXTS:
+            return path
+    return None
+
+
+def _collect_import_rows(root, metadata_path, speaker=None):
+    raw_rows = _parse_import_metadata(metadata_path)
+    rows = []
+    skipped = 0
+    for raw in raw_rows:
+        if isinstance(raw, (list, tuple)):
+            if len(raw) < 2:
+                skipped += 1
+                continue
+            audio_raw, text = raw[0], raw[1]
+            spk = ""
+            emo = ""
+        elif isinstance(raw, dict):
+            audio_raw = _import_pick(raw, _IMPORT_AUDIO_KEYS)
+            text = _import_pick(raw, _IMPORT_TEXT_KEYS)
+            spk = _import_pick(raw, _IMPORT_SPEAKER_KEYS)
+            emo = _import_pick(raw, _IMPORT_EMOTION_KEYS)
+        else:
+            skipped += 1
+            continue
+        if speaker and spk != speaker:
+            continue
+        audio_path = _resolve_import_audio(root, metadata_path, audio_raw)
+        text = str(text or "").strip()
+        if not audio_path or not text:
+            skipped += 1
+            continue
+        rows.append({
+            "audio_path": audio_path,
+            "text": text,
+            "speaker": spk,
+            "emotion": emo,
+        })
+    return rows, skipped
+
+
+def _convert_import_audio(src, dest):
+    ext = os.path.splitext(src)[1].lower()
+    if ext == ".wav":
+        shutil.copy2(src, dest)
+        return True
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-y", "-i", src, "-vn", "-ac", "1", dest],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        return proc.returncode == 0 and os.path.isfile(dest) and os.path.getsize(dest) > 0
+    except Exception as e:  # noqa: BLE001
+        logger.warning("import audio convert failed: %s", e)
+        return False
+
 @app.get("/api/dataset_builder/list")
 async def dataset_builder_list():
     """List existing dataset builder projects."""
@@ -7056,10 +7288,124 @@ async def dataset_builder_update_rows(request: DatasetBuilderUpdateRowsRequest):
             if old.get("text", "").strip() == sample["text"]:
                 sample["status"] = old.get("status", "pending")
                 sample["audio_url"] = old.get("audio_url")
+                for key in ("source", "speaker", "description"):
+                    if old.get(key) not in (None, ""):
+                        sample[key] = old[key]
         new_samples.append(sample)
     state["samples"] = new_samples
     _save_builder_state(safe_name, state)
     return {"status": "ok", "sample_count": len(new_samples)}
+
+@app.post("/api/dataset_builder/import_scan")
+def dataset_builder_import_scan(request: DatasetImportScanRequest):
+    """扫描外部数据集目录，返回可用行数、说话人和样例。"""
+    safe_name = _sanitize_name(request.name)
+    if not safe_name or not os.path.isdir(os.path.join(DATASET_BUILDER_DIR, safe_name)):
+        raise HTTPException(status_code=404, detail="Dataset builder project not found")
+    root = _resolve_import_root(request.root)
+    metadata_path = _find_import_metadata(root, request.metadata_file)
+    rows, skipped = _collect_import_rows(root, metadata_path,
+                                         speaker=(request.speaker or "").strip() or None)
+    speakers = sorted({r["speaker"] for r in rows if r.get("speaker")})
+    emotions = sorted({r["emotion"] for r in rows if r.get("emotion")})
+    try:
+        limit = max(1, min(int(request.max_rows or 500), 5000))
+    except (TypeError, ValueError):
+        limit = 500
+    return {
+        "root": root,
+        "metadata_file": os.path.relpath(metadata_path, root),
+        "usable": len(rows),
+        "limit": limit,
+        "skipped": skipped,
+        "speakers": speakers,
+        "emotions": emotions,
+        "samples": [
+            {"text": r["text"][:80], "speaker": r["speaker"], "emotion": r["emotion"],
+             "audio": os.path.relpath(r["audio_path"], root)}
+            for r in rows[:5]
+        ],
+    }
+
+
+@app.post("/api/dataset_builder/import_external")
+def dataset_builder_import_external(request: DatasetImportRequest):
+    """导入外部数据集：复制音频到项目，并把文本/说话人写入行状态。"""
+    safe_name = _sanitize_name(request.name)
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
+    work_dir = _safe_join(DATASET_BUILDER_DIR, safe_name)
+    if not os.path.isdir(work_dir):
+        raise HTTPException(status_code=404, detail="Dataset builder project not found")
+    root = _resolve_import_root(request.root)
+    metadata_path = _find_import_metadata(root, request.metadata_file)
+    rows, skipped = _collect_import_rows(root, metadata_path,
+                                         speaker=(request.speaker or "").strip() or None)
+    try:
+        limit = max(1, min(int(request.max_rows or 500), 5000))
+    except (TypeError, ValueError):
+        limit = 500
+    rows = rows[:limit]
+    if not rows:
+        raise HTTPException(status_code=400, detail="没有可导入的音频/文本对")
+
+    state = _load_builder_state(safe_name)
+    existing = list(state.get("samples") or [])
+    if request.replace:
+        existing = []
+    # 文件名索引必须与 state 中的样本下标一致，保存训练集时按 sample_{i}.wav 查找
+    start = len(existing)
+
+    imported = 0
+    errors = []
+    new_samples = []
+    for row in rows:
+        sample_index = start + imported
+        filename = f"sample_{sample_index:03d}.wav"
+        dest = os.path.join(work_dir, filename)
+        if not _convert_import_audio(row["audio_path"], dest):
+            skipped += 1
+            if len(errors) < 10:
+                errors.append(f"{os.path.basename(row['audio_path'])}：音频转换失败")
+            continue
+        new_samples.append({
+            "emotion": row.get("emotion") or "",
+            "text": row["text"],
+            "seed": "",
+            "status": "done",
+            "audio_url": f"/dataset_builder/{safe_name}/{filename}?t={int(time.time())}",
+            "description": "",
+            "source": "import",
+            "speaker": row.get("speaker") or "",
+        })
+        imported += 1
+
+    if imported == 0:
+        raise HTTPException(status_code=400, detail="没有导入成功；请检查音频格式和标注文件")
+
+    state["samples"] = existing + new_samples
+    _save_builder_state(safe_name, state)
+
+    if request.replace:
+        keep = {f"sample_{i:03d}.wav" for i in range(len(state["samples"]))}
+        for filename in os.listdir(work_dir):
+            if re.match(r"sample_\d+\.wav$", filename) and filename not in keep:
+                try:
+                    os.remove(os.path.join(work_dir, filename))
+                except OSError:
+                    pass
+
+    _log_event("dataset_builder",
+               f"导入外部数据集：{safe_name}，{imported} 条，跳过 {skipped} 条")
+    return {
+        "status": "imported",
+        "imported": imported,
+        "skipped": skipped,
+        "errors": errors,
+        "sample_count": len(state["samples"]),
+        "metadata_file": os.path.relpath(metadata_path, root),
+    }
+
 
 @app.post("/api/dataset_builder/generate_sample")
 async def dataset_builder_generate_sample(request: DatasetSampleGenRequest):

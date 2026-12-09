@@ -1412,6 +1412,7 @@
                             <input type="file" accept=".json" onchange="dsbImport(event)" style="display:none;">
                         </label>
                         <button class="btn btn-sm btn-outline-info" onclick="dsbExport()"><i class="fas fa-file-export me-1"></i>Export JSON</button>
+                        <button class="btn btn-sm btn-outline-primary" onclick="dsbOpenImport()"><i class="fas fa-folder-open me-1"></i>导入外部数据集</button>
                         <div class="ms-auto d-flex gap-2">
                             <button class="btn btn-sm btn-success" id="dsb-btn-gen-all" onclick="dsbGenerateAllAuto()" data-run-task="dataset_builder" data-stop-label="停止生成"><i class="fas fa-play me-1"></i>生成待处理</button>
                             <button class="btn btn-sm btn-danger" id="dsb-btn-cancel" onclick="dsbCancel()" style="display:none;"><i class="fas fa-stop me-1"></i>Cancel</button>
@@ -1462,6 +1463,70 @@
                 </div>
             </div>
         </div>
+
+    <div class="modal fade" id="dsbImportModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">导入外部数据集</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">
+                        读取服务器目录中的音频 + 标注文件，复制到当前数据集项目。
+                        支持 <code>metadata.jsonl</code>、<code>metadata.csv</code>、<code>metadata.json</code>、
+                        <code>transcript.txt</code>；字段名支持 <code>audio/file/path</code>、
+                        <code>text/transcript/sentence</code>、<code>speaker</code>、<code>emotion</code>。
+                        Hugging Face parquet 数据集请先导出为音频文件 + 标注文件。
+                    </p>
+                    <div class="row g-2">
+                        <div class="col-md-8">
+                            <label class="form-label" for="dsb-import-root">服务器目录</label>
+                            <input type="text" class="form-control form-control-sm" id="dsb-import-root"
+                                   placeholder="/app/data/imports/CSEMOTIONS">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="dsb-import-metadata">标注文件（可选）</label>
+                            <input type="text" class="form-control form-control-sm" id="dsb-import-metadata"
+                                   placeholder="自动查找">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="dsb-import-speaker">说话人（可选）</label>
+                            <input type="text" class="form-control form-control-sm" id="dsb-import-speaker"
+                                   placeholder="留空导入全部">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="dsb-import-max">最多导入条数</label>
+                            <input type="number" class="form-control form-control-sm" id="dsb-import-max"
+                                   value="500" min="1" max="5000">
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <button class="btn btn-sm btn-outline-secondary w-100" type="button"
+                                    onclick="dsbScanImport()">
+                                <i class="fas fa-search me-1"></i>扫描
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" id="dsb-import-replace">
+                        <label class="form-check-label" for="dsb-import-replace">
+                            替换当前项目的所有行（不勾则追加）
+                        </label>
+                    </div>
+                    <pre id="dsb-import-result" class="bg-dark text-light p-2 rounded mt-2"
+                         style="max-height:180px;overflow:auto;font-size:0.8rem;display:none;"></pre>
+                </div>
+                <div class="modal-footer">
+                    <span class="text-muted small me-auto" id="dsb-import-status"></span>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" id="dsb-import-btn"
+                            onclick="dsbImportExternal()">
+                        <i class="fas fa-file-import me-1"></i>开始导入
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 
         <!-- Editor Tab -->
         <div id="editor-tab" class="tab-content" style="display:none;">

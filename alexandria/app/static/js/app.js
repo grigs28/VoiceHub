@@ -6474,6 +6474,8 @@
                     seed: s.seed ?? '',
                     status: s.status || 'pending',
                     audio_url: s.audio_url || null,
+                    source: s.source || '',
+                    speaker: s.speaker || '',
                 }));
                 if (dsbRows.length === 0) dsbAddRow();
                 dsbRenderTable();
@@ -6498,6 +6500,85 @@
                 await dsbLoadProjects(result.name);
             } catch (e) {
                 showToast('Failed to create project: ' + e.message, 'error');
+            }
+        };
+
+        window.dsbOpenImport = function () {
+            if (!dsbCurrentProject) {
+                showToast('请先选择或新建一个数据集项目', 'warning');
+                return;
+            }
+            const result = document.getElementById('dsb-import-result');
+            if (result) { result.style.display = 'none'; result.textContent = ''; }
+            const status = document.getElementById('dsb-import-status');
+            if (status) status.textContent = '';
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById('dsbImportModal')).show();
+        };
+
+        function dsbImportPayload() {
+            return {
+                name: dsbCurrentProject,
+                root: (document.getElementById('dsb-import-root').value || '').trim(),
+                metadata_file: (document.getElementById('dsb-import-metadata').value || '').trim(),
+                speaker: (document.getElementById('dsb-import-speaker').value || '').trim(),
+                max_rows: parseInt(document.getElementById('dsb-import-max').value || '500', 10) || 500,
+            };
+        }
+
+        window.dsbScanImport = async function () {
+            const status = document.getElementById('dsb-import-status');
+            const result = document.getElementById('dsb-import-result');
+            const payload = dsbImportPayload();
+            if (!payload.root) {
+                showToast('请填写服务器目录', 'warning');
+                return;
+            }
+            if (status) status.textContent = '扫描中…';
+            try {
+                const data = await API.post('/api/dataset_builder/import_scan', payload);
+                if (result) {
+                    result.style.display = '';
+                    result.textContent = JSON.stringify(data, null, 2);
+                }
+                if (status) {
+                    status.textContent = '可用 ' + data.usable + ' 条（本次最多导入 ' +
+                        data.limit + ' 条），跳过 ' + data.skipped +
+                        ' 条' + (data.speakers && data.speakers.length
+                            ? '，说话人：' + data.speakers.join('、') : '');
+                }
+            } catch (e) {
+                if (status) status.textContent = '扫描失败：' + (e.message || String(e));
+                showToast('扫描失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
+        window.dsbImportExternal = async function () {
+            const status = document.getElementById('dsb-import-status');
+            const btn = document.getElementById('dsb-import-btn');
+            const payload = dsbImportPayload();
+            payload.replace = !!(document.getElementById('dsb-import-replace') || {}).checked;
+            if (!payload.root) {
+                showToast('请填写服务器目录', 'warning');
+                return;
+            }
+            if (btn) btn.disabled = true;
+            if (status) status.textContent = '导入中，复制音频可能需要几分钟…';
+            try {
+                const data = await API.post('/api/dataset_builder/import_external', payload);
+                if (status) {
+                    status.textContent = '已导入 ' + data.imported + ' 条，跳过 ' +
+                        data.skipped + ' 条';
+                }
+                bootstrap.Modal.getOrCreateInstance(
+                    document.getElementById('dsbImportModal')).hide();
+                await dsbLoadProject(dsbCurrentProject);
+                showToast('已导入 ' + data.imported + ' 条外部样本', 'success', 5000);
+            } catch (e) {
+                if (status) status.textContent = '导入失败：' + (e.message || String(e));
+                showToast('导入失败：' + (e.message || String(e)), 'error', 7000);
+            } finally {
+                if (btn) btn.disabled = false;
             }
         };
 
@@ -6587,7 +6668,11 @@
                 <td><input type="text" class="form-control form-control-sm" value="${(row.emotion || '').replace(/"/g, '&quot;')}" onchange="dsbUpdateRow(${i}, 'emotion', this.value)" placeholder="e.g. Savagely sarcastic"></td>
                 <td><textarea class="form-control form-control-sm" rows="2" onchange="dsbUpdateRow(${i}, 'text', this.value)" placeholder="Sample text...">${(row.text || '').replace(/</g, '&lt;')}</textarea></td>
                 <td><input type="number" class="form-control form-control-sm" value="${row.seed ?? ''}" onchange="dsbUpdateRow(${i}, 'seed', this.value)" placeholder="-" style="width:65px;" min="-1"></td>
-                <td class="text-center align-middle"><span class="badge bg-${statusColor}">${statusLabel}</span></td>
+                <td class="text-center align-middle">
+                    <span class="badge bg-${statusColor}">${statusLabel}</span>
+                    ${row.source === 'import' ? '<span class="badge bg-info ms-1" title="' +
+                        escapeHtml(row.speaker || '外部导入') + '">导入</span>' : ''}
+                </td>
                 <td class="align-middle">
                     <div class="d-flex align-items-center gap-1">
                         ${actionHtml}
