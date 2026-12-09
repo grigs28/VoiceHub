@@ -6701,9 +6701,18 @@
 
         window.dsbDeleteProject = async () => {
             if (!dsbCurrentProject) return;
-            if (!await showConfirm(`删除数据集「${dsbCurrentProject}」及其全部样本？`)) return;
+            if (!await showConfirm(
+                    `删除数据集「${dsbCurrentProject}」及其全部样本文件？\n` +
+                    '如果已经保存过训练数据集，对应文件也会一起删除。')) return;
             try {
-                await fetch(`/api/dataset_builder/${encodeURIComponent(dsbCurrentProject)}`, { method: 'DELETE' });
+                const res = await fetch(
+                    `/api/dataset_builder/${encodeURIComponent(dsbCurrentProject)}`,
+                    {method: 'DELETE'});
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.detail || ('HTTP ' + res.status));
+                showToast(data.deleted_training
+                    ? '数据集项目和训练集文件已删除'
+                    : '数据集项目和样本文件已删除', 'success');
                 dsbCurrentProject = '';
                 document.getElementById('dsb-form-area').style.display = 'none';
                 document.getElementById('dsb-btn-delete-project').style.display = 'none';

@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.17"
+APP_VERSION = "0.3.18"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -7720,12 +7720,22 @@ async def dataset_builder_delete(name: str):
     if not safe_name:
         raise HTTPException(status_code=400, detail="Invalid dataset name")
     work_dir = _safe_join(DATASET_BUILDER_DIR, safe_name)
-    if not os.path.exists(work_dir):
+    training_dir = _safe_join(LORA_DATASETS_DIR, safe_name)
+    if not os.path.exists(work_dir) and not os.path.isdir(training_dir):
         raise HTTPException(status_code=404, detail="Dataset builder project not found")
     shutil.rmtree(work_dir, ignore_errors=True)
-    logger.info(f"Dataset builder project discarded: {safe_name}")
-    _log_event("dataset_builder", f"删除数据集项目：{safe_name}")
-    return {"status": "deleted", "name": safe_name}
+    deleted_training = False
+    if os.path.isdir(training_dir):
+        shutil.rmtree(training_dir, ignore_errors=True)
+        deleted_training = True
+    logger.info(
+        f"Dataset builder project discarded: {safe_name} "
+        f"(training dataset deleted={deleted_training})")
+    _log_event("dataset_builder",
+               f"删除数据集项目：{safe_name}"
+               + ("，同时删除训练数据集文件" if deleted_training else ""))
+    return {"status": "deleted", "name": safe_name,
+            "deleted_builder": True, "deleted_training": deleted_training}
 
 # ── Preparer ─────────────────────────────────────────────────────────────────
 
