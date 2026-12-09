@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.13"
+APP_VERSION = "0.3.14"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -7004,6 +7004,7 @@ def _save_builder_state(name, state):
 # ── Dataset Builder：导入外部数据集 ─────────────────────────────
 
 _IMPORT_AUDIO_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".opus"}
+_IMPORT_MAX_SCAN_ROWS = 200000
 _IMPORT_AUDIO_KEYS = ("audio_filepath", "audio_path", "audio", "wav", "wav_filename",
                       "file", "filename", "path", "file_name")
 _IMPORT_TEXT_KEYS = ("text", "transcript", "sentence", "normalized_text",
@@ -7099,15 +7100,17 @@ def _parse_import_metadata(path):
                     rows.extend(item)
                 elif isinstance(item, dict):
                     rows.append(item)
+                if len(rows) >= _IMPORT_MAX_SCAN_ROWS:
+                    break
     elif suffix == ".json":
         with open(path, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
         if isinstance(data, list):
-            rows = data
+            rows = data[:_IMPORT_MAX_SCAN_ROWS]
         elif isinstance(data, dict):
             for key in ("samples", "items", "data", "rows"):
                 if isinstance(data.get(key), list):
-                    rows = data[key]
+                    rows = data[key][:_IMPORT_MAX_SCAN_ROWS]
                     break
     elif suffix == ".csv":
         with open(path, "r", encoding="utf-8-sig", newline="") as f:
@@ -7119,7 +7122,12 @@ def _parse_import_metadata(path):
             except csv.Error:
                 pass
             reader = csv.reader(f, delimiter=delimiter)
-            all_rows = [r for r in reader if any(str(c).strip() for c in r)]
+            all_rows = []
+            for raw in reader:
+                if any(str(c).strip() for c in raw):
+                    all_rows.append(raw)
+                if len(all_rows) >= _IMPORT_MAX_SCAN_ROWS:
+                    break
         if not all_rows:
             return rows
         header = [str(c).strip().lower() for c in all_rows[0]]
@@ -7145,6 +7153,8 @@ def _parse_import_metadata(path):
                 parts = [p.strip() for p in line.split(sep)]
                 if len(parts) >= 2 and parts[0] and parts[1]:
                     rows.append({"audio": parts[0], "text": parts[1]})
+                if len(rows) >= _IMPORT_MAX_SCAN_ROWS:
+                    break
     else:
         raise HTTPException(status_code=400, detail=f"不支持的标注文件格式：{suffix}")
     return rows

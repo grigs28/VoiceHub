@@ -6562,6 +6562,9 @@
                 showToast('请填写服务器目录', 'warning');
                 return;
             }
+            // 防止导入前的行编辑防抖请求在导入后覆盖 state
+            clearTimeout(dsbSaveRowsTimer);
+            clearTimeout(dsbSaveMetaTimer);
             if (btn) btn.disabled = true;
             if (status) status.textContent = '导入中，复制音频可能需要几分钟…';
             try {
@@ -6763,6 +6766,10 @@
 
             const row = dsbRows[index];
             if (!row || !row.text.trim()) { showToast('This row has no text.', 'warning'); return; }
+            if (row.source === 'import' && !await showConfirm(
+                    '这一行是外部导入音频。重新生成会用 Root Voice Description 覆盖它，继续？')) {
+                return;
+            }
 
             const emotion = row.emotion.trim();
             const description = emotion ? `${rootDesc}, ${emotion}` : rootDesc;
@@ -6798,6 +6805,16 @@
             const btn = document.getElementById('dsb-btn-gen-all');
             if (!btn || typeof dsbRows === 'undefined') return;
             const pending = dsbRows.filter(r => (r.text || '').trim() && r.status !== 'done').length;
+            const regenable = dsbRows.filter(r =>
+                (r.text || '').trim() && r.source !== 'import').length;
+            if (!pending && !regenable) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-info-circle me-1"></i>导入样本不参与批量生成';
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-secondary');
+                return;
+            }
+            btn.disabled = false;
             btn.innerHTML = pending
                 ? '<i class="fas fa-play me-1"></i>生成待处理 (' + pending + ')'
                 : '<i class="fas fa-redo me-1"></i>全部重新生成';
@@ -6807,6 +6824,11 @@
 
         window.dsbGenerateAllAuto = () => {
             const pending = dsbRows.filter(r => (r.text || '').trim() && r.status !== 'done').length;
+            if (!pending && !dsbRows.some(r =>
+                    (r.text || '').trim() && r.source !== 'import')) {
+                showToast('当前只有导入样本；批量生成不会覆盖导入音频，如需重生成请单条操作', 'info', 5000);
+                return;
+            }
             dsbGenerateAll(pending === 0);
         };
 
@@ -6816,15 +6838,24 @@
             if (!name) { showToast('Select or create a project first.', 'warning'); return; }
             if (!rootDesc) { showToast('Enter a root voice description first.', 'warning'); return; }
 
-            const samples = dsbRows.filter(r => r.text.trim());
-            if (samples.length === 0) { showToast('Add at least one sample with text.', 'warning'); return; }
+            const samples = dsbRows.filter(r =>
+                r.text.trim() && (!regenAll || r.source !== 'import'));
+            if (samples.length === 0) {
+                showToast(regenAll
+                    ? '没有可批量重生成的非导入样本；导入音频请单条重新生成'
+                    : 'Add at least one sample with text.', 'warning');
+                return;
+            }
 
             const indices = regenAll
-                ? dsbRows.map((_, i) => i).filter(i => dsbRows[i].text.trim())
-                : dsbRows.map((r, i) => i).filter(i => dsbRows[i].text.trim() && dsbRows[i].status !== 'done');
+                ? dsbRows.map((_, i) => i).filter(i =>
+                    dsbRows[i].text.trim() && dsbRows[i].source !== 'import')
+                : dsbRows.map((r, i) => i).filter(i =>
+                    dsbRows[i].text.trim() && dsbRows[i].status !== 'done');
 
             if (indices.length === 0) { showToast('All samples are already generated.', 'warning'); return; }
-            if (regenAll && !await showConfirm(`Regenerate all ${indices.length} samples?`)) return;
+            if (regenAll && !await showConfirm(
+                    `重新生成 ${indices.length} 条非导入样本？导入样本不会被覆盖。`)) return;
 
             // Mark as generating
             indices.forEach(i => { dsbRows[i].status = 'generating'; });
