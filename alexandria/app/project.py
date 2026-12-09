@@ -26,7 +26,8 @@ MAX_CHUNK_CHARS = 500
 
 _TITLE_RE = re.compile(r"^[。，]第[一二三四五六七八九十百零〇两0-9]+回[。.：:]")
 _DICT_FIELDS = ("dict_hit", "dict_color", "dict_count", "dict_model",
-                "dict_entries", "dict_checked_at")
+                "dict_entries", "dict_checked_at", "dict_applied",
+                "dict_skipped", "dict_source")
 
 def get_speaker(entry):
     """Get speaker from entry, checking both 'speaker' and 'type' fields."""
@@ -127,6 +128,11 @@ def group_into_chunks(script_entries, max_chars=MAX_CHUNK_CHARS):
 
 logger = logging.getLogger(__name__)
 
+# 分段模型的类别别名：让某一段显式使用回名模型/字典模型
+MODEL_ALIAS_TITLE = "__title__"
+MODEL_ALIAS_DICT = "__dict__"
+
+
 class ProjectManager:
     def __init__(self, root_dir):
         self.root_dir = root_dir
@@ -158,19 +164,29 @@ class ProjectManager:
         return bool(_TITLE_RE.match(str((chunk or {}).get("text") or "").strip()))
 
     def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):
-        """按分段类别选模型：回名 > 字典命中正文 > 手动/全局。"""
+        """按分段选择选模型：显式选择 > 回名/字典类别默认 > 全局。
+
+        显式选择包括具体模型，以及两个类别别名：
+        - __title__：本段使用回名模型
+        - __dict__：本段使用字典模型
+        """
         cfg = tts_cfg if isinstance(tts_cfg, dict) else self._load_tts_config()
         title_model = str(cfg.get("title_model") or "").strip()
         dict_model = str(cfg.get("dict_model") or "").strip()
         default = str(cfg.get("model") or "cosyvoice3").strip()
         chunk_model = str((chunk or {}).get("model") or "").strip()
+        if chunk_model == MODEL_ALIAS_TITLE:
+            return title_model or default
+        if chunk_model == MODEL_ALIAS_DICT:
+            return dict_model or default
+        if chunk_model:
+            return chunk_model
         if self.is_title_chunk(chunk):
-            # 回名永远用回名模型（空则回名分段自己的模型/全局），不落到字典模型
-            return title_model or chunk_model or default
+            return title_model or default
         hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
         if hit and dict_model:
             return dict_model
-        return chunk_model or default
+        return default
 
     def effective_model(self, chunk, tts_cfg=None):
         return self.routing_model(chunk, tts_cfg)

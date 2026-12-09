@@ -411,7 +411,7 @@
                 await API.post('/api/config', cfg);
                 VH_TTS_TITLE_MODEL = value || '';
                 showToast('回名模型：' + (value || '跟随全局') +
-                    '；字典徽章已按新模型重新判定', 'success', 6000);
+                    '；未单独指定模型的回名段已重新判定', 'success', 6000);
                 if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('保存回名模型失败：' + (e.message || e), 'error');
@@ -433,7 +433,7 @@
                     ? '；非拼音模型，空同音字/生僻字可能仍读不对'
                     : '';
                 showToast('字典模型：' + (value || '跟随全局') + tip +
-                    '；字典徽章已按新模型重新判定', value && !pinyin.has(value) ? 'warning' : 'success', 7000);
+                    '；未单独指定模型的命中段已重新判定', value && !pinyin.has(value) ? 'warning' : 'success', 7000);
                 if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('保存字典模型失败：' + (e.message || e), 'error');
@@ -569,6 +569,8 @@
                 VH_PENDING_TTS_MODE = uiMode;
                 VH_TTS_CURRENT_MODEL = gatewayModel;
                 VH_TTS_CURRENT_MODE = uiMode;
+                VH_TTS_TITLE_MODEL = config.tts.title_model || '';
+                VH_TTS_DICT_MODEL = config.tts.dict_model || '';
                 const personaBatchEl = document.getElementById('tts-persona-batch-size');
                 if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
                 const quickBatchEl = document.getElementById('vh-quick-persona-batch');
@@ -2139,6 +2141,63 @@
             draft.dirty = true;
         };
 
+        const VH_CHUNK_UPDATE_KEYS = [
+            'model', 'status', 'audio_path', 'qc', 'dict_hit', 'dict_color',
+            'dict_count', 'dict_entries', 'dict_checked_at', 'dict_model',
+            'dict_applied', 'dict_skipped', 'dict_source'
+        ];
+
+        function vhApplyChunkUpdate(id, updated) {
+            if (!updated) return;
+            const merge = item => {
+                if (!item) return;
+                VH_CHUNK_UPDATE_KEYS.forEach(key => {
+                    if (updated[key] === undefined) return;
+                    item[key] = updated[key];
+                });
+            };
+            (editorAllChunks || []).forEach(item => { if (item.id === id) merge(item); });
+            (cachedChunks || []).forEach(item => { if (item.id === id) merge(item); });
+            const draft = vhCurrentDraft();
+            const current = draft ? draft.chunks.find(c => c.id === id) : null;
+            merge(current);
+            const tr = document.querySelector(`tr[data-id="${id}"]`);
+            if (!tr) return;
+            const chapterTd = tr.children[2];
+            if (chapterTd) {
+                const chapter = updated.chapter != null ? updated.chapter
+                    : (current ? current.chapter : null);
+                chapterTd.innerHTML = (chapter != null ? '第 ' + chapter + ' 章' : '—') +
+                    vhDictBadgeHtml(updated);
+            }
+            if (updated.status) vhUpdateRowStatus(id, updated.status);
+            const sel = tr.querySelector('.chunk-model-select');
+            if (sel) {
+                sel.value = updated.model || '';
+                sel.title = vhChunkModelHint(updated);
+            }
+        }
+
+        // 模型下拉立即落库：后端按新模型重判字典徽章
+        window.vhChunkModelChange = async (id, value) => {
+            const draft = vhCurrentDraft();
+            const chunk = draft ? draft.chunks.find(c => c.id === id) : null;
+            const prev = chunk ? (chunk.model || '') : '';
+            if (chunk) chunk.model = value || '';
+            const tr = document.querySelector(`tr[data-id="${id}"]`);
+            const sel = tr ? tr.querySelector('.chunk-model-select') : null;
+            try {
+                const updated = await API.post(`/api/chunks/${id}`, {model: value || ''});
+                vhApplyChunkUpdate(id, Object.assign({}, updated, {
+                    model: updated && updated.model ? updated.model : ''
+                }));
+            } catch (e) {
+                if (chunk) chunk.model = prev;
+                if (sel) sel.value = prev;
+                showToast('切换模型失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
         window.vhToggleChunkLock = async (id, checked) => {
             const draft = vhCurrentDraft();
             const chunk = draft ? draft.chunks.find(c => c.id === id) : null;
@@ -2273,17 +2332,31 @@
         const VH_PINYIN_MODELS = new Set([
             'indextts2-5', 'indextts2', 'moss15', 'moss15-8b', 'fish-s2-pro', 'voxcpm2'
         ]);
+        const VH_MODEL_ALIAS_TITLE = '__title__';
+        const VH_MODEL_ALIAS_DICT = '__dict__';
+        const VH_DICT_SOURCE_LABELS = {
+            title: '由回名模型决定：',
+            dict: '由字典模型决定：',
+            global: '由全局 TTS 模型决定：',
+            chunk: '本段指定：',
+            chunk_title: '本段使用回名模型：',
+            chunk_dict: '本段使用字典模型：'
+        };
 
         function vhDictBadgeHtml(chunk) {
             if (!chunk || !chunk.dict_hit) return '';
-            const color = ['red', 'orange', 'cyan'].includes(chunk.dict_color)
-                ? chunk.dict_color : 'cyan';
+            const color = chunk.dict_color === 'orange' ? 'orange' : 'cyan';
             const entries = (chunk.dict_entries || []).join('、');
             const model = chunk.dict_model || '';
-            const tip = '字典命中：' + (entries || ((chunk.dict_count || 0) + ' 个')) +
-                (model ? ' · 模型 ' + model : '');
+            const modelLabel = vhChunkModelLabel(model) || model;
+            const source = VH_DICT_SOURCE_LABELS[chunk.dict_source || ''] || '';
+            const head = '字典命中：' + (entries || ((chunk.dict_count || 0) + ' 个')) +
+                (source && model ? ' · ' + source + modelLabel
+                    : (model ? ' · 模型 ' + modelLabel : ''));
+            const skipped = (chunk.dict_skipped || []).filter(Boolean);
+            const tail = skipped.length ? ' · 未处理：' + skipped.join('、') : ' · 全部已处理';
             return ' <span class="vh-dict-badge vh-dict-' + color + '" title="' +
-                escapeHtml(tip) + '">字' + (chunk.dict_count || 0) + '</span>';
+                escapeHtml(head + tail) + '">字' + (chunk.dict_count || 0) + '</span>';
         }
 
         function vhChunkModelCategory(chunk) {
@@ -2302,40 +2375,51 @@
         }
 
         function vhChunkModelEffective(chunk) {
-            const cat = vhChunkModelCategory(chunk);
-            if (cat.model) return cat.model;
             const own = String((chunk && chunk.model) || '').trim();
+            if (own === VH_MODEL_ALIAS_TITLE) {
+                return String(VH_TTS_TITLE_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            }
+            if (own === VH_MODEL_ALIAS_DICT) {
+                return String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            }
             if (own) return own;
+            const cat = vhChunkModelCategory(chunk);
+            if (cat.type === 'title') {
+                return String(VH_TTS_TITLE_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            }
+            if (cat.type === 'dict') {
+                return String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            }
             return String(VH_TTS_CURRENT_MODEL || '').trim();
         }
 
         function vhChunkModelHint(chunk) {
-            const cat = vhChunkModelCategory(chunk);
+            const own = String((chunk && chunk.model) || '').trim();
             const eff = vhChunkModelEffective(chunk);
             const effLabel = vhChunkModelLabel(eff) || '未设置';
+            if (own === VH_MODEL_ALIAS_TITLE) {
+                return '本段使用回名模型：' + effLabel + '；字典检查按此模型判定';
+            }
+            if (own === VH_MODEL_ALIAS_DICT) {
+                return '本段使用字典模型：' + effLabel + '；字典检查按此模型判定';
+            }
+            if (own) {
+                return '本段指定模型：' + effLabel + '；字典检查按此模型判定';
+            }
+            const cat = vhChunkModelCategory(chunk);
             if (cat.type === 'title') {
-                if (cat.model) {
-                    return '回名分段由回名模型决定：' + effLabel +
-                        '；如需更改请到 TTS 模型设置修改回名模型';
-                }
-                return '回名分段默认使用回名模型；当前回名模型跟随全局 TTS 模型（' +
-                    effLabel + '）。手动选择仅在回名模型为空时生效';
+                return '由回名模型决定：' + effLabel +
+                    (VH_TTS_TITLE_MODEL ? '' : '（回名模型为空，跟随全局）');
             }
             if (cat.type === 'dict') {
-                if (cat.model) {
-                    return '字典命中正文由字典模型决定：' + effLabel +
-                        '；如需更改请到 TTS 模型设置修改字典模型';
-                }
-                return '字典命中正文默认使用字典模型；当前字典模型跟随全局 TTS 模型（' +
-                    effLabel + '）。手动选择仅在字典模型为空时生效';
+                return '由字典模型决定：' + effLabel +
+                    (VH_TTS_DICT_MODEL ? '' : '（字典模型为空，跟随全局）');
             }
-            return '该分段使用的 TTS 模型；未指定时跟随全局 TTS 模型（' +
-                effLabel + '）';
+            return '由全局 TTS 模型决定：' + effLabel;
         }
 
         function vhChunkModelDisabled(chunk) {
-            const cat = vhChunkModelCategory(chunk);
-            return !!(cat.model && (cat.type === 'title' || cat.type === 'dict'));
+            return false;
         }
 
         function vhChunkModelOptionsHtml(current, chunk) {
@@ -2343,23 +2427,30 @@
                 ? window._chunkModels : VH_MODEL_FALLBACK;
             const cur = current || '';
             const cat = vhChunkModelCategory(chunk);
-            if (cat.model && (cat.type === 'title' || cat.type === 'dict')) {
-                const kind = cat.type === 'title' ? '回名模型' : '字典模型';
-                return '<option value="">由' + kind + '决定：' +
-                    escapeHtml(vhChunkModelLabel(cat.model)) + '</option>';
-            }
+            const titleEff = String(VH_TTS_TITLE_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            const dictEff = String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            const titleLabel = (VH_PINYIN_MODELS.has(titleEff) ? '拼 ' : '') +
+                (vhChunkModelLabel(titleEff) || '跟随全局');
+            const dictLabel = (VH_PINYIN_MODELS.has(dictEff) ? '拼 ' : '') +
+                (vhChunkModelLabel(dictEff) || '跟随全局');
             let defLabel;
             if (cat.type === 'title') {
                 defLabel = '默认（回名模型：' +
-                    (VH_TTS_TITLE_MODEL ? vhChunkModelLabel(VH_TTS_TITLE_MODEL) : '跟随全局') + '）';
+                    (VH_TTS_TITLE_MODEL ? titleLabel : '跟随全局') + '）';
             } else if (cat.type === 'dict') {
                 defLabel = '默认（字典模型：' +
-                    (VH_TTS_DICT_MODEL ? vhChunkModelLabel(VH_TTS_DICT_MODEL) : '跟随全局') + '）';
+                    (VH_TTS_DICT_MODEL ? dictLabel : '跟随全局') + '）';
             } else {
                 defLabel = '默认（全局 TTS 模型：' +
                     (vhChunkModelLabel(VH_TTS_CURRENT_MODEL) || '未设置') + '）';
             }
             let html = '<option value="">' + escapeHtml(defLabel) + '</option>';
+            html += '<option value="' + VH_MODEL_ALIAS_TITLE + '"' +
+                (cur === VH_MODEL_ALIAS_TITLE ? ' selected' : '') + '>回名模型（' +
+                escapeHtml(titleLabel) + '）</option>';
+            html += '<option value="' + VH_MODEL_ALIAS_DICT + '"' +
+                (cur === VH_MODEL_ALIAS_DICT ? ' selected' : '') + '>字典模型（' +
+                escapeHtml(dictLabel) + '）</option>';
             html += models.map(m => {
                 const id = m.id || m;
                 const label = (VH_PINYIN_MODELS.has(id) ? '拼 ' : '') +
@@ -2367,7 +2458,8 @@
                 return '<option value="' + escapeHtml(id) + '"' +
                     (id === cur ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
             }).join('');
-            if (cur && !models.some(m => (m.id || m) === cur)) {
+            if (cur && cur !== VH_MODEL_ALIAS_TITLE && cur !== VH_MODEL_ALIAS_DICT
+                    && !models.some(m => (m.id || m) === cur)) {
                 html += '<option value="' + escapeHtml(cur) + '" selected>' +
                     escapeHtml(cur) + '</option>';
             }
@@ -2609,7 +2701,7 @@
                                         data-chunk-id="${chunk.id}"
                                         title="${escapeHtml(vhChunkModelHint(chunk))}"
                                         ${vhChunkModelDisabled(chunk) ? 'disabled' : ''}
-                                        onchange="updateEditorChunk(${chunk.id}, 'model', this.value)">
+                                        onchange="vhChunkModelChange(${chunk.id}, this.value)">
                                     ${vhChunkModelOptionsHtml(chunk.model || '', chunk)}
                                 </select>
                             </td>
@@ -2925,9 +3017,8 @@
             showToast('字典检查中…', 'info', 5000);
             try {
                 const r = await API.post('/api/pronunciation/check_all', {});
-                showToast('字典检查完成：命中 ' + r.hit_chunks + ' 段（红 ' +
-                    r.red + ' / 橙 ' + r.orange + ' / 青 ' + r.cyan + '）',
-                    'success', 9000);
+                showToast('字典检查完成：命中 ' + r.hit_chunks + ' 段（橙 ' +
+                    r.orange + ' / 青 ' + r.cyan + '）', 'success', 9000);
                 await loadChunks(true);
             } catch (e) {
                 showToast('字典检查失败：' + (e.message || String(e)), 'error');

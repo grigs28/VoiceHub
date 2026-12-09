@@ -376,6 +376,35 @@ def render(text, matches, model):
     return "".join(out), mode, applied
 
 
+def match_applies(match, model):
+    """判断单个命中词条在指定模型下是否真的会被处理。
+
+    与 render() 的判定保持一致：拼音模型要求词条带拼音且音节数匹配；
+    同音字模型要求 substitute=true、同音字非空且长度匹配。
+    """
+    mode = PRON_MODES.get((model or "").strip(), "homophone_only")
+    match = match or {}
+    word = match.get("text") or ""
+    if not word:
+        return False
+    if mode == "homophone_only":
+        if not match.get("substitute"):
+            return False
+        homophone = match.get("homophone") or ""
+        if not homophone or len(homophone) != len(word):
+            return False
+        return homophone != word
+    tokens = _tokens(match.get("pinyin"))
+    positions = pinyin_positions(word)
+    if not tokens or len(tokens) != len(positions):
+        return False
+    if mode in ("fish_phoneme", "brace_pinyin"):
+        mask = _diff_mask(word, match.get("homophone") or "")
+        if mask is not None and not any(mask):
+            return False
+    return True
+
+
 def apply_to_text(data_dir, novel_dir, text, model):
     """完整流程：合并词典 -> 匹配 -> 按模型渲染。"""
     entries = merged_entries(data_dir, novel_dir)

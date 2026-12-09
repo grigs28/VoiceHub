@@ -41,7 +41,7 @@ import xml.etree.ElementTree as ET
 from math import ceil
 
 # Import ProjectManager
-from project import ProjectManager
+from project import (MODEL_ALIAS_DICT, MODEL_ALIAS_TITLE, ProjectManager)
 from tts import TTSEngine
 import pronunciation as pronunciation_lib
 from default_prompts import load_default_prompts
@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.89"
+APP_VERSION = "0.2.90"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2331,7 +2331,7 @@ async def save_config(config: AppConfig):
     if model_changed and not process_state["audio"].get("running"):
         stats = _refresh_dict_marks()
         _log_event("config", f"模型变更，字典徽章已重判：命中 {stats['hit_chunks']} 段 "
-                             f"(红 {stats['red']} / 橙 {stats['orange']} / 青 {stats['cyan']})")
+                             f"(橙 {stats['orange']} / 青 {stats['cyan']})")
     # Reset engine so it picks up new TTS settings on next use.
     # 音频渲染进行中不重置，避免在途分段切换模型/被网关卸载打断。
     if process_state["audio"].get("running"):
@@ -4117,11 +4117,9 @@ async def update_chunk(index: int, update: ChunkUpdate):
             project_manager._update_chunk_fields(
                 index, qc=qc_lib.error_result(
                     "model_changed", len(str(chunk.get("text") or ""))))
-            if not process_state["audio"].get("running"):
-                _refresh_dict_marks([index])
-                chunks_now = project_manager.load_chunks()
-                if 0 <= index < len(chunks_now):
-                    chunk = chunks_now[index]
+            refreshed = _refresh_dict_mark_one(index)
+            if refreshed is not None:
+                chunk = refreshed
     logger.info(f"Chunk {index} updated, instruct is now: '{chunk.get('instruct', '')}'")
     _log_event("script_edit", f"编辑分段 #{index}：{chunk.get('speaker', '')}「{str(chunk.get('text', ''))[:24]}」")
     return chunk
@@ -5210,57 +5208,109 @@ async def generate_batch_fast_endpoint(request: BatchGenerateRequest, background
     return {"status": "started", "batch_seed": batch_seed, "batch_size": batch_size, "total_chunks": total}
 
 _DICT_FIELDS = ("dict_hit", "dict_color", "dict_count", "dict_model",
-                "dict_entries", "dict_checked_at")
-_PINYIN_MODELS = {"indextts2-5", "indextts2", "moss15", "moss15-8b",
-                  "fish-s2-pro", "voxcpm2"}
+                "dict_entries", "dict_checked_at", "dict_applied",
+                "dict_skipped", "dict_source")
+
+
+def _dict_marks_for(chunk, tts_cfg, index):
+    """计算一个分段的字典标记；无命中返回 None。
+
+    颜色只按“这一段实际使用的模型能否处理全部命中词条”判定：
+    全部能处理 -> cyan，任一处理不了 -> orange。
+    """
+    text = str(chunk.get("text") or "")
+    matches = pronunciation_lib.resolve_index(text, index) if text else []
+    if not matches:
+        return None
+    model = project_manager.routing_model(chunk, tts_cfg, is_dict_hit=True)
+    flags = [pronunciation_lib.match_applies(m, model) for m in matches]
+    applied = sum(1 for ok in flags if ok)
+    skipped = [m.get("text") or "" for m, ok in zip(matches, flags) if not ok]
+    color = "cyan" if applied == len(matches) else "orange"
+
+    raw_model = str(chunk.get("model") or "").strip()
+    title_model = str(tts_cfg.get("title_model") or "").strip()
+    dict_model = str(tts_cfg.get("dict_model") or "").strip()
+    if raw_model == MODEL_ALIAS_TITLE:
+        source = "chunk_title"
+    elif raw_model == MODEL_ALIAS_DICT:
+        source = "chunk_dict"
+    elif raw_model:
+        source = "chunk"
+    elif project_manager.is_title_chunk(chunk):
+        source = "title" if title_model else "global"
+    elif dict_model:
+        source = "dict"
+    else:
+        source = "global"
+
+    return {
+        "dict_hit": True,
+        "dict_color": color,
+        "dict_count": len(matches),
+        "dict_applied": applied,
+        "dict_model": model,
+        "dict_source": source,
+        "dict_entries": [m.get("text") or "" for m in matches[:8]],
+        "dict_skipped": skipped[:8],
+        "dict_checked_at": datetime.datetime.now().isoformat(timespec="seconds"),
+    }
 
 
 def _refresh_dict_marks(indices=None):
     """重新判定字典命中与徽章颜色；indices 为空表示全书。"""
     chunks = project_manager.load_chunks()
     if not chunks:
-        return {"total": 0, "hit_chunks": 0, "red": 0, "orange": 0,
-                "cyan": 0, "no_hit": 0}
+        return {"total": 0, "hit_chunks": 0, "orange": 0, "cyan": 0, "no_hit": 0}
     tts_cfg = project_manager._load_tts_config()
     entries = pronunciation_lib.merged_entries(
         project_manager.data_dir, project_manager.novel_dir())
     index = pronunciation_lib.build_index(entries)
     target = set(indices) if indices is not None else None
-    stats = {"total": len(chunks), "hit_chunks": 0, "red": 0, "orange": 0,
-             "cyan": 0, "no_hit": 0}
+    stats = {"total": len(chunks), "hit_chunks": 0, "orange": 0, "cyan": 0,
+             "no_hit": 0}
     if target is not None:
         stats["total"] = sum(1 for i in target if 0 <= i < len(chunks))
-    now = datetime.datetime.now().isoformat(timespec="seconds")
     for i, chunk in enumerate(chunks):
         if target is not None and i not in target:
             continue
-        text = str(chunk.get("text") or "")
-        matches = pronunciation_lib.resolve_index(text, index) if text else []
-        if not matches:
+        marks = _dict_marks_for(chunk, tts_cfg, index)
+        if marks is None:
             stats["no_hit"] += 1
             for key in _DICT_FIELDS:
                 chunk.pop(key, None)
             continue
-        title = project_manager.is_title_chunk(chunk)
-        model = project_manager.routing_model(chunk, tts_cfg, is_dict_hit=True)
-        _tts_text, _mode, applied = pronunciation_lib.render(text, matches, model)
-        if title and model not in _PINYIN_MODELS:
-            color = "red"
-        elif applied > 0:
-            color = "cyan"
-        else:
-            color = "orange"
-        chunk["dict_hit"] = True
-        chunk["dict_color"] = color
-        chunk["dict_count"] = len(matches)
-        chunk["dict_model"] = model
-        chunk["dict_entries"] = [m.get("text") or "" for m in matches[:8]]
-        chunk["dict_checked_at"] = now
-        stats[color] += 1
+        chunk.update(marks)
+        stats[marks["dict_color"]] += 1
         stats["hit_chunks"] += 1
 
     project_manager.save_chunks(chunks)
     return stats
+
+
+def _refresh_dict_mark_one(index):
+    """只重判一个分段，原子写回，避免整表读写覆盖并发状态。"""
+    chunks = project_manager.load_chunks()
+    if not (0 <= index < len(chunks)):
+        return None
+    tts_cfg = project_manager._load_tts_config()
+    entries = pronunciation_lib.merged_entries(
+        project_manager.data_dir, project_manager.novel_dir())
+    idx = pronunciation_lib.build_index(entries)
+    marks = _dict_marks_for(chunks[index], tts_cfg, idx)
+    if marks is None:
+        marks = {
+            "dict_hit": False,
+            "dict_color": None,
+            "dict_count": 0,
+            "dict_applied": 0,
+            "dict_model": "",
+            "dict_source": "",
+            "dict_entries": [],
+            "dict_skipped": [],
+            "dict_checked_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        }
+    return project_manager._update_chunk_fields(index, **marks)
 
 
 @app.post("/api/pronunciation/check_all")
@@ -5273,7 +5323,7 @@ async def pronunciation_check_all():
         raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
     stats = _refresh_dict_marks()
     _log_event("audio", f"字典检查：命中 {stats['hit_chunks']} 段 "
-                        f"(红 {stats['red']} / 橙 {stats['orange']} / 青 {stats['cyan']})")
+                        f"(橙 {stats['orange']} / 青 {stats['cyan']})")
     return {"status": "ok", **stats}
 
 
