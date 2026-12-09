@@ -411,7 +411,7 @@
                 await API.post('/api/config', cfg);
                 VH_TTS_TITLE_MODEL = value || '';
                 showToast('回名模型：' + (value || '跟随全局') +
-                    '；字典标记已清除，请重新检查', 'success', 6000);
+                    '；字典徽章已按新模型重新判定', 'success', 6000);
                 if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('保存回名模型失败：' + (e.message || e), 'error');
@@ -433,7 +433,7 @@
                     ? '；非拼音模型，空同音字/生僻字可能仍读不对'
                     : '';
                 showToast('字典模型：' + (value || '跟随全局') + tip +
-                    '；字典标记已清除，请重新检查', value && !pinyin.has(value) ? 'warning' : 'success', 7000);
+                    '；字典徽章已按新模型重新判定', value && !pinyin.has(value) ? 'warning' : 'success', 7000);
                 if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('保存字典模型失败：' + (e.message || e), 'error');

@@ -405,8 +405,7 @@ class ProjectManager:
                     chunk.pop("model", None)
                 chunk["status"] = "pending"
                 chunk.pop("qc", None)
-                for key in _DICT_FIELDS:
-                    chunk.pop(key, None)
+                # 模型变更不清字典标记；由接口按新模型重判颜色
 
             # 内部状态更新（重置/重新生成）
             if "status" in data and data["status"]:

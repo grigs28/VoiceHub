@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.88"
+APP_VERSION = "0.2.89"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2329,7 +2329,9 @@ async def save_config(config: AppConfig):
     model_changed = any((old_tts.get(k) or "") != (new_tts.get(k) or "")
                         for k in ("model", "title_model", "dict_model"))
     if model_changed and not process_state["audio"].get("running"):
-        project_manager.clear_dict_marks()
+        stats = _refresh_dict_marks()
+        _log_event("config", f"模型变更，字典徽章已重判：命中 {stats['hit_chunks']} 段 "
+                             f"(红 {stats['red']} / 橙 {stats['orange']} / 青 {stats['cyan']})")
     # Reset engine so it picks up new TTS settings on next use.
     # 音频渲染进行中不重置，避免在途分段切换模型/被网关卸载打断。
     if process_state["audio"].get("running"):
@@ -4115,6 +4117,11 @@ async def update_chunk(index: int, update: ChunkUpdate):
             project_manager._update_chunk_fields(
                 index, qc=qc_lib.error_result(
                     "model_changed", len(str(chunk.get("text") or ""))))
+            if not process_state["audio"].get("running"):
+                _refresh_dict_marks([index])
+                chunks_now = project_manager.load_chunks()
+                if 0 <= index < len(chunks_now):
+                    chunk = chunks_now[index]
     logger.info(f"Chunk {index} updated, instruct is now: '{chunk.get('instruct', '')}'")
     _log_event("script_edit", f"编辑分段 #{index}：{chunk.get('speaker', '')}「{str(chunk.get('text', ''))[:24]}」")
     return chunk
@@ -4505,6 +4512,10 @@ async def save_chapter_chunks(chapter: int, request: ChapterChunksSaveRequest):
     for i, c in enumerate(result):
         c["id"] = i
     project_manager.save_chunks(result)
+    if not process_state["audio"].get("running"):
+        chapter_indices = [i for i, c in enumerate(result)
+                           if c.get("chapter") == chapter]
+        _refresh_dict_marks(chapter_indices)
     _log_event("script_edit", f"保存 STEP 05 章节草稿：第 {chapter} 章，共 {len(new_items)} 段")
     return {"status": "ok", "chapter": chapter, "saved": len(new_items),
             "deleted": max(0, len(old) - len(kept_ids))}
@@ -5204,26 +5215,25 @@ _PINYIN_MODELS = {"indextts2-5", "indextts2", "moss15", "moss15-8b",
                   "fish-s2-pro", "voxcpm2"}
 
 
-@app.post("/api/pronunciation/check_all")
-async def pronunciation_check_all():
-    """全书字典检查：只标记，不生成音频。"""
-    state = process_state["audio"]
-    if state.get("running") or state.get("starting"):
-        raise HTTPException(status_code=400, detail="音频任务运行中，请稍后")
-    if process_state["qc"].get("running"):
-        raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
-
+def _refresh_dict_marks(indices=None):
+    """重新判定字典命中与徽章颜色；indices 为空表示全书。"""
     chunks = project_manager.load_chunks()
     if not chunks:
-        raise HTTPException(status_code=400, detail="没有分段")
+        return {"total": 0, "hit_chunks": 0, "red": 0, "orange": 0,
+                "cyan": 0, "no_hit": 0}
     tts_cfg = project_manager._load_tts_config()
     entries = pronunciation_lib.merged_entries(
         project_manager.data_dir, project_manager.novel_dir())
     index = pronunciation_lib.build_index(entries)
+    target = set(indices) if indices is not None else None
     stats = {"total": len(chunks), "hit_chunks": 0, "red": 0, "orange": 0,
              "cyan": 0, "no_hit": 0}
+    if target is not None:
+        stats["total"] = sum(1 for i in target if 0 <= i < len(chunks))
     now = datetime.datetime.now().isoformat(timespec="seconds")
-    for chunk in chunks:
+    for i, chunk in enumerate(chunks):
+        if target is not None and i not in target:
+            continue
         text = str(chunk.get("text") or "")
         matches = pronunciation_lib.resolve_index(text, index) if text else []
         if not matches:
@@ -5250,6 +5260,18 @@ async def pronunciation_check_all():
         stats["hit_chunks"] += 1
 
     project_manager.save_chunks(chunks)
+    return stats
+
+
+@app.post("/api/pronunciation/check_all")
+async def pronunciation_check_all():
+    """全书字典检查：只标记，不生成音频。"""
+    state = process_state["audio"]
+    if state.get("running") or state.get("starting"):
+        raise HTTPException(status_code=400, detail="音频任务运行中，请稍后")
+    if process_state["qc"].get("running"):
+        raise HTTPException(status_code=400, detail="音频质检运行中，请稍后")
+    stats = _refresh_dict_marks()
     _log_event("audio", f"字典检查：命中 {stats['hit_chunks']} 段 "
                         f"(红 {stats['red']} / 橙 {stats['orange']} / 青 {stats['cyan']})")
     return {"status": "ok", **stats}
