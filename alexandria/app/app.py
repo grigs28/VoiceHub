@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.92"
+APP_VERSION = "0.2.93"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -5413,10 +5413,10 @@ async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: B
                             cancel_check=cancel_check,
                             qc_enabled=bool(request.qc))
                     else:
-                        model_workers = 2 if model.startswith("indextts2") else workers
-                        model_workers = max(1, min(model_workers, workers))
+                        # 所有模型组统一使用配置的并发数（当前 6）；
+                        # 网关只有 2 个 worker，多出的请求由网关排队。
                         res = project_manager.generate_chunks_parallel(
-                            ids, model_workers, progress,
+                            ids, workers, progress,
                             cancel_check=cancel_check,
                             qc_enabled=bool(request.qc))
                 except Exception as e:  # noqa: BLE001
