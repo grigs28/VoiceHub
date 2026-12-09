@@ -191,6 +191,62 @@ class ProjectManager:
     def effective_model(self, chunk, tts_cfg=None):
         return self.routing_model(chunk, tts_cfg)
 
+    def build_render_groups(self, chunks, tts_cfg, indices):
+        """按类别 + 实际模型分组，段数少的组先跑。
+
+        返回按 (段数, 类别优先级, 模型名) 升序排列的组描述列表：
+        - kind='parallel'：回名 / 字典 / 其他显式模型，交给并行生成
+        - kind='global'：全局模型，按章节拆成 chapters，交给批量生成
+        类别优先级：回名 0、字典 1、显式 2、全局 3。
+        """
+        groups = {}
+        default_chapters = {}
+        for i in indices:
+            if not (0 <= i < len(chunks or [])):
+                continue
+            chunk = chunks[i]
+            if chunk.get("locked") or not str(chunk.get("text") or "").strip():
+                continue
+            model = self.effective_model(chunk, tts_cfg)
+            if self.is_title_chunk(chunk):
+                category, rank = "回名", 0
+            elif chunk.get("dict_hit"):
+                category, rank = "字典", 1
+            elif str(chunk.get("model") or "").strip():
+                category, rank = "显式", 2
+            else:
+                category, rank = "全局", 3
+            if category == "全局":
+                default_chapters.setdefault(chunk.get("chapter"), []).append(i)
+                continue
+            key = (category, model)
+            entry = groups.get(key)
+            if entry is None:
+                entry = {"category": category, "rank": rank,
+                         "model": model, "ids": []}
+                groups[key] = entry
+            entry["ids"].append(i)
+
+        descriptors = []
+        for entry in groups.values():
+            category = entry["category"]
+            model = entry["model"]
+            label = (f"{category}模型 {model}" if category in ("回名", "字典")
+                     else f"显式模型 {model}")
+            descriptors.append({
+                "label": label, "ids": entry["ids"], "model": model,
+                "rank": entry["rank"], "size": len(entry["ids"]),
+                "kind": "parallel", "chapters": None,
+            })
+        if default_chapters:
+            descriptors.append({
+                "label": "全局模型", "ids": [], "model": None, "rank": 3,
+                "size": sum(len(v) for v in default_chapters.values()),
+                "kind": "global", "chapters": default_chapters,
+            })
+        descriptors.sort(key=lambda g: (g["size"], g["rank"], g["model"] or ""))
+        return descriptors
+
     def clear_dict_marks(self):
         chunks = self.load_chunks()
         changed = 0

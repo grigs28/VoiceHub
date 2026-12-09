@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.90"
+APP_VERSION = "0.2.91"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -5392,30 +5392,14 @@ async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: B
         try:
             current = project_manager.load_chunks()
             tts_cfg = project_manager._load_tts_config()
-            default_model = str(tts_cfg.get("model") or "cosyvoice3").strip()
-            override = {}
-            default = {}
-            for i in indices:
-                if not (0 <= i < len(current)):
-                    continue
-                chunk = current[i]
-                if chunk.get("locked") or not str(chunk.get("text") or "").strip():
-                    continue
-                model = project_manager.effective_model(chunk, tts_cfg)
-                if model != default_model:
-                    override.setdefault(model, []).append(i)
-                else:
-                    chapter = chunk.get("chapter")
-                    default.setdefault(chapter, []).append(i)
+            # 方案 B：按类别 + 实际模型分组，段数少的组先跑；
+            # 同段数按回名 → 字典 → 显式 → 全局。
+            descriptors = project_manager.build_render_groups(
+                current, tts_cfg, indices)
+            state["logs"].append("模型组顺序：" + " → ".join(
+                f"{g['label']}({g['size']})" for g in descriptors))
 
-            groups = [(f"模型 {m}", ids, m, False) for m, ids in override.items()]
-            for chapter in sorted(default, key=lambda x: (x is None, x)):
-                label = f"第 {chapter} 章" if chapter is not None else "未分章"
-                groups.append((label, default[chapter], None, True))
-
-            for label, ids, model, is_default in groups:
-                if cancel_check():
-                    break
+            def run_group(label, ids, model, is_global):
                 state["logs"].append(f"[{label}] 开始 {len(ids)} 段")
 
                 def progress(done, failed, total_, label=label):
@@ -5423,7 +5407,7 @@ async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: B
                         f"[{label}] {done + failed}/{total_}（{done} done, {failed} failed）")
 
                 try:
-                    if is_default:
+                    if is_global:
                         res = project_manager.generate_chunks_batch(
                             ids, -1, workers, progress,
                             cancel_check=cancel_check,
@@ -5448,6 +5432,20 @@ async def generate_all_endpoint(request: GenerateAllRequest, background_tasks: B
                 totals["cancelled"] += cancelled
                 state["logs"].append(
                     f"[{label}] 完成：{completed} 成功, {failed} 失败, {cancelled} 取消")
+
+            for group in descriptors:
+                if cancel_check():
+                    break
+                if group["kind"] == "global":
+                    for chapter in sorted(group["chapters"],
+                                          key=lambda x: (x is None, x)):
+                        if cancel_check():
+                            break
+                        label = (f"全局模型 · 第 {chapter} 章" if chapter is not None
+                                 else "全局模型 · 未分章")
+                        run_group(label, group["chapters"][chapter], None, True)
+                else:
+                    run_group(group["label"], group["ids"], group["model"], False)
                 if cancel_check():
                     break
 
