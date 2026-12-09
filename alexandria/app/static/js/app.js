@@ -1653,8 +1653,9 @@
             let current;
             if (Array.isArray(initialModels)) {
                 current = initialModels;
-            } else if (typeof initialModels === 'string' && initialModels) {
-                current = [initialModels];
+            } else if (typeof initialModels === 'string') {
+                // 显式传空字符串表示“跟随全局”，不能回退去读上一个角色的勾选状态
+                current = initialModels ? [initialModels] : [''];
             } else {
                 current = vhVoiceModelSelected();
                 if (!current.length && vhVoiceModelInputs().some(el => el.checked && !el.value)) {
@@ -3134,9 +3135,17 @@
         }
 
         function vhVoiceModelSelected() {
-            return vhVoiceModelInputs()
+            const inputs = vhVoiceModelInputs();
+            const checked = new Set(inputs
                 .filter(el => el.checked && el.value)
-                .map(el => el.value);
+                .map(el => el.value));
+            const ordered = VH_EDIT_MODEL_ORDER.filter(v => v && checked.has(v));
+            inputs.forEach(el => {
+                if (el.checked && el.value && !ordered.includes(el.value)) {
+                    ordered.push(el.value);
+                }
+            });
+            return ordered;
         }
 
         function vhVoiceModelPrimary() {
@@ -3160,7 +3169,7 @@
                     '；adapter 与模型绑定。回名、字典命中仍按各自模型。';
             }
             return '该角色普通正文使用的模型；' + capText +
-                '。可勾选多个模型混音：按列表顺序，第一个勾选项为主模型，其余各合成一遍后按延迟和音量叠加。' +
+                '。可勾选多个模型混音：第一个勾选的模型为主模型，其余各合成一遍后按延迟和音量叠加。' +
                 '回名、字典命中仍按各自模型。';
         }
 
@@ -3182,7 +3191,7 @@
             const count = document.getElementById('ve-model-selected-count');
             if (count) {
                 count.textContent = '已选 ' + selected.length + ' 个模型' +
-                    (selected.length >= 2 ? '，列表第一个为主模型' : '');
+                    (selected.length >= 2 ? '，第一个勾选的为主模型' : '');
             }
         }
 
@@ -3194,6 +3203,7 @@
                     inputs.forEach(el => {
                         if (el !== input) el.checked = false;
                     });
+                    VH_EDIT_MODEL_ORDER = [];
                 }
             } else if (input.checked) {
                 inputs.forEach(el => {
@@ -3204,6 +3214,12 @@
                         if (el !== input && el.value) el.checked = false;
                     });
                 }
+                VH_EDIT_MODEL_ORDER = VH_EDIT_MODEL_ORDER
+                    .filter(v => v !== input.value && v !== '');
+                VH_EDIT_MODEL_ORDER.push(input.value);
+            } else {
+                VH_EDIT_MODEL_ORDER = VH_EDIT_MODEL_ORDER
+                    .filter(v => v !== input.value);
             }
             vhUpdateModelMixRow();
             if (type === 'lora' || type === 'builtin_lora') {
@@ -3279,6 +3295,7 @@
             vhVoiceModelInputs().forEach(el => {
                 el.checked = checks.includes(el.value);
             });
+            VH_EDIT_MODEL_ORDER = checks.filter(v => v && v !== '');
             vhUpdateVoiceModelHint(type);
             vhUpdateModelMixRow();
         }
