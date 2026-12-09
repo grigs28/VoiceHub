@@ -2276,6 +2276,15 @@
             vhPopulateEditorJump();
         };
 
+        function vhSetEditorChapterSelectEnabled(enabled) {
+            const btn = document.getElementById('editor-chapter-select-btn');
+            if (!btn) return;
+            btn.disabled = !enabled;
+            btn.title = enabled
+                ? '选择要制作的章节'
+                : '渲染中不能修改章节选择；可用上一章 / 下一章 / 定位章节查看';
+        }
+
         function vhUpdateEditorPageInfo(total) {
             const info = document.getElementById('editor-page-info');
             const prev = document.getElementById('editor-prev');
@@ -2568,6 +2577,10 @@
             const tab = document.getElementById('editor-tab');
             if (!tab || tab.style.display === 'none') return;
             const active = document.activeElement;
+            if (active && (active.id === 'editor-jump-chapter'
+                    || active.id === 'editor-chapter-scope')) {
+                return; // 正在选章节时不刷新，避免下拉被重置
+            }
             if (active && active.closest && active.closest('#chunks-table-body')
                 && ['TEXTAREA', 'INPUT', 'SELECT'].includes(active.tagName)) {
                 return; // 正在输入时不刷新，避免打断
@@ -2575,6 +2588,7 @@
             try {
                 const st = await API.get('/api/status/audio');
                 const running = !!st.running;
+                vhSetEditorChapterSelectEnabled(!running);
                 const force = Date.now() < (window._vhEditorRefreshUntil || 0);
                 if (running || vhLastAudioRunning || force) {
                     await loadChunks(false);
@@ -3084,6 +3098,7 @@
                 VH_RENDER_POLL = null;
             }
             isRenderingAll = false;
+            vhSetEditorChapterSelectEnabled(true);
             if (typeof vhUpdateRenderProgress === 'function') {
                 vhUpdateRenderProgress({running: false, logs: []});
             }
@@ -3121,6 +3136,7 @@
                     return;
                 }
                 isRenderingAll = true;
+                vhSetEditorChapterSelectEnabled(false);
                 showToast('已开始后台渲染：' + r.total + ' 段', 'success', 5000);
                 if (typeof vhUpdateRenderProgress === 'function') {
                     vhUpdateRenderProgress({running: true, logs: []});
@@ -6748,6 +6764,13 @@
         }
 
         function vhOpenChapterDrawer(context, novelId) {
+            const audioRunning = (typeof isRenderingAll !== 'undefined' && isRenderingAll)
+                || (typeof LOG_STATE !== 'undefined' && LOG_STATE.audio
+                    && LOG_STATE.audio.running);
+            if (Number(context) === 5 && audioRunning) {
+                showToast('渲染中不能修改章节选择；可用上一章 / 下一章 / 定位章节查看', 'warning');
+                return;
+            }
             if (!CHAPTERS.length) {
                 showToast('还没有章节列表，请先在 STEP 02 解析章节', 'warning');
                 return;
@@ -6783,6 +6806,13 @@
         }
 
         async function vhCdApply() {
+            const audioRunning = (typeof isRenderingAll !== 'undefined' && isRenderingAll)
+                || (typeof LOG_STATE !== 'undefined' && LOG_STATE.audio
+                    && LOG_STATE.audio.running);
+            if (VH_STEP === 5 && audioRunning) {
+                showToast('渲染中不能修改章节选择', 'warning');
+                return;
+            }
             if (VH_CD_CONTEXT === 'pipeline' && vhCdSelected.size === 0) {
                 showToast('请至少选择一个章节', 'warning');
                 return;
@@ -7032,6 +7062,9 @@
         }
 
         function applyRunButtonState(task, running) {
+            if (task === 'audio' && typeof vhSetEditorChapterSelectEnabled === 'function') {
+                vhSetEditorChapterSelectEnabled(!running);
+            }
             if (task === 'audio' && typeof vhUpdateRenderProgress === 'function') {
                 vhUpdateRenderProgress({
                     running: running,
