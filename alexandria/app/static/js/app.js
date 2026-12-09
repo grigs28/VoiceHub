@@ -1626,6 +1626,8 @@
         }
 
         let VH_EDIT_VOICE_CFG = {};
+        let VH_EDIT_PREVIEW_PATH = '';
+        let VH_EDIT_PREVIEW_SAVED = false;
 
         function vhVoiceEditTypeChange(initialModel) {
             const type = document.getElementById('ve-type').value;
@@ -1667,6 +1669,16 @@
             }
             const cfg = entry.config || {};
             VH_EDIT_VOICE_CFG = Object.assign({}, cfg);
+            if (VH_EDIT_PREVIEW_PATH && !VH_EDIT_PREVIEW_SAVED) {
+                vhDiscardVoicePreview();
+            } else {
+                VH_EDIT_PREVIEW_PATH = '';
+            }
+            VH_EDIT_PREVIEW_SAVED = false;
+            const previewBox = document.getElementById('ve-preview-box');
+            if (previewBox) previewBox.style.display = 'none';
+            const previewAudio = document.getElementById('ve-preview-audio');
+            if (previewAudio) { previewAudio.pause(); previewAudio.removeAttribute('src'); }
             document.getElementById('ve-title').textContent = '编辑角色音色 · ' + name;
             document.getElementById('ve-name').value = name;
             document.getElementById('ve-type').value = cfg.type || 'custom';
@@ -1703,7 +1715,7 @@
             const regenBtn = document.getElementById('ve-regenerate');
             if (regenBtn) regenBtn.style.display = entry.synthetic ? 'none' : '';
             vhVoiceEditTypeChange(cfg.model || cfg.tts_model || '');
-            bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
+            bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
         }
 
         window.vhUploadVoiceRef = function () {
@@ -1782,7 +1794,8 @@
                 cfg.ref_audio = document.getElementById('ve-ref-audio').value.trim();
                 cfg.ref_text = document.getElementById('ve-ref-text').value.trim();
             }
-            if (type === 'design') cfg.description = document.getElementById('ve-description').value.trim();
+            const descriptionEl = document.getElementById('ve-description');
+            if (descriptionEl) cfg.description = descriptionEl.value.trim();
             const designSampleEl = document.getElementById('ve-design-sample');
             cfg.design_sample_text = designSampleEl ? designSampleEl.value.trim() : '';
             if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
@@ -1826,7 +1839,9 @@
             }
             try {
                 await API.post('/api/save_voice_config', payload);
-                bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
+                VH_EDIT_PREVIEW_SAVED = (type === 'clone' &&
+                    String(cfg.ref_audio || '') === VH_EDIT_PREVIEW_PATH);
+                bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
                 await loadVoices();
                 if (typeof vhLoadNovels === 'function') vhLoadNovels();
                 showToast('已保存角色音色：' + name, 'success');
@@ -1879,26 +1894,126 @@
             showToast('已选择新别名：' + newName + '，保存后创建目标角色', 'info', 4000);
         }
 
+        function vhVoicePreviewModel() {
+            const models = (window._allTtsModels && window._allTtsModels.length)
+                ? window._allTtsModels
+                : ((window._chunkModels && window._chunkModels.length)
+                    ? window._chunkModels : VH_MODEL_FALLBACK);
+            const sel = document.getElementById('ve-model');
+            const chosen = sel ? String(sel.value || '').trim() : '';
+            const find = id => models.find(m => (m.id || m) === id);
+            if (chosen) {
+                const picked = find(chosen);
+                if (!picked || vhModelSupportsCapability(picked, 'design')) return chosen;
+            }
+            const globalId = String(VH_TTS_CURRENT_MODEL || '').trim();
+            if (globalId) {
+                const globalModel = find(globalId);
+                if (globalModel && vhModelSupportsCapability(globalModel, 'design')) {
+                    return globalId;
+                }
+            }
+            const first = models.find(m => vhModelSupportsCapability(m, 'design'));
+            return first ? (first.id || first) : '';
+        }
+
+        async function vhDiscardVoicePreview() {
+            const path = VH_EDIT_PREVIEW_PATH;
+            VH_EDIT_PREVIEW_PATH = '';
+            if (!path) return;
+            try {
+                await API.post('/api/voice_design_preview/discard', {audio_path: path});
+            } catch (e) { /* ignore */ }
+        }
+
         async function vhRegenerateVoice() {
             const name = document.getElementById('ve-name').value;
             if (!name) return;
-            if (!await showConfirm('重新生成「' + name + '」会覆盖现有角色风格和参考音频，继续？')) return;
+            const descEl = document.getElementById('ve-description');
             const sampleEl = document.getElementById('ve-design-sample');
-            const sampleText = sampleEl ? sampleEl.value.trim() : '';
+            const refTextEl = document.getElementById('ve-ref-text');
+            const styleEl = document.getElementById('ve-style');
+            const description = (descEl ? descEl.value.trim() : '') ||
+                (styleEl ? styleEl.value.trim() : '');
+            const sampleText = (sampleEl ? sampleEl.value.trim() : '') ||
+                (refTextEl ? refTextEl.value.trim() : '');
+            if (!description) {
+                showToast('请先填写音色描述', 'warning');
+                if (descEl) descEl.focus();
+                return;
+            }
+            if (!sampleText) {
+                showToast('请先填写试听文本', 'warning');
+                if (sampleEl) sampleEl.focus();
+                return;
+            }
+            const btn = document.getElementById('ve-regenerate');
+            const idleLabel = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>生成中…';
+            }
             try {
-                await API.post('/api/generate_personas', {
-                    speakers: [name],
-                    only_missing: false,
-                    advanced: false,
-                    sample_text: sampleText
+                const r = await API.post('/api/voice_design_preview', {
+                    name,
+                    description,
+                    sample_text: sampleText,
+                    model: vhVoicePreviewModel()
                 });
-                bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
-                showToast('已开始重新生成：' + name + '，请查看运行日志', 'info', 6000);
-                pollPersonaStatus();
+                await vhDiscardVoicePreview();
+                VH_EDIT_PREVIEW_PATH = r.audio_path || '';
+                VH_EDIT_PREVIEW_SAVED = false;
+                const refEl = document.getElementById('ve-ref-audio');
+                const textEl = document.getElementById('ve-ref-text');
+                if (refEl) refEl.value = r.audio_path || '';
+                if (textEl) textEl.value = r.ref_text || sampleText;
+                if (descEl && r.description) descEl.value = r.description;
+                const typeEl = document.getElementById('ve-type');
+                if (typeEl && typeEl.value !== 'clone') {
+                    typeEl.value = 'clone';
+                    vhVoiceEditTypeChange();
+                }
+                const box = document.getElementById('ve-preview-box');
+                const audio = document.getElementById('ve-preview-audio');
+                if (box) box.style.display = '';
+                if (audio) {
+                    audio.src = (r.audio_url || '') + '?t=' + Date.now();
+                    audio.play().catch(() => {});
+                }
+                showToast('试听已生成；点保存才会替换当前音色', 'success', 6000);
             } catch (e) {
-                showToast('重新生成失败：' + e.message, 'error');
+                showToast('生成试听失败：' + (e.message || String(e)), 'error');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = idleLabel;
+                }
             }
         }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const el = document.getElementById('voiceEditModal');
+            if (!el) return;
+            el.addEventListener('hidden.bs.offcanvas', function () {
+                if (VH_EDIT_PREVIEW_PATH && !VH_EDIT_PREVIEW_SAVED) {
+                    const path = VH_EDIT_PREVIEW_PATH;
+                    VH_EDIT_PREVIEW_PATH = '';
+                    API.post('/api/voice_design_preview/discard',
+                        {audio_path: path}).catch(() => {});
+                } else {
+                    VH_EDIT_PREVIEW_PATH = '';
+                }
+                VH_EDIT_PREVIEW_SAVED = false;
+                const box = document.getElementById('ve-preview-box');
+                if (box) box.style.display = 'none';
+                const audio = document.getElementById('ve-preview-audio');
+                if (audio) {
+                    audio.pause();
+                    audio.removeAttribute('src');
+                    audio.load();
+                }
+            });
+        });
 
         async function onAliasSelectChange(select) {
             if (select.value !== '__new__') {

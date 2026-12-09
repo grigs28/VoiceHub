@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.97"
+APP_VERSION = "0.2.98"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4045,6 +4045,85 @@ async def generate_personas(background_tasks: BackgroundTasks, request: Generate
         command.extend(["--advanced", "--batch-size", str(batch_size)])
     background_tasks.add_task(run_process, command, "persona")
     return {"status": "started", "advanced": request.advanced}
+
+
+class VoiceDesignPreviewRequest(BaseModel):
+    name: str = ""
+    description: str = ""
+    sample_text: str = ""
+    model: Optional[str] = None
+
+
+class VoiceDesignDiscardRequest(BaseModel):
+    audio_path: str = ""
+
+
+@app.post("/api/voice_design_preview")
+async def voice_design_preview(request: VoiceDesignPreviewRequest):
+    """只生成设计音色试听副本，不写 voice_config；保存由前端完成。"""
+    description = (request.description or "").strip()
+    sample_text = (request.sample_text or "").strip()[:500]
+    if not description:
+        raise HTTPException(status_code=400, detail="请先填写音色描述")
+    if not sample_text:
+        raise HTTPException(status_code=400, detail="请先填写试听文本")
+    if process_state["audio"].get("running") or process_state["audio"].get("starting"):
+        raise HTTPException(status_code=400, detail="音频渲染中，暂不能生成音色试听")
+    if process_state["persona"].get("running"):
+        raise HTTPException(status_code=400, detail="角色音色生成中，请稍后")
+    engine = project_manager.get_engine()
+    if not engine:
+        raise HTTPException(status_code=503, detail="TTS 引擎未就绪")
+    model = (request.model or "").strip() or None
+    try:
+        wav_path, sample_rate = await asyncio.to_thread(
+            engine.generate_voice_design,
+            description, sample_text, None, -1, model)
+    except Exception as e:  # noqa: BLE001
+        logger.error("voice design preview failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"生成试听失败：{e}")
+    safe = (_sanitize_name(request.name or "voice") or "voice")[:40]
+    filename = f"preview_{safe}_{int(time.time() * 1000)}.wav"
+    dest = _safe_join(DESIGNED_VOICES_DIR, filename)
+    try:
+        shutil.copy2(wav_path, dest)
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"保存试听失败：{e}")
+    try:
+        src = os.path.realpath(wav_path)
+        previews_dir = os.path.realpath(os.path.join(DESIGNED_VOICES_DIR, "previews"))
+        if src.startswith(previews_dir + os.sep) and os.path.isfile(src):
+            os.remove(src)
+    except OSError:
+        pass
+    _log_event("voice_config", f"生成设计音色试听：{request.name or 'voice'}（{filename}）")
+    return {
+        "status": "ok",
+        "audio_path": f"designed_voices/{filename}",
+        "audio_url": f"/designed_voices/{filename}",
+        "ref_text": sample_text,
+        "description": description,
+        "sample_rate": sample_rate,
+        "model": model or "",
+    }
+
+
+@app.post("/api/voice_design_preview/discard")
+async def voice_design_preview_discard(request: VoiceDesignDiscardRequest):
+    """丢弃未保存的设计试听副本；只允许删除 designed_voices 下的 preview_*.wav。"""
+    name = os.path.basename((request.audio_path or "").strip())
+    if not name.startswith("preview_") or not name.endswith(".wav"):
+        return {"status": "ignored"}
+    root = os.path.realpath(DESIGNED_VOICES_DIR)
+    path = os.path.realpath(os.path.join(root, name))
+    try:
+        if os.path.commonpath([root, path]) != root:
+            raise HTTPException(status_code=400, detail="非法路径")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="非法路径")
+    if os.path.isfile(path):
+        os.remove(path)
+    return {"status": "discarded"}
 
 
 @app.post("/api/cancel_persona")

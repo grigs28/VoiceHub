@@ -2405,14 +2405,12 @@ sudo update-ca-certificates</pre>
         </div>
     </div>
     <script src="/static/i18n-zh.js"></script>
-    <div class="modal fade" id="voiceEditModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="ve-title">编辑角色音色</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
-                </div>
-                <div class="modal-body">
+    <div class="offcanvas offcanvas-end vh-voice-edit-drawer" tabindex="-1" id="voiceEditModal" aria-labelledby="ve-title">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="ve-title">编辑角色音色</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
+        </div>
+        <div class="offcanvas-body">
                     <input type="hidden" id="ve-name">
                     <div class="vh-voice-type-help">
                         <div><strong>预置音色（Qwen）</strong>：读每段正文，不需要参考文本；只有 Qwen 模型有预置音色。</div>
@@ -2519,18 +2517,21 @@ sudo update-ca-certificates</pre>
                             <div class="vh-voice-help">设计模型会读这段文字生成参考音频；留空则自动从角色台词里挑一条。</div>
                         </div>
                     </div>
+                    <div class="mt-2" id="ve-preview-box" style="display:none;">
+                        <label class="form-label vh-voice-label-white">试听结果</label>
+                        <audio id="ve-preview-audio" controls class="w-100"></audio>
+                        <div class="vh-voice-help" id="ve-preview-note">保存后才会替换当前音色；关闭抽屉会丢弃。</div>
+                    </div>
                     <div class="mt-2" id="ve-lora-group">
                         <label class="form-label">LoRA 适配器 ID</label>
                         <input type="text" class="form-control form-control-sm" id="ve-adapter">
                     </div>
                     <div class="vh-voice-help mt-2" id="ve-note"></div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-primary me-auto" id="ve-regenerate" onclick="vhRegenerateVoice()">重新生成音色</button>
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-                    <button type="button" class="btn btn-primary" onclick="vhSaveVoiceEdit()">保存</button>
-                </div>
-            </div>
+        </div>
+        <div class="vh-voice-edit-footer">
+            <button type="button" class="btn btn-outline-primary me-auto" id="ve-regenerate" onclick="vhRegenerateVoice()">生成试听</button>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="offcanvas">取消</button>
+            <button type="button" class="btn btn-primary" onclick="vhSaveVoiceEdit()">保存</button>
         </div>
     </div>
 
