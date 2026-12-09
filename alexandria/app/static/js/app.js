@@ -3041,13 +3041,19 @@
 
         function vhUpdateRenderProgress(st) {
             const el = document.getElementById('vh-render-progress');
+            const row = document.getElementById('vh-render-progress-row');
             if (!el) return;
             if (!st || !st.running) {
                 el.textContent = '';
+                el.title = '';
+                if (row) row.style.display = 'none';
                 return;
             }
             const logs = st.logs || [];
-            el.textContent = logs.length ? logs[logs.length - 1] : '后台渲染中…';
+            const line = logs.length ? logs[logs.length - 1] : '后台渲染中…';
+            el.textContent = line;
+            el.title = line;
+            if (row) row.style.display = 'flex';
         }
 
         function vhStartRenderPoll() {
@@ -3078,6 +3084,9 @@
                 VH_RENDER_POLL = null;
             }
             isRenderingAll = false;
+            if (typeof vhUpdateRenderProgress === 'function') {
+                vhUpdateRenderProgress({running: false, logs: []});
+            }
             const batchBtn = document.getElementById('btn-batch-fast');
             const regenBtn = document.getElementById('btn-regen-all');
             const cancelBtn = document.getElementById('btn-cancel-render');
@@ -3113,6 +3122,9 @@
                 }
                 isRenderingAll = true;
                 showToast('已开始后台渲染：' + r.total + ' 段', 'success', 5000);
+                if (typeof vhUpdateRenderProgress === 'function') {
+                    vhUpdateRenderProgress({running: true, logs: []});
+                }
                 if (typeof vhUpdateGlobalStop === 'function') vhUpdateGlobalStop();
                 vhStartRenderPoll();
             } catch (e) {
@@ -9149,7 +9161,6 @@
                         '<button class="btn btn-secondary" id="btn-regen-all" onclick="startRender(true)" data-run-task="audio" data-stop-label="停止渲染" title="从头重新渲染全部"><i class="fas fa-redo me-1"></i>全部重新生成</button>' +
                         '<button class="btn btn-primary" id="btn-batch-fast" onclick="startRender(false)" data-run-task="audio" data-stop-label="停止渲染" title="为所有未渲染分段生成音频"><i class="fas fa-bolt me-1"></i>渲染待处理项' + (pending ? ' (' + pending + ')' : '') + '</button>' +
                         '<button class="btn btn-primary" id="btn-cancel-render" onclick="cancelRender()" style="display:none;" title="停止当前渲染"><i class="fas fa-stop me-1"></i>取消</button>' +
-                        '<span id="vh-render-progress" class="small text-muted ms-2" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>' +
                         '</div>';
                 } else if (VH_STEP === 6) {
                     const merged = vhStepDone(6);
