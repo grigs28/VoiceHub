@@ -1718,6 +1718,28 @@
             bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
         }
 
+        window.vhAuditionVoiceRef = function () {
+            const refEl = document.getElementById('ve-ref-audio');
+            const audio = document.getElementById('ve-audition-audio');
+            if (!audio) return;
+            if (!audio.paused) {
+                audio.pause();
+                return;
+            }
+            const ref = (refEl ? refEl.value : '').trim();
+            if (!ref) {
+                showToast('没有可试听的参考音频', 'warning');
+                return;
+            }
+            const url = (typeof vhRefAudioUrl === 'function')
+                ? vhRefAudioUrl(ref)
+                : '/' + ref.replace(/^\/+/, '');
+            audio.src = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
+            audio.play().catch(e => {
+                showToast('试听失败：' + (e.message || String(e)), 'error');
+            });
+        };
+
         window.vhUploadVoiceRef = function () {
             const input = document.getElementById('ve-ref-file');
             if (!input) return;
@@ -1993,6 +2015,18 @@
 
         document.addEventListener('DOMContentLoaded', function () {
             const el = document.getElementById('voiceEditModal');
+            const audition = document.getElementById('ve-audition-audio');
+            const auditionBtn = document.getElementById('ve-audition-btn');
+            if (audition && auditionBtn) {
+                const setState = playing => {
+                    auditionBtn.innerHTML = playing
+                        ? '<i class="fas fa-stop me-1"></i>停止'
+                        : '<i class="fas fa-play me-1"></i>试听';
+                };
+                audition.addEventListener('play', () => setState(true));
+                audition.addEventListener('pause', () => setState(false));
+                audition.addEventListener('ended', () => setState(false));
+            }
             if (!el) return;
             el.addEventListener('hidden.bs.offcanvas', function () {
                 if (VH_EDIT_PREVIEW_PATH && !VH_EDIT_PREVIEW_SAVED) {
@@ -2011,6 +2045,16 @@
                     audio.pause();
                     audio.removeAttribute('src');
                     audio.load();
+                }
+                const auditionAudio = document.getElementById('ve-audition-audio');
+                if (auditionAudio) {
+                    auditionAudio.pause();
+                    auditionAudio.removeAttribute('src');
+                    auditionAudio.load();
+                }
+                const auditionButton = document.getElementById('ve-audition-btn');
+                if (auditionButton) {
+                    auditionButton.innerHTML = '<i class="fas fa-play me-1"></i>试听';
                 }
             });
         });
@@ -5292,6 +5336,10 @@
             }
             if (refAudio.startsWith('voice_library/')) {
                 return '/voice_library/' + refAudio.slice('voice_library/'.length);
+            }
+            const dataPrefix = '/app/data/';
+            if (refAudio.startsWith(dataPrefix)) {
+                return '/' + refAudio.slice(dataPrefix.length);
             }
             return '/' + String(refAudio).replace(/^\/+/, '');
         }

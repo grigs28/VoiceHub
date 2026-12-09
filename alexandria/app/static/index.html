@@ -2496,6 +2496,11 @@ sudo update-ca-certificates</pre>
                                         onclick="vhUploadVoiceRef()" title="上传本地音频作为参考">
                                     <i class="fas fa-upload me-1"></i>上传
                                 </button>
+                                <button class="btn btn-outline-secondary" type="button"
+                                        id="ve-audition-btn" onclick="vhAuditionVoiceRef()"
+                                        title="试听当前参考音频">
+                                    <i class="fas fa-play me-1"></i>试听
+                                </button>
                                 <input type="file" id="ve-ref-file" class="d-none"
                                        accept=".wav,.mp3,.flac,.ogg,audio/*"
                                        onchange="vhHandleVoiceRefUpload(this)">
@@ -2507,6 +2512,7 @@ sudo update-ca-certificates</pre>
                                    placeholder="与参考音频逐字对应的文字">
                         </div>
                     </div>
+                    <audio id="ve-audition-audio" class="d-none"></audio>
                     <div class="mt-2" id="ve-design-group">
                         <label class="form-label">音色描述</label>
                         <textarea class="form-control form-control-sm" id="ve-description" rows="3"></textarea>
