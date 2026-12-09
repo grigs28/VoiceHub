@@ -1674,6 +1674,11 @@
             document.getElementById('ve-ref-audio').value = cfg.ref_audio || '';
             document.getElementById('ve-ref-text').value = cfg.ref_text || '';
             document.getElementById('ve-description').value = cfg.description || '';
+            const designSample = document.getElementById('ve-design-sample');
+            if (designSample) {
+                designSample.value = cfg.design_sample_text ||
+                    ((cfg.type === 'design') ? (cfg.ref_text || '') : '');
+            }
             document.getElementById('ve-adapter').value = cfg.adapter_id || '';
             const duoWith = document.getElementById('ve-duo-with');
             if (duoWith) duoWith.value = Array.isArray(cfg.duo_with) ? cfg.duo_with.join(',') : '';
@@ -1778,6 +1783,8 @@
                 cfg.ref_text = document.getElementById('ve-ref-text').value.trim();
             }
             if (type === 'design') cfg.description = document.getElementById('ve-description').value.trim();
+            const designSampleEl = document.getElementById('ve-design-sample');
+            cfg.design_sample_text = designSampleEl ? designSampleEl.value.trim() : '';
             if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
             const duoEl = document.getElementById('ve-duo-with');
             if (duoEl) {
@@ -1876,11 +1883,14 @@
             const name = document.getElementById('ve-name').value;
             if (!name) return;
             if (!await showConfirm('重新生成「' + name + '」会覆盖现有角色风格和参考音频，继续？')) return;
+            const sampleEl = document.getElementById('ve-design-sample');
+            const sampleText = sampleEl ? sampleEl.value.trim() : '';
             try {
                 await API.post('/api/generate_personas', {
                     speakers: [name],
                     only_missing: false,
-                    advanced: false
+                    advanced: false,
+                    sample_text: sampleText
                 });
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
                 showToast('已开始重新生成：' + name + '，请查看运行日志', 'info', 6000);

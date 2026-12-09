@@ -2512,6 +2512,12 @@ sudo update-ca-certificates</pre>
                     <div class="mt-2" id="ve-design-group">
                         <label class="form-label">音色描述</label>
                         <textarea class="form-control form-control-sm" id="ve-description" rows="3"></textarea>
+                        <div class="mt-2">
+                            <label class="form-label vh-voice-label-white" for="ve-design-sample">试听文本</label>
+                            <textarea class="form-control form-control-sm vh-voice-white-input" id="ve-design-sample" rows="3"
+                                      placeholder="留空自动从角色台词挑选；例如：人生南北多歧路，将相神仙，也要凡人做。"></textarea>
+                            <div class="vh-voice-help">设计模型会读这段文字生成参考音频；留空则自动从角色台词里挑一条。</div>
+                        </div>
                     </div>
                     <div class="mt-2" id="ve-lora-group">
                         <label class="form-label">LoRA 适配器 ID</label>

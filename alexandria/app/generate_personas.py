@@ -799,6 +799,9 @@ def run_advanced_persona_generation(script, selected_speakers, samples, voice_co
             ref_text = pick_ref_text(samples.get(speaker, []))
         if not ref_text:
             ref_text = f"{speaker} speaks in a clear, natural voice."
+        if getattr(args, "sample_text", "") and len(selected_speakers) == 1 \
+                and speaker == selected_speakers[0]:
+            ref_text = str(args.sample_text).strip() or ref_text
         if not description:
             print(f"Warning: Empty compiled description for {speaker}, skipping")
             continue
@@ -824,6 +827,7 @@ def main():
     parser.add_argument("--story-arcs-file", help="story_arcs.json path for per-story persona prompts")
     parser.add_argument("--narration-window", type=int, default=4, help="How many preceding narrator lines to include as intro context")
     parser.add_argument("--workers", type=int, default=0, help="Concurrent persona workers; 0 = auto (ImageHub: 2, local: 1)")
+    parser.add_argument("--sample-text", default="", help="Design preview text for a single target speaker; overrides auto-picked ref_text")
     args = parser.parse_args()
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1154,6 +1158,9 @@ def main():
 
         if not ref_text:
             ref_text = pick_ref_text(lines)
+        if getattr(args, "sample_text", "") and len(unique_speakers) == 1 \
+                and speaker == unique_speakers[0]:
+            ref_text = str(args.sample_text).strip() or ref_text
 
         return description, ref_text, fallback_used
 

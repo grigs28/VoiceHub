@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.96"
+APP_VERSION = "0.2.97"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1248,6 +1248,7 @@ class VoiceConfigItem(BaseModel):
     persona_fallback: Optional[bool] = None
     persona_preview_failed: Optional[bool] = None
     model: Optional[str] = None
+    design_sample_text: Optional[str] = None
     duo_with: Optional[List[str]] = None
     duo_delay_ms: Optional[int] = None
     duo_gain_db: Optional[float] = None
@@ -1373,6 +1374,7 @@ class GeneratePersonasRequest(BaseModel):
     chapters: Optional[List[int]] = None
     speakers: Optional[List[str]] = None
     only_missing: bool = True
+    sample_text: Optional[str] = None
 
 class PreparerConfig(BaseModel):
     audio_filename: str
@@ -4017,10 +4019,22 @@ async def generate_personas(background_tasks: BackgroundTasks, request: Generate
     command = _with_story_arcs(command)
     if request.only_missing:
         command.append("--new-only")
+    speakers = [str(s).strip() for s in (request.speakers or []) if str(s).strip()]
+    sample_text = (request.sample_text or "").strip()[:500]
+    if sample_text and len(speakers) == 1:
+        try:
+            voice_cfg = _load_json_file(VOICE_CONFIG_PATH, {}) or {}
+            entry = voice_cfg.get(speakers[0], {}) or {}
+            entry["design_sample_text"] = sample_text
+            voice_cfg[speakers[0]] = entry
+            atomic_json_write(voice_cfg, VOICE_CONFIG_PATH)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("save design_sample_text failed: %s", e)
     if request.speakers:
-        speakers = [str(s).strip() for s in request.speakers if str(s).strip()]
         if speakers:
             command.extend(["--speakers", ",".join(speakers)])
+    if sample_text and speakers:
+        command.extend(["--sample-text", sample_text])
     if request.chapters is not None:
         wanted = sorted({int(c) for c in request.chapters})
         if not wanted:
