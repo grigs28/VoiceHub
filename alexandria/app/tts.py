@@ -1148,6 +1148,10 @@ class TTSEngine:
             # LoRA adapter 与 voice_id / instruct 互斥（尤其 Qwen3-TTS），
             # 音色完全由 adapter 决定。
             instruct = ""
+        if voice_data.get("type") == "clone" and target == "qwen3-tts":
+            # Qwen3-TTS 克隆的 voice_id 与 instruct（VoiceDesign）互斥；
+            # 克隆只保留参考音色，不发送角色风格/instruct。
+            instruct = ""
         if voice_data.get("type") == "clone":
             payload["voice_id"] = self._gateway_register_clone(speaker, voice_data, model=target)
         elif voice_data.get("type") == "design":
