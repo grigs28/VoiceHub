@@ -1627,6 +1627,7 @@
 
         let VH_EDIT_VOICE_CFG = {};
         let VH_EDIT_PREVIEW_PATH = '';
+        let VH_EDIT_PREVIEW_TEXT = '';
         let VH_EDIT_PREVIEW_SAVED = false;
 
         function vhVoiceEditTypeChange(initialModel) {
@@ -1674,6 +1675,7 @@
             } else {
                 VH_EDIT_PREVIEW_PATH = '';
             }
+            VH_EDIT_PREVIEW_TEXT = '';
             VH_EDIT_PREVIEW_SAVED = false;
             const previewBox = document.getElementById('ve-preview-box');
             if (previewBox) previewBox.style.display = 'none';
@@ -1820,6 +1822,17 @@
             if (descriptionEl) cfg.description = descriptionEl.value.trim();
             const designSampleEl = document.getElementById('ve-design-sample');
             cfg.design_sample_text = designSampleEl ? designSampleEl.value.trim() : '';
+            if (type === 'design' && VH_EDIT_PREVIEW_PATH) {
+                cfg.type = 'clone';
+                cfg.ref_audio = VH_EDIT_PREVIEW_PATH;
+                cfg.ref_text = (document.getElementById('ve-ref-text').value.trim() ||
+                    VH_EDIT_PREVIEW_TEXT);
+                const picked = models.find(m => (m.id || m) === cfg.model);
+                if (picked && !vhModelSupportsCapability(picked, 'clone')) {
+                    showToast('当前模型不支持克隆，不能保存试听', 'warning');
+                    return;
+                }
+            }
             if (type === 'lora' || type === 'builtin_lora') cfg.adapter_id = document.getElementById('ve-adapter').value.trim();
             const duoEl = document.getElementById('ve-duo-with');
             if (duoEl) {
@@ -1861,7 +1874,7 @@
             }
             try {
                 await API.post('/api/save_voice_config', payload);
-                VH_EDIT_PREVIEW_SAVED = (type === 'clone' &&
+                VH_EDIT_PREVIEW_SAVED = (cfg.type === 'clone' &&
                     String(cfg.ref_audio || '') === VH_EDIT_PREVIEW_PATH);
                 bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('voiceEditModal')).hide();
                 await loadVoices();
@@ -1984,17 +1997,13 @@
                 });
                 await vhDiscardVoicePreview();
                 VH_EDIT_PREVIEW_PATH = r.audio_path || '';
+                VH_EDIT_PREVIEW_TEXT = r.ref_text || sampleText;
                 VH_EDIT_PREVIEW_SAVED = false;
                 const refEl = document.getElementById('ve-ref-audio');
                 const textEl = document.getElementById('ve-ref-text');
                 if (refEl) refEl.value = r.audio_path || '';
                 if (textEl) textEl.value = r.ref_text || sampleText;
                 if (descEl && r.description) descEl.value = r.description;
-                const typeEl = document.getElementById('ve-type');
-                if (typeEl && typeEl.value !== 'clone') {
-                    typeEl.value = 'clone';
-                    vhVoiceEditTypeChange();
-                }
                 const box = document.getElementById('ve-preview-box');
                 const audio = document.getElementById('ve-preview-audio');
                 if (box) box.style.display = '';
@@ -2037,6 +2046,7 @@
                 } else {
                     VH_EDIT_PREVIEW_PATH = '';
                 }
+                VH_EDIT_PREVIEW_TEXT = '';
                 VH_EDIT_PREVIEW_SAVED = false;
                 const box = document.getElementById('ve-preview-box');
                 if (box) box.style.display = 'none';
