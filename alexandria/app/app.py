@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.5"
+APP_VERSION = "0.3.6"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2484,17 +2484,28 @@ async def tts_gateway_lora_upload(
         adapter_id: str = Form(...),
         overwrite: bool = Form(False),
         file: UploadFile = File(...),
-        config: UploadFile = File(...)):
-    """把 VoxCPM2 LoRA adapter 透传给网关；需要网关 admin key。"""
+        config: UploadFile = File(...),
+        speaker_embedding: Optional[UploadFile] = File(None),
+        tts_config: Optional[UploadFile] = File(None),
+        lora_scale: Optional[str] = Form(None),
+        speaker: Optional[str] = Form(None),
+        speaker_id: Optional[str] = Form(None)):
+    """把 LoRA adapter 透传给网关：VoxCPM2 原生/PEFT 或 Qwen3-TTS PEFT。"""
     adapter_id = (adapter_id or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", adapter_id):
         raise HTTPException(status_code=400, detail="adapter_id 只能包含字母数字._-，1~64 字符")
     file_data = await file.read()
     config_data = await config.read()
+    emb_data = await speaker_embedding.read() if speaker_embedding else None
+    tts_data = await tts_config.read() if tts_config else None
     if len(file_data) > 512 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="adapter 不能超过 512MB")
     if len(config_data) > 1024 * 1024:
         raise HTTPException(status_code=400, detail="config 不能超过 1MB")
+    if emb_data is not None and len(emb_data) > 128 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="speaker_embedding 不能超过 128MB")
+    if tts_data is not None and len(tts_data) > 1024 * 1024:
+        raise HTTPException(status_code=400, detail="tts_config 不能超过 1MB")
     gw, key, write_key, principal, visibility = _lora_gateway()
     if not write_key:
         raise HTTPException(status_code=503,
@@ -2504,18 +2515,35 @@ async def tts_gateway_lora_upload(
         headers = {"X-Api-Key": key} if key else {}
         headers["X-LoRA-Key"] = write_key
         headers["X-Principal"] = principal
+        data = {"model": model, "adapter_id": adapter_id,
+                "overwrite": "true" if overwrite else "false",
+                "owner": principal, "visibility": visibility}
+        files = {
+            "file": (file.filename or "lora_weights.safetensors",
+                     file_data, file.content_type or "application/octet-stream"),
+            "config": (config.filename or "lora_config.json",
+                       config_data, config.content_type or "application/json"),
+        }
+        if emb_data is not None:
+            files["speaker_embedding"] = (
+                speaker_embedding.filename or "speaker_embedding.safetensors",
+                emb_data, speaker_embedding.content_type or "application/octet-stream")
+        if tts_data is not None:
+            files["tts_config"] = (
+                tts_config.filename or "tts_config.json",
+                tts_data, tts_config.content_type or "application/json")
+        if model == "qwen3-tts":
+            if lora_scale not in (None, ""):
+                data["lora_scale"] = str(lora_scale)
+            if speaker:
+                data["speaker"] = speaker
+            if speaker_id not in (None, ""):
+                data["speaker_id"] = str(speaker_id)
         return requests.post(
             gw + "/api/lora/upload",
             headers=headers,
-            data={"model": model, "adapter_id": adapter_id,
-                  "overwrite": "true" if overwrite else "false",
-                  "owner": principal, "visibility": visibility},
-            files={
-                "file": (file.filename or "lora_weights.safetensors",
-                         file_data, file.content_type or "application/octet-stream"),
-                "config": (config.filename or "lora_config.json",
-                           config_data, config.content_type or "application/json"),
-            },
+            data=data,
+            files=files,
             timeout=600)
 
     try:
@@ -2529,8 +2557,8 @@ async def tts_gateway_lora_upload(
 
 
 @app.delete("/api/tts/lora/{adapter_id}")
-async def tts_gateway_lora_delete(adapter_id: str):
-    """删除网关 VoxCPM2 LoRA adapter；需要网关 admin key。"""
+async def tts_gateway_lora_delete(adapter_id: str, model: str = "voxcpm2"):
+    """删除网关 LoRA adapter；需要网关 LoRA 写 Key。"""
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", adapter_id or ""):
         raise HTTPException(status_code=400, detail="adapter_id 非法")
     gw, key, write_key, principal, visibility = _lora_gateway()
@@ -2543,7 +2571,7 @@ async def tts_gateway_lora_delete(adapter_id: str):
         headers["X-LoRA-Key"] = write_key
         headers["X-Principal"] = principal
         return requests.delete(gw + "/api/lora/" + adapter_id,
-                               headers=headers, timeout=30)
+                               headers=headers, params={"model": model}, timeout=30)
 
     try:
         r = await asyncio.to_thread(_delete)
@@ -2552,6 +2580,38 @@ async def tts_gateway_lora_delete(adapter_id: str):
     if r.status_code >= 400:
         raise HTTPException(status_code=r.status_code, detail=r.text[:500])
     _log_event("voice_config", f"删除 LoRA adapter：{adapter_id}")
+    return r.json()
+
+
+class LoraUnloadRequest(BaseModel):
+    model: str = "voxcpm2"
+    adapter_id: str = ""
+
+
+@app.post("/api/tts/lora/unload")
+async def tts_gateway_lora_unload(request: LoraUnloadRequest):
+    """卸载网关 LoRA adapter，释放 worker 以便删除。"""
+    adapter_id = (request.adapter_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", adapter_id):
+        raise HTTPException(status_code=400, detail="adapter_id 非法")
+    gw, key, write_key, principal, visibility = _lora_gateway()
+    if not write_key:
+        raise HTTPException(status_code=503,
+                            detail="VoiceHub 未配置 VOICEHUB_LORA_WRITE_KEY")
+
+    def _unload():
+        headers = {"X-LoRA-Key": write_key, "X-Principal": principal}
+        return requests.post(gw + "/api/lora/unload",
+                             json={"model": request.model, "adapter_id": adapter_id},
+                             headers=headers, timeout=900)
+
+    try:
+        r = await asyncio.to_thread(_unload)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=f"网关不可达：{e}")
+    if r.status_code >= 400:
+        raise HTTPException(status_code=r.status_code, detail=r.text[:500])
+    _log_event("voice_config", f"卸载 LoRA adapter：{adapter_id}")
     return r.json()
 
 

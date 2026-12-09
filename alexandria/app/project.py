@@ -192,10 +192,11 @@ class ProjectManager:
         entry = cfg.get(canonical) or cfg.get(speaker) or {}
         if not isinstance(entry, dict):
             return ""
+        model = str(entry.get("model") or entry.get("tts_model") or "").strip()
         if str(entry.get("type") or "") in ("lora", "builtin_lora"):
-            # 网关 LoRA 目前只有 VoxCPM2 原生 adapter
-            return "voxcpm2"
-        return str(entry.get("model") or entry.get("tts_model") or "").strip()
+            # 网关 LoRA：VoxCPM2 原生 adapter 或 Qwen3-TTS PEFT adapter
+            return model if model in ("voxcpm2", "qwen3-tts") else "voxcpm2"
+        return model
 
     def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):
         """按分段选择选模型：显式 > 回名/字典类别 > 角色模型 > 全局。

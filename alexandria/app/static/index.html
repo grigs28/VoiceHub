@@ -2445,7 +2445,8 @@ sudo update-ca-certificates</pre>
                     <div class="row g-2 mt-1">
                         <div class="col-md-4">
                             <label class="form-label" for="ve-model">TTS 模型</label>
-                            <select class="form-select form-select-sm" id="ve-model"></select>
+                            <select class="form-select form-select-sm" id="ve-model"
+                                    onchange="vhVoiceModelChanged()"></select>
                         </div>
                         <div class="col-md-8 d-flex align-items-end">
                             <div class="vh-voice-help mb-1" id="ve-model-hint">该角色普通正文使用的模型；回名、字典命中仍按各自模型。</div>
@@ -2549,20 +2550,45 @@ sudo update-ca-certificates</pre>
                         <datalist id="ve-lora-adapters"></datalist>
                         <div class="vh-voice-help" id="ve-lora-hint">LoRA 音色只支持 VoxCPM2 adapter；从网关读取。</div>
                         <div class="row g-2 mt-1">
-                            <div class="col-md-5">
+                            <div class="col-md-4">
                                 <input type="file" id="ve-lora-file" accept=".safetensors"
-                                       class="form-control form-control-sm" title="lora_weights.safetensors">
+                                       class="form-control form-control-sm" title="lora_weights.safetensors / adapter_model.safetensors">
                             </div>
-                            <div class="col-md-5">
+                            <div class="col-md-4">
                                 <input type="file" id="ve-lora-config" accept=".json"
-                                       class="form-control form-control-sm" title="lora_config.json">
+                                       class="form-control form-control-sm" title="lora_config.json / adapter_config.json">
                             </div>
-                            <div class="col-md-2 d-flex gap-1">
+                            <div class="col-md-4 d-flex gap-1">
                                 <button class="btn btn-sm btn-outline-primary" type="button"
                                         onclick="vhUploadLoraAdapter()">上传</button>
+                                <button class="btn btn-sm btn-outline-secondary" type="button"
+                                        onclick="vhUnloadLoraAdapter()">卸载</button>
                                 <button class="btn btn-sm btn-outline-danger" type="button"
                                         onclick="vhDeleteLoraAdapter()">删除</button>
                             </div>
+                        </div>
+                        <div id="ve-lora-qwen" style="display:none;">
+                            <div class="row g-2 mt-1">
+                                <div class="col-md-6">
+                                    <input type="file" id="ve-lora-speaker-embedding" accept=".safetensors"
+                                           class="form-control form-control-sm" title="speaker_embedding.safetensors（Qwen 必填）">
+                                </div>
+                                <div class="col-md-6">
+                                    <input type="file" id="ve-lora-tts-config" accept=".json"
+                                           class="form-control form-control-sm" title="tts_config.json（可选）">
+                                </div>
+                            </div>
+                            <div class="row g-2 mt-1">
+                                <div class="col-md-4">
+                                    <input type="number" id="ve-lora-scale" class="form-control form-control-sm"
+                                           value="0.3" min="0.05" max="1" step="0.05" title="LoRA scale">
+                                </div>
+                                <div class="col-md-8">
+                                    <input type="text" id="ve-lora-speaker" class="form-control form-control-sm"
+                                           placeholder="speaker（可选，默认取 tts_config.json）">
+                                </div>
+                            </div>
+                            <div class="vh-voice-help mt-1">Qwen3-TTS 需要 adapter_model.safetensors、adapter_config.json、speaker_embedding.safetensors；tts_config.json 可选。</div>
                         </div>
                         <div class="vh-voice-help mt-1" id="ve-lora-upload-status"></div>
                     </div>

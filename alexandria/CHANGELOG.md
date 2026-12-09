@@ -5,6 +5,10 @@
 - `0.0.99` → `0.1.0`
 - `0.99.99` → `1.0.0`
 
+## [0.3.6] - 2026-12-09
+
+- 接入 Qwen3-TTS PEFT LoRA：lora_peft 能力、多文件上传、按模型 adapter 列表与卸载
+
 ## [0.3.5] - 2026-12-09
 
 - LoRA 写接口改走 X-LoRA-Key，支持 VOICEHUB_LORA_WRITE_KEY；记录联调状态

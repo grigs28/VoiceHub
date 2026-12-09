@@ -1646,7 +1646,7 @@
                         : (type === 'custom'
                             ? '预置音色只支持 Qwen 模型；优先使用逐句表演指令，缺失时使用这里的角色风格。'
                             : ((type === 'lora' || type === 'builtin_lora')
-                                ? 'LoRA 音色当前只支持 VoxCPM2 原生 adapter；adapter 由网关提供。'
+                                ? 'LoRA 音色支持 VoxCPM2 原生 adapter 和 Qwen3-TTS PEFT adapter；adapter 由网关提供。'
                                 : '')));
             }
             const hint = document.getElementById('ve-model-hint');
@@ -1656,18 +1656,21 @@
                     : (type === 'design'
                         ? '音色设计只列出支持设计的模型'
                         : ((type === 'lora' || type === 'builtin_lora')
-                            ? 'LoRA 音色只列出支持 LoRA 的模型（VoxCPM2）'
+                            ? 'LoRA 音色只列出支持 LoRA 的模型（VoxCPM2 / Qwen3-TTS）'
                             : '克隆音色只列出支持克隆的模型'));
                 hint.textContent = '该角色普通正文使用的模型；' + capLabel +
                     '，回名、字典命中仍按各自模型。';
             }
-            if (type === 'lora' || type === 'builtin_lora') {
-                vhLoadLoraAdapters();
-            }
             const modelSel = document.getElementById('ve-model');
             const current = (typeof initialModel === 'string')
                 ? initialModel : (modelSel ? modelSel.value : '');
-            vhPopulateVoiceModelSelect(current, type);
+            vhUpdateLoraQwenFields();
+            vhPopulateVoiceModelSelect(current, type).then(() => {
+                vhUpdateLoraQwenFields();
+                if (type === 'lora' || type === 'builtin_lora') {
+                    vhLoadLoraAdapters();
+                }
+            });
         }
 
         function vhOpenVoiceEdit(name) {
@@ -2923,16 +2926,23 @@
 
         function vhModelSupportsCapability(model, cap) {
             const caps = (model && model.capabilities) || {};
+            const id = String((model && (model.id || model)) || '');
+            if (cap === 'lora') {
+                if (caps.lora || caps.lora_peft) return true;
+                if (Object.prototype.hasOwnProperty.call(caps, 'lora') ||
+                    Object.prototype.hasOwnProperty.call(caps, 'lora_peft')) {
+                    return false;
+                }
+                return ['voxcpm2', 'qwen3-tts'].includes(id);
+            }
             if (caps && Object.prototype.hasOwnProperty.call(caps, cap)) {
                 return !!caps[cap];
             }
-            const id = String((model && (model.id || model)) || '');
             if (cap === 'preset') return /^qwen/i.test(id);
             if (cap === 'design') {
                 return !!(model && model.design) ||
                     ['cosyvoice3', 'moss-vg', 'qwen3-tts', 'breeze-tts', 'voxcpm2'].includes(id);
             }
-            if (cap === 'lora') return id === 'voxcpm2';
             return true;
         }
 
@@ -2940,22 +2950,48 @@
             const list = document.getElementById('ve-lora-adapters');
             const hint = document.getElementById('ve-lora-hint');
             if (!list) return;
+            const modelSel = document.getElementById('ve-model');
+            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
             try {
-                const data = await API.get('/api/tts/lora?model=voxcpm2');
+                const data = await API.get('/api/tts/lora?model=' +
+                    encodeURIComponent(model));
                 const adapters = data.adapters || [];
                 list.innerHTML = adapters.map(a =>
                     '<option value="' + escapeHtml(a.id) + '">' +
                     escapeHtml(a.id) + '</option>').join('');
                 if (hint) {
                     hint.textContent = adapters.length
-                        ? ('网关可用 adapter：' + adapters.map(a => a.id).join('、'))
-                        : (data.error || '网关暂无 LoRA adapter');
+                        ? (model + ' 可用 adapter：' +
+                            adapters.map(a => a.id).join('、'))
+                        : (data.error || (model + ' 暂无 LoRA adapter'));
                 }
             } catch (e) {
                 if (hint) hint.textContent = '读取 adapter 失败：' +
                     (e.message || String(e));
             }
+            vhUpdateLoraQwenFields();
         }
+
+        function vhUpdateLoraQwenFields() {
+            const box = document.getElementById('ve-lora-qwen');
+            if (!box) return;
+            const type = document.getElementById('ve-type').value;
+            const modelSel = document.getElementById('ve-model');
+            const model = modelSel ? modelSel.value.trim() : '';
+            const show = (type === 'lora' || type === 'builtin_lora') &&
+                model === 'qwen3-tts';
+            box.style.display = show ? '' : 'none';
+        }
+
+        window.vhVoiceModelChanged = function () {
+            const type = document.getElementById('ve-type').value;
+            const adapter = document.getElementById('ve-adapter');
+            if (adapter) adapter.value = '';
+            vhUpdateLoraQwenFields();
+            if (type === 'lora' || type === 'builtin_lora') {
+                vhLoadLoraAdapters();
+            }
+        };
 
         window.vhUploadLoraAdapter = async function () {
             const idEl = document.getElementById('ve-adapter');
@@ -2965,20 +3001,40 @@
             const adapterId = idEl ? idEl.value.trim() : '';
             const file = fileEl && fileEl.files && fileEl.files[0];
             const config = configEl && configEl.files && configEl.files[0];
+            const modelSel = document.getElementById('ve-model');
+            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
             if (!adapterId) {
                 showToast('先填写 adapter_id', 'warning');
                 return;
             }
             if (!file || !config) {
-                showToast('需要 .safetensors 和 lora_config.json 两个文件', 'warning');
+                showToast('需要 adapter 权重和 config 两个文件', 'warning');
                 return;
             }
             const form = new FormData();
-            form.append('model', 'voxcpm2');
+            form.append('model', model);
             form.append('adapter_id', adapterId);
             form.append('overwrite', 'false');
             form.append('file', file);
             form.append('config', config);
+            if (model === 'qwen3-tts') {
+                const embEl = document.getElementById('ve-lora-speaker-embedding');
+                const emb = embEl && embEl.files && embEl.files[0];
+                if (!emb) {
+                    showToast('Qwen3-TTS 还需要 speaker_embedding.safetensors', 'warning');
+                    return;
+                }
+                form.append('speaker_embedding', emb);
+                const ttsCfgEl = document.getElementById('ve-lora-tts-config');
+                const ttsCfg = ttsCfgEl && ttsCfgEl.files && ttsCfgEl.files[0];
+                if (ttsCfg) form.append('tts_config', ttsCfg);
+                const scaleEl = document.getElementById('ve-lora-scale');
+                if (scaleEl && scaleEl.value) form.append('lora_scale', scaleEl.value);
+                const speakerEl = document.getElementById('ve-lora-speaker');
+                if (speakerEl && speakerEl.value.trim()) {
+                    form.append('speaker', speakerEl.value.trim());
+                }
+            }
             if (status) status.textContent = '上传中…';
             try {
                 const res = await fetch('/api/tts/lora/upload', {method: 'POST', body: form});
@@ -3007,10 +3063,13 @@
             }
             if (!await showConfirm('删除 LoRA adapter「' + adapterId +
                     '」？正在使用的 adapter 不能删。')) return;
+            const modelSel = document.getElementById('ve-model');
+            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
             if (status) status.textContent = '删除中…';
             try {
                 const res = await fetch('/api/tts/lora/' +
-                    encodeURIComponent(adapterId), {method: 'DELETE'});
+                    encodeURIComponent(adapterId) + '?model=' +
+                    encodeURIComponent(model), {method: 'DELETE'});
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
                     const detail = typeof data.detail === 'string'
@@ -3024,6 +3083,29 @@
             } catch (e) {
                 if (status) status.textContent = '删除失败：' + (e.message || String(e));
                 showToast('删除失败：' + (e.message || String(e)), 'error');
+            }
+        };
+
+        window.vhUnloadLoraAdapter = async function () {
+            const idEl = document.getElementById('ve-adapter');
+            const status = document.getElementById('ve-lora-upload-status');
+            const adapterId = idEl ? idEl.value.trim() : '';
+            if (!adapterId) {
+                showToast('先填写 adapter_id', 'warning');
+                return;
+            }
+            const modelSel = document.getElementById('ve-model');
+            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
+            if (status) status.textContent = '卸载中…';
+            try {
+                await API.post('/api/tts/lora/unload',
+                    {model: model, adapter_id: adapterId});
+                if (status) status.textContent = '已卸载：' + adapterId;
+                showToast('LoRA adapter 已卸载，可删除', 'success');
+                vhLoadLoraAdapters();
+            } catch (e) {
+                if (status) status.textContent = '卸载失败：' + (e.message || String(e));
+                showToast('卸载失败：' + (e.message || String(e)), 'error');
             }
         };
 
@@ -3055,7 +3137,12 @@
             if (cur && valid) {
                 value = cur;
             } else if (!defaultAllowed && filtered.length) {
-                value = filtered[0].id || filtered[0];
+                if (cap === 'lora') {
+                    const preferred = filtered.find(m => (m.id || m) === 'voxcpm2');
+                    value = preferred ? 'voxcpm2' : (filtered[0].id || filtered[0]);
+                } else {
+                    value = filtered[0].id || filtered[0];
+                }
             }
             let html = '';
             if (defaultAllowed) {

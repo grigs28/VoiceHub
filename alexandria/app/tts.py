@@ -1130,7 +1130,7 @@ class TTSEngine:
             "language": self._gateway_language(),
         }
         adapter_id = str(voice_data.get("adapter_id") or "").strip()
-        if adapter_id and target == "voxcpm2":
+        if adapter_id and target in ("voxcpm2", "qwen3-tts"):
             payload["adapter_id"] = adapter_id
         # VoiceHub 已按模型生成好的发音文本，网关原样透传（tts_text 优先级最高）
         if tts_text and tts_text != text:
@@ -1143,7 +1143,9 @@ class TTSEngine:
                                  and voice_data.get("type") == "clone"):
             instruct = (voice_data.get("character_style") or "").strip()
         if voice_data.get("type") in ("lora", "builtin_lora"):
-            instruct = (instruct_text or "").strip()
+            # LoRA adapter 与 voice_id / instruct 互斥（尤其 Qwen3-TTS），
+            # 音色完全由 adapter 决定。
+            instruct = ""
         if voice_data.get("type") == "clone":
             payload["voice_id"] = self._gateway_register_clone(speaker, voice_data, model=target)
         elif voice_data.get("type") == "design":
@@ -1575,8 +1577,11 @@ class TTSEngine:
             if not adapter_id:
                 print("Error: LoRA voice missing adapter_id")
                 return False
+            target = (model or voice_data.get("model") or "").strip()
+            if target not in ("voxcpm2", "qwen3-tts"):
+                target = "voxcpm2"
             return self._gateway_speak(text, instruct_text, "__lora__", voice_data,
-                                       output_path, model="voxcpm2", tts_text=tts_text)
+                                       output_path, model=target, tts_text=tts_text)
         if self._mode == "imagehub":
             print("LoRA 音色需要网关 VoxCPM2 adapter；ImageHub 本机接口不支持。")
             return False
