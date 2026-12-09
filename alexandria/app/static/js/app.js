@@ -1663,9 +1663,49 @@
             vhCancelAddAlias();
             const regenBtn = document.getElementById('ve-regenerate');
             if (regenBtn) regenBtn.style.display = entry.synthetic ? 'none' : '';
+            vhPopulateVoiceModelSelect(cfg.model || cfg.tts_model || '');
             vhVoiceEditTypeChange();
             bootstrap.Modal.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
         }
+
+        window.vhUploadVoiceRef = function () {
+            const input = document.getElementById('ve-ref-file');
+            if (!input) return;
+            input.value = '';
+            input.click();
+        };
+
+        window.vhHandleVoiceRefUpload = async function (input) {
+            const file = input.files && input.files[0];
+            if (!file) return;
+            const form = new FormData();
+            form.append('file', file);
+            try {
+                const res = await fetch('/api/clone_voices/upload', {
+                    method: 'POST', body: form
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    showToast(data.detail || '上传失败', 'error');
+                    return;
+                }
+                const refEl = document.getElementById('ve-ref-audio');
+                const textEl = document.getElementById('ve-ref-text');
+                if (refEl) refEl.value = 'clone_voices/' + data.filename;
+                if (textEl) {
+                    textEl.value = '';
+                    textEl.focus();
+                }
+                try {
+                    window._cloneVoicesCache = await API.get('/api/clone_voices/list');
+                } catch (e) { /* ignore */ }
+                showToast('已上传参考音频，请填写对应参考文本后保存', 'success', 6000);
+            } catch (e) {
+                showToast('上传失败：' + (e.message || String(e)), 'error');
+            } finally {
+                input.value = '';
+            }
+        };
 
         async function vhSaveVoiceEdit() {
             const name = document.getElementById('ve-name').value;
@@ -1675,6 +1715,10 @@
                 character_style: document.getElementById('ve-style').value.trim(),
                 seed: String(VH_EDIT_VOICE_CFG.seed ?? '-1')
             });
+            const voiceModelEl = document.getElementById('ve-model');
+            cfg.model = (voiceModelEl && voiceModelEl.options.length)
+                ? voiceModelEl.value.trim()
+                : String(VH_EDIT_VOICE_CFG.model || VH_EDIT_VOICE_CFG.tts_model || '').trim();
             if (type === 'custom') cfg.voice = document.getElementById('ve-voice').value;
             if (type === 'clone') {
                 cfg.ref_audio = document.getElementById('ve-ref-audio').value.trim();
@@ -2368,6 +2412,31 @@
                 escapeHtml(head + tail) + '">字' + (chunk.dict_count || 0) + '</span>';
         }
 
+        function vhVoiceConfigFor(speaker) {
+            const name = String(speaker || '').trim();
+            if (!name || typeof VH_VOICES === 'undefined' || !VH_VOICES.length) return {};
+            const byName = new Map(VH_VOICES.map(v => [v.name, v]));
+            let cur = name;
+            const seen = new Set();
+            for (let i = 0; i < 8; i++) {
+                if (seen.has(cur)) break;
+                seen.add(cur);
+                const entry = byName.get(cur);
+                const cfg = (entry && entry.config) || {};
+                const alias = String(cfg.alias_of || '').trim();
+                if (!alias || alias === cur) return cfg;
+                cur = alias;
+            }
+            const entry = byName.get(cur);
+            return (entry && entry.config) || {};
+        }
+
+        function vhVoiceModelFor(speaker, chunk) {
+            if (chunk && chunk.voice_model) return String(chunk.voice_model).trim();
+            const cfg = vhVoiceConfigFor(speaker);
+            return String(cfg.model || cfg.tts_model || '').trim();
+        }
+
         function vhChunkModelCategory(chunk) {
             const text = String((chunk && chunk.text) || '').trim();
             if (/^[。，]第[一二三四五六七八九十百零〇两0-9]+回[。.：:]/.test(text)) {
@@ -2375,6 +2444,11 @@
             }
             if (chunk && chunk.dict_hit) {
                 return {type: 'dict', model: String(VH_TTS_DICT_MODEL || '').trim()};
+            }
+            const voiceModel = vhVoiceModelFor(chunk && chunk.speaker, chunk);
+            const defaultModel = String(VH_TTS_CURRENT_MODEL || '').trim();
+            if (voiceModel && voiceModel !== defaultModel) {
+                return {type: 'voice', model: voiceModel};
             }
             return {type: 'body', model: ''};
         }
@@ -2398,6 +2472,9 @@
             }
             if (cat.type === 'dict') {
                 return String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            }
+            if (cat.type === 'voice') {
+                return String(cat.model || VH_TTS_CURRENT_MODEL || '').trim();
             }
             return String(VH_TTS_CURRENT_MODEL || '').trim();
         }
@@ -2424,6 +2501,12 @@
                 return '由字典模型决定：' + effLabel +
                     (VH_TTS_DICT_MODEL ? '' : '（字典模型为空，跟随全局）');
             }
+            if (cat.type === 'voice') {
+                const speaker = String((chunk && chunk.speaker) || '').trim();
+                return '由角色模型决定：' + effLabel +
+                    (speaker ? '（' + speaker + '）' : '') +
+                    '；回名、字典命中按各自模型';
+            }
             return '由全局 TTS 模型决定：' + effLabel;
         }
 
@@ -2449,6 +2532,9 @@
             } else if (cat.type === 'dict') {
                 defLabel = '默认（字典模型：' +
                     (VH_TTS_DICT_MODEL ? dictLabel : '跟随全局') + '）';
+            } else if (cat.type === 'voice') {
+                defLabel = '默认（角色模型：' +
+                    (vhChunkModelLabel(cat.model) || '跟随全局') + '）';
             } else {
                 defLabel = '默认（全局 TTS 模型：' +
                     (vhChunkModelLabel(VH_TTS_CURRENT_MODEL) || '未设置') + '）';
@@ -2473,6 +2559,34 @@
                     escapeHtml(cur) + '</option>';
             }
             return html;
+        }
+
+        async function vhPopulateVoiceModelSelect(current) {
+            const sel = document.getElementById('ve-model');
+            if (!sel) return;
+            let models = (window._chunkModels && window._chunkModels.length)
+                ? window._chunkModels : [];
+            if (!window._chunkModelsLoaded && typeof vhLoadChunkModels === 'function') {
+                try { await vhLoadChunkModels(); } catch (e) { /* ignore */ }
+                models = (window._chunkModels && window._chunkModels.length)
+                    ? window._chunkModels : [];
+            }
+            if (!models.length) models = VH_MODEL_FALLBACK;
+            const cur = String(current || '').trim();
+            let html = '<option value="">默认（跟随全局 TTS 模型）</option>';
+            html += models.map(m => {
+                const id = m.id || m;
+                const label = (VH_PINYIN_MODELS.has(id) ? '拼 ' : '') +
+                    vhChunkModelLabel(id);
+                return '<option value="' + escapeHtml(id) + '">' +
+                    escapeHtml(label) + '</option>';
+            }).join('');
+            if (cur && !models.some(m => (m.id || m) === cur)) {
+                html += '<option value="' + escapeHtml(cur) + '">' +
+                    escapeHtml(cur) + '</option>';
+            }
+            sel.innerHTML = html;
+            sel.value = cur;
         }
 
         async function vhLoadChunkModels() {

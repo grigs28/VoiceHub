@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.2.94"
+APP_VERSION = "0.2.95"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1247,6 +1247,7 @@ class VoiceConfigItem(BaseModel):
     alias_of: Optional[str] = None
     persona_fallback: Optional[bool] = None
     persona_preview_failed: Optional[bool] = None
+    model: Optional[str] = None
     duo_with: Optional[List[str]] = None
     duo_delay_ms: Optional[int] = None
     duo_gain_db: Optional[float] = None
@@ -4083,6 +4084,16 @@ async def get_audiobook():
 @app.get("/api/chunks")
 async def get_chunks():
     chunks = project_manager.load_chunks()
+    # 附带角色级模型，供 STEP 05 模型列显示；不落盘
+    try:
+        cache = {}
+        for chunk in chunks:
+            speaker = str(chunk.get("speaker") or "")
+            if speaker not in cache:
+                cache[speaker] = project_manager.voice_model_for(chunk)
+            chunk["voice_model"] = cache[speaker]
+    except Exception as e:  # noqa: BLE001
+        logger.warning("chunks voice_model enrichment failed: %s", e)
     return chunks
 
 class ChunkRestoreRequest(BaseModel):

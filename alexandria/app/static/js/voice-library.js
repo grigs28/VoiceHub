@@ -193,6 +193,17 @@
     };
 
     document.addEventListener('DOMContentLoaded', function () {
+        const addModal = document.getElementById('voiceLibraryAddModal');
+        if (addModal) {
+            addModal.addEventListener('hidden.bs.modal', () => {
+                const id = window._vlTempCloneId;
+                window._vlTempCloneId = '';
+                if (!id) return;
+                fetch('/api/clone_voices/' + encodeURIComponent(id), {
+                    method: 'DELETE'
+                }).catch(() => {});
+            });
+        }
         const list = document.getElementById('voice-list');
         const q = document.getElementById('voice-search');
         const site = document.getElementById('voice-site');
@@ -316,6 +327,42 @@
             load();
         } catch (e) {
             toast('入库失败：' + (e.message || String(e)), 'error');
+        }
+    };
+
+    window.vhLibraryUploadVoice = function () {
+        const input = document.getElementById('voice-library-upload');
+        if (!input) return;
+        input.value = '';
+        input.click();
+    };
+
+    window.vhLibraryUploadVoiceFile = async function (input) {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const form = new FormData();
+        form.append('file', file);
+        try {
+            const res = await fetch('/api/clone_voices/upload', {
+                method: 'POST', body: form
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                toast(data.detail || '上传失败', 'error');
+                return;
+            }
+            window._vlTempCloneId = data.voice_id || '';
+            vhLibraryAdd({
+                audio_path: 'clone_voices/' + data.filename,
+                name: file.name.replace(/\.[^.]+$/, ''),
+                source: '上传',
+                ref_text: ''
+            });
+            toast('已上传，请填写参考文本后入库', 'success');
+        } catch (e) {
+            toast('上传失败：' + (e.message || String(e)), 'error');
+        } finally {
+            input.value = '';
         }
     };
 

@@ -163,8 +163,39 @@ class ProjectManager:
     def is_title_chunk(self, chunk):
         return bool(_TITLE_RE.match(str((chunk or {}).get("text") or "").strip()))
 
+    def _load_voice_config_cached(self):
+        """读取 voice_config.json，按 mtime 缓存，供逐段路由使用。"""
+        try:
+            mtime = os.path.getmtime(self.voice_config_path)
+        except OSError:
+            return {}
+        cache = getattr(self, "_voice_cfg_cache", None)
+        if cache and cache[0] == mtime:
+            return cache[1]
+        try:
+            with open(self.voice_config_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        self._voice_cfg_cache = (mtime, data)
+        return data
+
+    def voice_model_for(self, chunk):
+        """角色级 TTS 模型；跟随别名到最终角色。"""
+        speaker = str((chunk or {}).get("speaker") or "").strip()
+        if not speaker:
+            return ""
+        cfg = self._load_voice_config_cached()
+        canonical = self._resolve_alias(speaker, cfg)
+        entry = cfg.get(canonical) or cfg.get(speaker) or {}
+        if not isinstance(entry, dict):
+            return ""
+        return str(entry.get("model") or entry.get("tts_model") or "").strip()
+
     def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):
-        """按分段选择选模型：显式选择 > 回名/字典类别默认 > 全局。
+        """按分段选择选模型：显式 > 回名/字典类别 > 角色模型 > 全局。
 
         显式选择包括具体模型，以及两个类别别名：
         - __title__：本段使用回名模型
@@ -175,6 +206,7 @@ class ProjectManager:
         dict_model = str(cfg.get("dict_model") or "").strip()
         default = str(cfg.get("model") or "cosyvoice3").strip()
         chunk_model = str((chunk or {}).get("model") or "").strip()
+        voice_model = self.voice_model_for(chunk)
         if chunk_model == MODEL_ALIAS_TITLE:
             return title_model or default
         if chunk_model == MODEL_ALIAS_DICT:
@@ -184,9 +216,9 @@ class ProjectManager:
         if self.is_title_chunk(chunk):
             return title_model or default
         hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
-        if hit and dict_model:
-            return dict_model
-        return default
+        if hit:
+            return dict_model or default
+        return voice_model or default
 
     def effective_model(self, chunk, tts_cfg=None):
         return self.routing_model(chunk, tts_cfg)
@@ -201,6 +233,7 @@ class ProjectManager:
         """
         groups = {}
         default_chapters = {}
+        default_model = str((tts_cfg or {}).get("model") or "").strip()
         for i in indices:
             if not (0 <= i < len(chunks or [])):
                 continue
@@ -208,12 +241,15 @@ class ProjectManager:
             if chunk.get("locked") or not str(chunk.get("text") or "").strip():
                 continue
             model = self.effective_model(chunk, tts_cfg)
+            voice_model = self.voice_model_for(chunk)
             if self.is_title_chunk(chunk):
                 category, rank = "回名", 0
             elif chunk.get("dict_hit"):
                 category, rank = "字典", 1
             elif str(chunk.get("model") or "").strip():
                 category, rank = "显式", 2
+            elif voice_model and voice_model != default_model:
+                category, rank = "角色", 2
             else:
                 category, rank = "全局", 3
             if category == "全局":
@@ -231,7 +267,8 @@ class ProjectManager:
         for entry in groups.values():
             category = entry["category"]
             model = entry["model"]
-            label = (f"{category}模型 {model}" if category in ("回名", "字典")
+            label = (f"{category}模型 {model}"
+                     if category in ("回名", "字典", "角色")
                      else f"显式模型 {model}")
             descriptors.append({
                 "label": label, "ids": entry["ids"], "model": model,

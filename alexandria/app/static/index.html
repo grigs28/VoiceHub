@@ -2240,6 +2240,13 @@
                     </select>
                     <button type="button" class="btn btn-sm btn-outline-secondary"
                             onclick="vhOpenVoiceLibrary()">刷新</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary"
+                            onclick="vhLibraryUploadVoice()" title="上传音频并入库">
+                        <i class="fas fa-box-archive"></i>
+                    </button>
+                    <input type="file" id="voice-library-upload" class="d-none"
+                           accept=".wav,.mp3,.flac,.ogg,audio/*"
+                           onchange="vhLibraryUploadVoiceFile(this)">
                 </div>
                 <div class="sfx-list" id="voice-list"></div>
                 <audio id="voice-audio" controls class="w-100 mt-3"></audio>
@@ -2432,6 +2439,15 @@ sudo update-ca-certificates</pre>
                             <select class="form-select form-select-sm" id="ve-voice"></select>
                         </div>
                     </div>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-4">
+                            <label class="form-label" for="ve-model">TTS 模型</label>
+                            <select class="form-select form-select-sm" id="ve-model"></select>
+                        </div>
+                        <div class="col-md-8 d-flex align-items-end">
+                            <div class="form-text mb-1">该角色普通正文使用的模型；回名、字典命中仍按各自模型。</div>
+                        </div>
+                    </div>
                     <div class="mt-2 d-none" id="ve-alias-new-row">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text">新别名</span>
@@ -2473,11 +2489,19 @@ sudo update-ca-certificates</pre>
                                         onclick="vhLibraryPickForEdit()" title="从资源库音色选择">
                                     <i class="fas fa-box-archive me-1"></i>音色库
                                 </button>
+                                <button class="btn btn-outline-secondary" type="button"
+                                        onclick="vhUploadVoiceRef()" title="上传本地音频作为参考">
+                                    <i class="fas fa-upload me-1"></i>上传
+                                </button>
+                                <input type="file" id="ve-ref-file" class="d-none"
+                                       accept=".wav,.mp3,.flac,.ogg,audio/*"
+                                       onchange="vhHandleVoiceRefUpload(this)">
                             </div>
                         </div>
                         <div class="col-md-5">
                             <label class="form-label">参考文本</label>
-                            <input type="text" class="form-control form-control-sm" id="ve-ref-text">
+                            <input type="text" class="form-control form-control-sm" id="ve-ref-text"
+                                   placeholder="与参考音频逐字对应的文字">
                         </div>
                     </div>
                     <div class="mt-2" id="ve-design-group">
