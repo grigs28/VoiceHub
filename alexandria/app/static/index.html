@@ -2443,13 +2443,29 @@ sudo update-ca-certificates</pre>
                         </div>
                     </div>
                     <div class="row g-2 mt-1">
-                        <div class="col-md-4">
-                            <label class="form-label" for="ve-model">TTS 模型</label>
-                            <select class="form-select form-select-sm" id="ve-model"
-                                    onchange="vhVoiceModelChanged()"></select>
+                        <div class="col-md-12">
+                            <label class="form-label" for="ve-model-list" id="ve-model-label">
+                                TTS 模型（可多选）
+                                <i class="fas fa-circle-info vh-hint-icon" id="ve-model-hint-icon"
+                                   title="该角色普通正文使用的模型；克隆音色只列出支持克隆的模型。可勾选多个模型混音：按列表顺序，第一个勾选项为主模型，其余按延迟和音量叠加。回名、字典命中仍按各自模型。"></i>
+                            </label>
+                            <div class="border rounded p-2 vh-compare-check-list vh-voice-model-list"
+                                 id="ve-model-list"></div>
                         </div>
-                        <div class="col-md-8 d-flex align-items-end">
-                            <div class="vh-voice-help mb-1" id="ve-model-hint">该角色普通正文使用的模型；回名、字典命中仍按各自模型。</div>
+                    </div>
+                    <div class="row g-2 mt-1 d-none" id="ve-model-mix-row">
+                        <div class="col-md-4">
+                            <label class="form-label" for="ve-model-delay">后续模型延迟 ms</label>
+                            <input type="number" class="form-control form-control-sm" id="ve-model-delay"
+                                   value="100" min="0" max="500" step="10">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="ve-model-gain">后续模型音量 dB</label>
+                            <input type="number" class="form-control form-control-sm" id="ve-model-gain"
+                                   value="-1.5" min="-12" max="6" step="0.5">
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <span class="vh-voice-help" id="ve-model-selected-count">已选 1 个模型</span>
                         </div>
                     </div>
                     <div class="mt-2 d-none" id="ve-alias-new-row">
@@ -2465,9 +2481,15 @@ sudo update-ca-certificates</pre>
                     </div>
                     <div class="row g-2 mt-1">
                         <div class="col-md-6">
-                            <label class="form-label" for="ve-duo-with">双人合说（可选）</label>
+                            <label class="form-label" for="ve-duo-with"
+                                   title="填两个角色名后，该角色每次渲染会用两个音色各合成一遍，再按延迟和音量混合。留空则按普通单人音色处理。">
+                                双人合说（可选）
+                                <i class="fas fa-circle-info vh-hint-icon"
+                                   title="填两个角色名后，该角色每次渲染会用两个音色各合成一遍，再按延迟和音量混合。留空则按普通单人音色处理。"></i>
+                            </label>
                             <input type="text" class="form-control form-control-sm" id="ve-duo-with"
-                                   placeholder="例如：王德,王仁">
+                                   placeholder="例如：王德,王仁"
+                                   title="填两个角色名后，该角色每次渲染会用两个音色各合成一遍，再按延迟和音量混合。留空则按普通单人音色处理。">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label" for="ve-duo-delay">第二人延迟 ms</label>
@@ -2477,7 +2499,6 @@ sudo update-ca-certificates</pre>
                             <label class="form-label" for="ve-duo-gain">第二人音量 dB</label>
                             <input type="number" class="form-control form-control-sm" id="ve-duo-gain" value="-1.5" min="-12" max="6" step="0.5">
                         </div>
-                        <div class="vh-voice-help col-12">填两个角色名后，该角色每次渲染会用两个音色各合成一遍，再按延迟和音量混合。留空则按普通单人音色处理。</div>
                     </div>
                     <div class="mt-3">
                         <label class="form-label vh-voice-label-white" for="ve-style">角色风格</label>
@@ -2513,16 +2534,22 @@ sudo update-ca-certificates</pre>
                                    placeholder="与参考音频逐字对应的文字">
                         </div>
                         <div class="col-12">
-                            <label class="form-label vh-voice-label-white" for="ve-clone-sample">试听文本</label>
+                            <label class="form-label vh-voice-label-white" for="ve-clone-sample"
+                                   title="用当前克隆音色读这段文字；不会保存配置。">
+                                试听文本
+                                <i class="fas fa-circle-info vh-hint-icon"
+                                   title="用当前克隆音色读这段文字；不会保存配置。"></i>
+                            </label>
                             <textarea class="form-control form-control-sm vh-voice-white-input" id="ve-clone-sample" rows="2"
                                       maxlength="200"
+                                      title="用当前克隆音色读这段文字；不会保存配置。"
                                       placeholder="输入要让这个克隆音色朗读的文字，例如：人生南北多歧路，将相神仙，也要凡人做。"></textarea>
                             <div class="d-flex align-items-center gap-2 mt-1">
                                 <button class="btn btn-sm btn-outline-primary" type="button"
-                                        id="ve-clone-speak-btn" onclick="vhSpeakClonePreview()">
+                                        id="ve-clone-speak-btn" onclick="vhSpeakClonePreview()"
+                                        title="用当前克隆音色读这段文字；不会保存配置。">
                                     <i class="fas fa-play me-1"></i>朗读
                                 </button>
-                                <span class="vh-voice-help">用当前克隆音色读这段文字；不会保存配置。</span>
                             </div>
                             <audio id="ve-clone-speak-audio" class="w-100 mt-1 d-none" controls></audio>
                         </div>

@@ -1631,7 +1631,7 @@
         let VH_EDIT_PREVIEW_SAVED = false;
         let VH_EDIT_SPEAK_PATH = '';
 
-        function vhVoiceEditTypeChange(initialModel) {
+        function vhVoiceEditTypeChange(initialModels) {
             const type = document.getElementById('ve-type').value;
             document.getElementById('ve-voice-group').style.display = type === 'custom' ? '' : 'none';
             document.getElementById('ve-clone-group').style.display = type === 'clone' ? 'flex' : 'none';
@@ -1649,23 +1649,20 @@
                                 ? 'LoRA 音色支持 VoxCPM2 原生 adapter 和 Qwen3-TTS PEFT adapter；adapter 由网关提供。'
                                 : '')));
             }
-            const hint = document.getElementById('ve-model-hint');
-            if (hint) {
-                const capLabel = type === 'custom'
-                    ? '预置音色只列出 Qwen 模型'
-                    : (type === 'design'
-                        ? '音色设计只列出支持设计的模型'
-                        : ((type === 'lora' || type === 'builtin_lora')
-                            ? 'LoRA 音色只列出支持 LoRA 的模型（VoxCPM2 / Qwen3-TTS）'
-                            : '克隆音色只列出支持克隆的模型'));
-                hint.textContent = '该角色普通正文使用的模型；' + capLabel +
-                    '，回名、字典命中仍按各自模型。';
+            let current;
+            if (Array.isArray(initialModels)) {
+                current = initialModels;
+            } else if (typeof initialModels === 'string' && initialModels) {
+                current = [initialModels];
+            } else {
+                current = vhVoiceModelSelected();
+                if (!current.length && vhVoiceModelInputs().some(el => el.checked && !el.value)) {
+                    current = [''];
+                }
             }
-            const modelSel = document.getElementById('ve-model');
-            const current = (typeof initialModel === 'string')
-                ? initialModel : (modelSel ? modelSel.value : '');
+            vhUpdateVoiceModelHint(type);
             vhUpdateLoraQwenFields();
-            vhPopulateVoiceModelSelect(current, type).then(() => {
+            vhPopulateVoiceModelList(current, type).then(() => {
                 vhUpdateLoraQwenFields();
                 if (type === 'lora' || type === 'builtin_lora') {
                     vhLoadLoraAdapters();
@@ -1746,7 +1743,13 @@
             vhCancelAddAlias();
             const regenBtn = document.getElementById('ve-regenerate');
             if (regenBtn) regenBtn.style.display = entry.synthetic ? 'none' : '';
-            vhVoiceEditTypeChange(cfg.model || cfg.tts_model || '');
+            const modelDelay = document.getElementById('ve-model-delay');
+            if (modelDelay) modelDelay.value = cfg.model_delay_ms != null ? cfg.model_delay_ms : 100;
+            const modelGain = document.getElementById('ve-model-gain');
+            if (modelGain) modelGain.value = cfg.model_gain_db != null ? cfg.model_gain_db : -1.5;
+            const initialModels = (Array.isArray(cfg.models) && cfg.models.length)
+                ? cfg.models : (cfg.model || cfg.tts_model || '');
+            vhVoiceEditTypeChange(initialModels);
             bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('voiceEditModal')).show();
         }
 
@@ -1819,27 +1822,42 @@
                 character_style: document.getElementById('ve-style').value.trim(),
                 seed: String(VH_EDIT_VOICE_CFG.seed ?? '-1')
             });
-            const voiceModelEl = document.getElementById('ve-model');
-            cfg.model = (voiceModelEl && voiceModelEl.options.length)
-                ? voiceModelEl.value.trim()
-                : String(VH_EDIT_VOICE_CFG.model || VH_EDIT_VOICE_CFG.tts_model || '').trim();
+            const selectedModels = vhVoiceModelSelected();
+            const followGlobal = vhVoiceModelInputs()
+                .some(el => el.checked && !el.value);
+            if (!selectedModels.length && !followGlobal) {
+                showToast('请至少选择一个 TTS 模型', 'warning');
+                return;
+            }
+            cfg.model = followGlobal ? '' : selectedModels[0];
+            cfg.models = (!followGlobal && selectedModels.length > 1)
+                ? selectedModels.slice() : [];
+            if (cfg.models.length > 1) {
+                const delayEl = document.getElementById('ve-model-delay');
+                const gainEl = document.getElementById('ve-model-gain');
+                cfg.model_delay_ms = parseInt(delayEl ? delayEl.value : '100', 10);
+                if (!Number.isFinite(cfg.model_delay_ms)) cfg.model_delay_ms = 100;
+                cfg.model_delay_ms = Math.max(0, Math.min(cfg.model_delay_ms, 500));
+                cfg.model_gain_db = parseFloat(gainEl ? gainEl.value : '-1.5');
+                if (!Number.isFinite(cfg.model_gain_db)) cfg.model_gain_db = -1.5;
+                cfg.model_gain_db = Math.max(-12, Math.min(cfg.model_gain_db, 6));
+            } else {
+                cfg.model_delay_ms = null;
+                cfg.model_gain_db = null;
+            }
             const cap = vhVoiceModelCapability(type);
             const models = (window._allTtsModels && window._allTtsModels.length)
                 ? window._allTtsModels
                 : ((window._chunkModels && window._chunkModels.length)
                     ? window._chunkModels : VH_MODEL_FALLBACK);
-            if (cap === 'preset' && !cfg.model) {
-                const globalModel = models.find(m => (m.id || m) ===
-                    String(VH_TTS_CURRENT_MODEL || '').trim());
-                if (!globalModel || !vhModelSupportsCapability(globalModel, 'preset')) {
-                    showToast('预置音色需要选择 Qwen 模型', 'warning');
-                    return;
-                }
+            if (cap === 'preset' && !cfg.model && !followGlobal) {
+                showToast('预置音色需要选择 Qwen 模型', 'warning');
+                return;
             }
-            if (cfg.model) {
-                const picked = models.find(m => (m.id || m) === cfg.model);
+            for (const mid of selectedModels) {
+                const picked = models.find(m => (m.id || m) === mid);
                 if (picked && !vhModelSupportsCapability(picked, cap)) {
-                    showToast('当前类型不支持所选模型，请重新选择', 'warning');
+                    showToast('当前类型不支持模型 ' + mid + '，请重新选择', 'warning');
                     return;
                 }
             }
@@ -1857,10 +1875,12 @@
                 cfg.ref_audio = VH_EDIT_PREVIEW_PATH;
                 cfg.ref_text = (document.getElementById('ve-ref-text').value.trim() ||
                     VH_EDIT_PREVIEW_TEXT);
-                const picked = models.find(m => (m.id || m) === cfg.model);
-                if (picked && !vhModelSupportsCapability(picked, 'clone')) {
-                    showToast('当前模型不支持克隆，不能保存试听', 'warning');
-                    return;
+                for (const mid of selectedModels) {
+                    const picked = models.find(m => (m.id || m) === mid);
+                    if (picked && !vhModelSupportsCapability(picked, 'clone')) {
+                        showToast('模型 ' + mid + ' 不支持克隆，不能保存试听', 'warning');
+                        return;
+                    }
                 }
             }
             if (type === 'lora' || type === 'builtin_lora') {
@@ -1972,8 +1992,7 @@
                 ? window._allTtsModels
                 : ((window._chunkModels && window._chunkModels.length)
                     ? window._chunkModels : VH_MODEL_FALLBACK);
-            const sel = document.getElementById('ve-model');
-            const chosen = sel ? String(sel.value || '').trim() : '';
+            const chosen = vhVoiceModelPrimary();
             const find = id => models.find(m => (m.id || m) === id);
             if (chosen) {
                 const picked = find(chosen);
@@ -2086,7 +2105,10 @@
                 showToast('请先填写参考文本', 'warning');
                 return;
             }
-            const model = (document.getElementById('ve-model')?.value || '').trim();
+            const model = vhVoiceModelPrimary();
+            const models = vhVoiceModelSelected();
+            const delayEl = document.getElementById('ve-model-delay');
+            const gainEl = document.getElementById('ve-model-gain');
             const idle = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.disabled = true;
@@ -2094,7 +2116,10 @@
             }
             try {
                 const r = await API.post('/api/voice_clone_preview', {
-                    name, text, ref_audio: refAudio, ref_text: refText, model
+                    name, text, ref_audio: refAudio, ref_text: refText, model,
+                    models,
+                    model_delay_ms: parseInt(delayEl ? delayEl.value : '100', 10) || 100,
+                    model_gain_db: parseFloat(gainEl ? gainEl.value : '-1.5')
                 });
                 if (VH_EDIT_SPEAK_PATH) {
                     const old = VH_EDIT_SPEAK_PATH;
@@ -2788,8 +2813,13 @@
         }
 
         function vhVoiceModelFor(speaker, chunk) {
+            if (chunk && Array.isArray(chunk.voice_models) && chunk.voice_models.length) {
+                return chunk.voice_models.join(' + ');
+            }
             if (chunk && chunk.voice_model) return String(chunk.voice_model).trim();
             const cfg = vhVoiceConfigFor(speaker);
+            const models = Array.isArray(cfg.models) ? cfg.models.filter(Boolean) : [];
+            if (models.length) return models.join(' + ');
             return String(cfg.model || cfg.tts_model || '').trim();
         }
 
@@ -2950,8 +2980,7 @@
             const list = document.getElementById('ve-lora-adapters');
             const hint = document.getElementById('ve-lora-hint');
             if (!list) return;
-            const modelSel = document.getElementById('ve-model');
-            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
+            const model = vhVoiceModelPrimary() || 'voxcpm2';
             try {
                 const data = await API.get('/api/tts/lora?model=' +
                     encodeURIComponent(model));
@@ -2976,22 +3005,11 @@
             const box = document.getElementById('ve-lora-qwen');
             if (!box) return;
             const type = document.getElementById('ve-type').value;
-            const modelSel = document.getElementById('ve-model');
-            const model = modelSel ? modelSel.value.trim() : '';
+            const model = vhVoiceModelPrimary();
             const show = (type === 'lora' || type === 'builtin_lora') &&
                 model === 'qwen3-tts';
             box.style.display = show ? '' : 'none';
         }
-
-        window.vhVoiceModelChanged = function () {
-            const type = document.getElementById('ve-type').value;
-            const adapter = document.getElementById('ve-adapter');
-            if (adapter) adapter.value = '';
-            vhUpdateLoraQwenFields();
-            if (type === 'lora' || type === 'builtin_lora') {
-                vhLoadLoraAdapters();
-            }
-        };
 
         window.vhUploadLoraAdapter = async function () {
             const idEl = document.getElementById('ve-adapter');
@@ -3001,8 +3019,7 @@
             const adapterId = idEl ? idEl.value.trim() : '';
             const file = fileEl && fileEl.files && fileEl.files[0];
             const config = configEl && configEl.files && configEl.files[0];
-            const modelSel = document.getElementById('ve-model');
-            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
+            const model = vhVoiceModelPrimary() || 'voxcpm2';
             if (!adapterId) {
                 showToast('先填写 adapter_id', 'warning');
                 return;
@@ -3063,8 +3080,7 @@
             }
             if (!await showConfirm('删除 LoRA adapter「' + adapterId +
                     '」？正在使用的 adapter 不能删。')) return;
-            const modelSel = document.getElementById('ve-model');
-            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
+            const model = vhVoiceModelPrimary() || 'voxcpm2';
             if (status) status.textContent = '删除中…';
             try {
                 const res = await fetch('/api/tts/lora/' +
@@ -3094,8 +3110,7 @@
                 showToast('先填写 adapter_id', 'warning');
                 return;
             }
-            const modelSel = document.getElementById('ve-model');
-            const model = (modelSel && modelSel.value.trim()) || 'voxcpm2';
+            const model = vhVoiceModelPrimary() || 'voxcpm2';
             if (status) status.textContent = '卸载中…';
             try {
                 await API.post('/api/tts/lora/unload',
@@ -3109,9 +3124,95 @@
             }
         };
 
-        async function vhPopulateVoiceModelSelect(current, type) {
-            const sel = document.getElementById('ve-model');
-            if (!sel) return;
+        function vhVoiceModelInputs() {
+            const box = document.getElementById('ve-model-list');
+            return box ? Array.from(box.querySelectorAll('input[type="checkbox"]')) : [];
+        }
+
+        function vhVoiceModelSelected() {
+            return vhVoiceModelInputs()
+                .filter(el => el.checked && el.value)
+                .map(el => el.value);
+        }
+
+        function vhVoiceModelPrimary() {
+            const inputs = vhVoiceModelInputs();
+            if (inputs.some(el => el.checked && !el.value)) return '';
+            const selected = vhVoiceModelSelected();
+            return selected.length ? selected[0] : '';
+        }
+
+        function vhVoiceModelHintText(type) {
+            const cap = vhVoiceModelCapability(type || 'custom');
+            const capText = cap === 'preset'
+                ? '预置音色只列出 Qwen 模型'
+                : (cap === 'design'
+                    ? '音色设计只列出支持设计的模型'
+                    : (cap === 'lora'
+                        ? 'LoRA 音色只列出支持 LoRA 的模型（VoxCPM2 / Qwen3-TTS），且只能选一个'
+                        : '克隆音色只列出支持克隆的模型'));
+            if (cap === 'lora') {
+                return '该角色普通正文使用的模型；' + capText +
+                    '；adapter 与模型绑定。回名、字典命中仍按各自模型。';
+            }
+            return '该角色普通正文使用的模型；' + capText +
+                '。可勾选多个模型混音：按列表顺序，第一个勾选项为主模型，其余各合成一遍后按延迟和音量叠加。' +
+                '回名、字典命中仍按各自模型。';
+        }
+
+        function vhUpdateVoiceModelHint(type) {
+            const label = document.getElementById('ve-model-label');
+            const icon = document.getElementById('ve-model-hint-icon');
+            const text = vhVoiceModelHintText(type || document.getElementById('ve-type').value);
+            if (label) label.title = text;
+            if (icon) icon.title = text;
+        }
+
+        function vhUpdateModelMixRow() {
+            const row = document.getElementById('ve-model-mix-row');
+            if (!row) return;
+            const type = document.getElementById('ve-type').value;
+            const selected = vhVoiceModelSelected();
+            const show = selected.length >= 2 && type !== 'lora' && type !== 'builtin_lora';
+            row.classList.toggle('d-none', !show);
+            const count = document.getElementById('ve-model-selected-count');
+            if (count) {
+                count.textContent = '已选 ' + selected.length + ' 个模型' +
+                    (selected.length >= 2 ? '，列表第一个为主模型' : '');
+            }
+        }
+
+        window.vhVoiceModelToggle = function (input) {
+            const type = document.getElementById('ve-type').value;
+            const inputs = vhVoiceModelInputs();
+            if (input.value === '') {
+                if (input.checked) {
+                    inputs.forEach(el => {
+                        if (el !== input) el.checked = false;
+                    });
+                }
+            } else if (input.checked) {
+                inputs.forEach(el => {
+                    if (el !== input && !el.value) el.checked = false;
+                });
+                if (type === 'lora' || type === 'builtin_lora') {
+                    inputs.forEach(el => {
+                        if (el !== input && el.value) el.checked = false;
+                    });
+                }
+            }
+            vhUpdateModelMixRow();
+            if (type === 'lora' || type === 'builtin_lora') {
+                const adapter = document.getElementById('ve-adapter');
+                if (adapter) adapter.value = '';
+                vhUpdateLoraQwenFields();
+                vhLoadLoraAdapters();
+            }
+        };
+
+        async function vhPopulateVoiceModelList(current, type) {
+            const box = document.getElementById('ve-model-list');
+            if (!box) return;
             let models = (window._allTtsModels && window._allTtsModels.length)
                 ? window._allTtsModels
                 : ((window._chunkModels && window._chunkModels.length)
@@ -3128,37 +3229,54 @@
             const filtered = models.filter(m => vhModelSupportsCapability(m, cap));
             const globalId = String(VH_TTS_CURRENT_MODEL || '').trim();
             const globalModel = models.find(m => (m.id || m) === globalId);
-            const defaultAllowed = cap === 'preset'
+            const defaultAllowed = cap !== 'lora' && (cap === 'preset'
                 ? (!!globalModel && vhModelSupportsCapability(globalModel, cap))
-                : (!globalModel || vhModelSupportsCapability(globalModel, cap));
-            const cur = String(current || '').trim();
-            const valid = filtered.some(m => (m.id || m) === cur);
-            let value = '';
-            if (cur && valid) {
-                value = cur;
-            } else if (!defaultAllowed && filtered.length) {
-                if (cap === 'lora') {
-                    const preferred = filtered.find(m => (m.id || m) === 'voxcpm2');
-                    value = preferred ? 'voxcpm2' : (filtered[0].id || filtered[0]);
-                } else {
-                    value = filtered[0].id || filtered[0];
-                }
+                : (!globalModel || vhModelSupportsCapability(globalModel, cap)));
+
+            const wanted = Array.isArray(current)
+                ? current.map(x => String(x || '').trim()).filter(Boolean)
+                : (String(current || '').trim() ? [String(current || '').trim()] : []);
+            const validWanted = wanted.filter(id =>
+                filtered.some(m => (m.id || m) === id));
+            let checks = [];
+            if (validWanted.length) {
+                checks = validWanted;
+            } else if (defaultAllowed) {
+                checks = [''];
+            } else if (filtered.length) {
+                const preferred = cap === 'lora'
+                    ? (filtered.find(m => (m.id || m) === 'voxcpm2') || filtered[0])
+                    : filtered[0];
+                checks = [String((preferred && (preferred.id || preferred)) || '')];
             }
+            if ((cap === 'lora' || cap === 'builtin_lora') && checks.length > 1) {
+                checks = [checks[0]];
+            }
+
             let html = '';
             if (defaultAllowed) {
-                html += '<option value="">默认（跟随全局 TTS 模型：' +
-                    escapeHtml(vhChunkModelLabel(globalId) || '未设置') + '）</option>';
+                html += '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
+                    'id="ve-model-opt-default" value="" onchange="vhVoiceModelToggle(this)">' +
+                    '<label class="form-check-label" for="ve-model-opt-default">默认（跟随全局 TTS 模型：' +
+                    escapeHtml(vhChunkModelLabel(globalId) || '未设置') + '）</label></div>';
             }
-            html += filtered.map(m => {
+            html += filtered.map((m, i) => {
                 const id = m.id || m;
                 const label = (VH_PINYIN_MODELS.has(id) ? '拼 ' : '') +
-                    vhChunkModelLabel(id);
-                return '<option value="' + escapeHtml(id) + '">' +
-                    escapeHtml(label) + '</option>';
+                    vhChunkModelLabel(id) + (m.desc ? ' · ' + m.desc : '');
+                return '<div class="form-check"><input class="form-check-input" type="checkbox" ' +
+                    'id="ve-model-opt-' + i + '" value="' + escapeHtml(id) + '" ' +
+                    'onchange="vhVoiceModelToggle(this)">' +
+                    '<label class="form-check-label" for="ve-model-opt-' + i + '">' +
+                    escapeHtml(label) + '</label></div>';
             }).join('');
-            if (!html) html = '<option value="">没有支持该类型的模型</option>';
-            sel.innerHTML = html;
-            sel.value = value;
+            if (!html) html = '<div class="text-muted small">没有支持该类型的模型</div>';
+            box.innerHTML = html;
+            vhVoiceModelInputs().forEach(el => {
+                el.checked = checks.includes(el.value);
+            });
+            vhUpdateVoiceModelHint(type);
+            vhUpdateModelMixRow();
         }
 
         async function vhLoadChunkModels() {

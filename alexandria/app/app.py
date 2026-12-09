@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.6"
+APP_VERSION = "0.3.7"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1248,6 +1248,9 @@ class VoiceConfigItem(BaseModel):
     persona_fallback: Optional[bool] = None
     persona_preview_failed: Optional[bool] = None
     model: Optional[str] = None
+    models: Optional[List[str]] = None
+    model_delay_ms: Optional[int] = None
+    model_gain_db: Optional[float] = None
     design_sample_text: Optional[str] = None
     duo_with: Optional[List[str]] = None
     duo_delay_ms: Optional[int] = None
@@ -2684,8 +2687,9 @@ async def tts_compare_speak(request: TtsCompareRequest):
 
     def _run():
         engine = TTSEngine({"tts": tts_cfg})
+        # 对比页按勾选的单个模型合成，不触发角色配置里的多模型混音
         return engine.generate_voice(text, request.instruct or "", voice,
-                                     voice_config, out_path)
+                                     voice_config, out_path, models=[model])
 
     try:
         ok = await asyncio.to_thread(_run)
@@ -4238,6 +4242,9 @@ class VoiceClonePreviewRequest(BaseModel):
     ref_audio: str = ""
     ref_text: str = ""
     model: Optional[str] = None
+    models: Optional[List[str]] = None
+    model_delay_ms: Optional[int] = None
+    model_gain_db: Optional[float] = None
 
 
 @app.post("/api/voice_design_preview")
@@ -4337,8 +4344,13 @@ async def voice_clone_preview(request: VoiceClonePreviewRequest):
     if not engine:
         raise HTTPException(status_code=503, detail="TTS 引擎未就绪")
     tts_cfg = project_manager._load_tts_config()
-    target_model = ((request.model or "").strip() or
-                    str(tts_cfg.get("model") or "").strip())
+    default_model = str(tts_cfg.get("model") or "").strip()
+    models = [str(m).strip() for m in (request.models or []) if str(m).strip()]
+    if not models:
+        models = [((request.model or "").strip() or default_model)]
+    # 去重并保持勾选顺序；第一个是主模型
+    models = list(dict.fromkeys([m for m in models if m]))
+    target_model = models[0] if models else default_model
     safe = (_sanitize_name(request.name or "voice") or "voice")[:40]
     speaker = f"__preview__{safe}"
     voice_data = {
@@ -4347,33 +4359,42 @@ async def voice_clone_preview(request: VoiceClonePreviewRequest):
         "ref_text": ref_text,
         "seed": "-1",
         "character_style": "",
+        "models": models if len(models) > 1 else [],
     }
+    if len(models) > 1:
+        voice_data["model_delay_ms"] = request.model_delay_ms
+        voice_data["model_gain_db"] = request.model_gain_db
     voice_config = {speaker: voice_data}
     filename = f"speak_preview_{safe}_{int(time.time() * 1000)}.wav"
     dest = _safe_join(DESIGNED_VOICES_DIR, filename)
-    tts_text = None
-    try:
-        pron = pronunciation_lib.apply_to_text(
-            project_manager.data_dir, project_manager.novel_dir(), text, target_model)
-        if pron.get("applied"):
-            tts_text = pron.get("tts_text")
-    except Exception as e:  # noqa: BLE001
-        logger.warning("clone preview pronunciation skipped: %s", e)
+    tts_texts = {}
+    for mid in models:
+        try:
+            pron = pronunciation_lib.apply_to_text(
+                project_manager.data_dir, project_manager.novel_dir(), text, mid)
+            if pron.get("applied"):
+                tts_texts[mid] = pron.get("tts_text")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("clone preview pronunciation skipped (%s): %s", mid, e)
     try:
         ok = await asyncio.to_thread(
             engine.generate_voice, text, "", speaker, voice_config, dest,
-            target_model, tts_text)
+            model=target_model, tts_text=tts_texts.get(target_model),
+            models=models, tts_texts=tts_texts or None)
     except Exception as e:  # noqa: BLE001
         logger.error("clone preview failed: %s", e)
         raise HTTPException(status_code=500, detail=f"试听合成失败：{e}")
     if not ok or not os.path.isfile(dest):
         raise HTTPException(status_code=500, detail="试听合成失败")
-    _log_event("voice_config", f"克隆音色试听：{request.name or 'voice'}（{filename}）")
+    _log_event("voice_config",
+               f"克隆音色试听：{request.name or 'voice'}（{filename}，模型 "
+               f"{' + '.join(models) if models else '默认'}）")
     return {
         "status": "ok",
         "audio_path": f"designed_voices/{filename}",
         "audio_url": f"/designed_voices/{filename}",
         "model": target_model,
+        "models": models,
         "text": text,
     }
 
@@ -4436,8 +4457,9 @@ async def get_chunks():
         for chunk in chunks:
             speaker = str(chunk.get("speaker") or "")
             if speaker not in cache:
-                cache[speaker] = project_manager.voice_model_for(chunk)
-            chunk["voice_model"] = cache[speaker]
+                models = project_manager.voice_models_for(chunk)
+                cache[speaker] = (models[0] if models else "", models)
+            chunk["voice_model"], chunk["voice_models"] = cache[speaker]
     except Exception as e:  # noqa: BLE001
         logger.warning("chunks voice_model enrichment failed: %s", e)
     return chunks
@@ -5579,8 +5601,9 @@ def _dict_marks_for(chunk, tts_cfg, index):
     matches = pronunciation_lib.resolve_index(text, index) if text else []
     if not matches:
         return None
-    model = project_manager.routing_model(chunk, tts_cfg, is_dict_hit=True)
-    flags = [pronunciation_lib.match_applies(m, model) for m in matches]
+    models = project_manager.routing_models(chunk, tts_cfg, is_dict_hit=True)
+    flags = [all(pronunciation_lib.match_applies(m, model) for model in models)
+             for m in matches]
     applied = sum(1 for ok in flags if ok)
     skipped = [m.get("text") or "" for m, ok in zip(matches, flags) if not ok]
     color = "cyan" if applied == len(matches) else "orange"
@@ -5606,7 +5629,7 @@ def _dict_marks_for(chunk, tts_cfg, index):
         "dict_color": color,
         "dict_count": len(matches),
         "dict_applied": applied,
-        "dict_model": model,
+        "dict_model": " + ".join(models),
         "dict_source": source,
         "dict_entries": [m.get("text") or "" for m in matches[:8]],
         "dict_skipped": skipped[:8],

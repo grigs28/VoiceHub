@@ -1384,13 +1384,47 @@ class TTSEngine:
             sr = 24000
         return path, sr
 
+    @staticmethod
+    def _normalize_models(models):
+        if not isinstance(models, (list, tuple)):
+            return []
+        out = []
+        for m in models:
+            mid = str(m or "").strip()
+            if mid and mid not in out:
+                out.append(mid)
+        return out
+
     def generate_voice(self, text, instruct_text, speaker, voice_config, output_path,
-                       model=None, tts_text=None):
-        """Generate audio using the appropriate method based on voice type config."""
+                       model=None, tts_text=None, models=None, tts_texts=None):
+        """Generate audio using the appropriate method based on voice type config.
+
+        models 为角色配置的模型列表；第一个是主模型，其余会各合成一遍并混音。
+        tts_texts 为 {model: tts_text}，用于多模型分别应用发音词典。
+        """
         voice_data = voice_config.get(speaker)
         if not voice_data:
             print(f"Warning: No voice configuration for '{speaker}'. Skipping.")
             return False
+
+        if models is None:
+            model_list = self._normalize_models(voice_data.get("models"))
+        else:
+            model_list = self._normalize_models(models)
+        if not model_list and model:
+            model_list = [str(model).strip()]
+        voice_type = voice_data.get("type", "custom")
+
+        # 多模型混音：LoRA 的 adapter 与模型绑定，不做混音。
+        if len(model_list) > 1 and voice_type not in ("lora", "builtin_lora"):
+            return self.generate_multi_model_voice(
+                text, instruct_text, speaker, voice_config, output_path,
+                model_list, tts_texts=tts_texts)
+
+        target_model = model_list[0] if model_list else model
+        target_text = tts_text
+        if isinstance(tts_texts, dict) and target_model:
+            target_text = tts_texts.get(target_model, tts_text)
 
         duo = voice_data.get("duo_with")
         if isinstance(duo, list) and len(duo) >= 2:
@@ -1398,26 +1432,94 @@ class TTSEngine:
             if len(members) >= 2:
                 return self.generate_duo_voice(
                     text, instruct_text, speaker, voice_config, output_path, members,
-                    model=model, tts_text=tts_text)
-
-        voice_type = voice_data.get("type", "custom")
+                    model=target_model, tts_text=target_text,
+                    models=[target_model] if target_model else None,
+                    tts_texts=tts_texts)
 
         if voice_type == "clone":
             return self.generate_clone_voice(
-                text, speaker, voice_config, output_path, instruct_text, model=model,
-                tts_text=tts_text)
+                text, speaker, voice_config, output_path, instruct_text,
+                model=target_model, tts_text=target_text)
         elif voice_type in ("lora", "builtin_lora"):
             return self.generate_lora_voice(text, instruct_text, voice_data, output_path,
-                                            model=model, tts_text=tts_text)
+                                            model=target_model, tts_text=target_text)
         elif voice_type == "design":
             return self.generate_design_voice(text, instruct_text, voice_data, output_path,
-                                              model=model, tts_text=tts_text)
+                                              model=target_model, tts_text=target_text)
         else:
             return self.generate_custom_voice(text, instruct_text, speaker, voice_config,
-                                              output_path, model=model, tts_text=tts_text)
+                                              output_path, model=target_model,
+                                              tts_text=target_text)
+
+    def _mix_audio(self, segments, output_path):
+        """把若干 AudioSegment 对齐后叠加；只有一条时直接导出。"""
+        if not segments:
+            return False
+        if len(segments) == 1:
+            segments[0].export(output_path, format="wav")
+            return True
+        rate = segments[0].frame_rate
+        channels = segments[0].channels
+        segments = [s.set_frame_rate(rate).set_channels(channels) for s in segments]
+        length = max(len(s) for s in segments)
+        mix = AudioSegment.silent(duration=length, frame_rate=rate).set_channels(channels)
+        for seg in segments:
+            if len(seg) < length:
+                seg = seg + AudioSegment.silent(duration=length - len(seg))
+            mix = mix.overlay(seg)
+        mix.export(output_path, format="wav")
+        return True
+
+    def generate_multi_model_voice(self, text, instruct_text, speaker, voice_config,
+                                   output_path, models, tts_texts=None):
+        """同一句话用多个模型各合成一遍，再按延迟/音量叠加成一条。"""
+        voice_data = voice_config.get(speaker) or {}
+        try:
+            delay_ms = max(0, min(int(voice_data.get("model_delay_ms", 100)), 500))
+        except (TypeError, ValueError):
+            delay_ms = 100
+        try:
+            gain_db = float(voice_data.get("model_gain_db", -1.5))
+        except (TypeError, ValueError):
+            gain_db = -1.5
+
+        segments = []
+        temps = []
+        try:
+            for i, mid in enumerate(models):
+                tmp = f"{output_path}.model{i}.wav"
+                temps.append(tmp)
+                mid_text = (tts_texts.get(mid) if isinstance(tts_texts, dict)
+                            else None)
+                ok = self.generate_voice(
+                    text, instruct_text, speaker, voice_config, tmp,
+                    model=mid, tts_text=mid_text,
+                    models=[mid], tts_texts=None)
+                if not ok or not os.path.exists(tmp):
+                    print(f"Multi-model: '{speaker}' model '{mid}' failed, skipping")
+                    continue
+                seg = AudioSegment.from_file(tmp)
+                if segments and delay_ms:
+                    seg = AudioSegment.silent(duration=delay_ms) + seg
+                if segments and gain_db:
+                    seg = seg.apply_gain(gain_db)
+                segments.append(seg)
+            if not segments:
+                return False
+            return self._mix_audio(segments, output_path)
+        except Exception as e:
+            print(f"Multi-model generation failed for '{speaker}': {e}")
+            return False
+        finally:
+            for tmp in temps:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
 
     def generate_duo_voice(self, text, instruct_text, speaker, voice_config,
-                           output_path, members, model=None, tts_text=None):
+                           output_path, members, model=None, tts_text=None,
+                           models=None, tts_texts=None):
         """双人合说：分别用每个成员的音色渲染，再按延迟/音量混成一条。"""
         voice_data = voice_config.get(speaker) or {}
         try:
@@ -1435,33 +1537,25 @@ class TTSEngine:
             for i, member in enumerate(members):
                 tmp = f"{output_path}.duo{i}.wav"
                 temps.append(tmp)
-                ok = self.generate_voice(text, instruct_text, member, voice_config, tmp,
-                                         model=model, tts_text=tts_text)
+                member_text = tts_text
+                if isinstance(tts_texts, dict) and model:
+                    member_text = tts_texts.get(model, tts_text)
+                ok = self.generate_voice(
+                    text, instruct_text, member, voice_config, tmp,
+                    model=model, tts_text=member_text,
+                    models=models, tts_texts=tts_texts)
                 if not ok or not os.path.exists(tmp):
                     print(f"Duo: member '{member}' failed, skipping")
                     continue
                 seg = AudioSegment.from_file(tmp)
-                if i > 0 and delay_ms:
+                if segments and delay_ms:
                     seg = AudioSegment.silent(duration=delay_ms) + seg
-                if i > 0 and gain_db:
+                if segments and gain_db:
                     seg = seg.apply_gain(gain_db)
                 segments.append(seg)
             if not segments:
                 return False
-            if len(segments) == 1:
-                segments[0].export(output_path, format="wav")
-                return True
-            rate = segments[0].frame_rate
-            channels = segments[0].channels
-            segments = [s.set_frame_rate(rate).set_channels(channels) for s in segments]
-            length = max(len(s) for s in segments)
-            mix = AudioSegment.silent(duration=length, frame_rate=rate).set_channels(channels)
-            for seg in segments:
-                if len(seg) < length:
-                    seg = seg + AudioSegment.silent(duration=length - len(seg))
-                mix = mix.overlay(seg)
-            mix.export(output_path, format="wav")
-            return True
+            return self._mix_audio(segments, output_path)
         except Exception as e:
             print(f"Duo generation failed for '{speaker}': {e}")
             return False

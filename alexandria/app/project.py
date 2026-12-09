@@ -182,24 +182,43 @@ class ProjectManager:
         self._voice_cfg_cache = (mtime, data)
         return data
 
-    def voice_model_for(self, chunk):
-        """角色级 TTS 模型；跟随别名到最终角色。"""
+    def voice_models_for(self, chunk):
+        """角色级 TTS 模型列表；第一个是主模型，其余参与混音。
+
+        兼容旧配置：没有 models 时回退到 model / tts_model。
+        LoRA 的 adapter 与模型绑定，仍只取第一个模型。
+        """
         speaker = str((chunk or {}).get("speaker") or "").strip()
         if not speaker:
-            return ""
+            return []
         cfg = self._load_voice_config_cached()
         canonical = self._resolve_alias(speaker, cfg)
         entry = cfg.get(canonical) or cfg.get(speaker) or {}
         if not isinstance(entry, dict):
-            return ""
-        model = str(entry.get("model") or entry.get("tts_model") or "").strip()
-        if str(entry.get("type") or "") in ("lora", "builtin_lora"):
+            return []
+        voice_type = str(entry.get("type") or "")
+        raw_models = entry.get("models")
+        models = []
+        if isinstance(raw_models, list):
+            models = [str(m).strip() for m in raw_models if str(m).strip()]
+        models = list(dict.fromkeys(models))
+        if voice_type in ("lora", "builtin_lora"):
             # 网关 LoRA：VoxCPM2 原生 adapter 或 Qwen3-TTS PEFT adapter
-            return model if model in ("voxcpm2", "qwen3-tts") else "voxcpm2"
-        return model
+            model = (models[0] if models else
+                     str(entry.get("model") or entry.get("tts_model") or "").strip())
+            return [model if model in ("voxcpm2", "qwen3-tts") else "voxcpm2"]
+        if models:
+            return models
+        model = str(entry.get("model") or entry.get("tts_model") or "").strip()
+        return [model] if model else []
 
-    def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):
-        """按分段选择选模型：显式 > 回名/字典类别 > 角色模型 > 全局。
+    def voice_model_for(self, chunk):
+        """角色级 TTS 主模型；跟随别名到最终角色。"""
+        models = self.voice_models_for(chunk)
+        return models[0] if models else ""
+
+    def routing_models(self, chunk, tts_cfg=None, is_dict_hit=None):
+        """按分段选择选模型列表：显式 > 回名/字典类别 > 角色模型 > 全局。
 
         显式选择包括具体模型，以及两个类别别名：
         - __title__：本段使用回名模型
@@ -210,19 +229,24 @@ class ProjectManager:
         dict_model = str(cfg.get("dict_model") or "").strip()
         default = str(cfg.get("model") or "cosyvoice3").strip()
         chunk_model = str((chunk or {}).get("model") or "").strip()
-        voice_model = self.voice_model_for(chunk)
         if chunk_model == MODEL_ALIAS_TITLE:
-            return title_model or default
+            return [title_model or default]
         if chunk_model == MODEL_ALIAS_DICT:
-            return dict_model or default
+            return [dict_model or default]
         if chunk_model:
-            return chunk_model
+            return [chunk_model]
         if self.is_title_chunk(chunk):
-            return title_model or default
+            return [title_model or default]
         hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
         if hit:
-            return dict_model or default
-        return voice_model or default
+            return [dict_model or default]
+        models = self.voice_models_for(chunk)
+        return models or ([default] if default else [])
+
+    def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):
+        """主模型（单个），供徽章、分组和旧调用点使用。"""
+        models = self.routing_models(chunk, tts_cfg, is_dict_hit)
+        return models[0] if models else ""
 
     def effective_model(self, chunk, tts_cfg=None):
         return self.routing_model(chunk, tts_cfg)
@@ -244,26 +268,29 @@ class ProjectManager:
             chunk = chunks[i]
             if chunk.get("locked") or not str(chunk.get("text") or "").strip():
                 continue
-            model = self.effective_model(chunk, tts_cfg)
-            voice_model = self.voice_model_for(chunk)
+            models = self.routing_models(chunk, tts_cfg)
+            model = models[0] if models else ""
+            model_key = " + ".join(models)
+            voice_models = self.voice_models_for(chunk)
+            voice_model = voice_models[0] if voice_models else ""
             if self.is_title_chunk(chunk):
                 category, rank = "回名", 0
             elif chunk.get("dict_hit"):
                 category, rank = "字典", 1
             elif str(chunk.get("model") or "").strip():
                 category, rank = "显式", 2
-            elif voice_model and voice_model != default_model:
+            elif voice_models and (voice_model != default_model or len(voice_models) > 1):
                 category, rank = "角色", 2
             else:
                 category, rank = "全局", 3
             if category == "全局":
                 default_chapters.setdefault(chunk.get("chapter"), []).append(i)
                 continue
-            key = (category, model)
+            key = (category, model_key)
             entry = groups.get(key)
             if entry is None:
                 entry = {"category": category, "rank": rank,
-                         "model": model, "ids": []}
+                         "model": model_key, "ids": []}
                 groups[key] = entry
             entry["ids"].append(i)
 
@@ -613,25 +640,28 @@ class ProjectManager:
             if model_override:
                 print(f"Chunk {index}: model override = {model_override}")
 
-            # 发音词典：按目标模型生成 tts_text；网关卡只做透传/转换
+            # 发音词典：多模型时每个模型各生成一份 tts_text；网关卡只做透传/转换
             tts_cfg = self._load_tts_config()
-            target_model = self.effective_model(chunk, tts_cfg)
-            tts_text = None
+            target_models = self.routing_models(chunk, tts_cfg)
+            target_model = target_models[0] if target_models else ""
+            tts_texts = {}
             try:
-                pron = pronunciation_lib.apply_to_text(
-                    self.data_dir, self.novel_dir(), text, target_model)
-                if pron.get("applied"):
-                    tts_text = pron.get("tts_text")
-                    print(f"Chunk {index}: pronunciation {target_model} "
-                          f"mode={pron.get('mode')} hits={pron.get('applied')} "
-                          f"tts_text={str(tts_text)[:80]}")
+                for mid in target_models:
+                    pron = pronunciation_lib.apply_to_text(
+                        self.data_dir, self.novel_dir(), text, mid)
+                    if pron.get("applied"):
+                        tts_texts[mid] = pron.get("tts_text")
+                        print(f"Chunk {index}: pronunciation {mid} "
+                              f"mode={pron.get('mode')} hits={pron.get('applied')} "
+                              f"tts_text={str(tts_texts[mid])[:80]}")
             except Exception as e:  # noqa: BLE001
                 print(f"Chunk {index}: pronunciation skipped: {e}")
 
             # Pass canonical speaker to the TTS engine so it uses the aliased config
-            success = engine.generate_voice(text, instruct, speaker_to_use, voice_config,
-                                            temp_path, model=target_model,
-                                            tts_text=tts_text)
+            success = engine.generate_voice(
+                text, instruct, speaker_to_use, voice_config, temp_path,
+                model=target_model, tts_text=tts_texts.get(target_model),
+                models=target_models, tts_texts=tts_texts or None)
 
             # 停止渲染后，在途请求可能刚返回；丢弃结果，不写音频/状态
             if cancelled():
@@ -1349,8 +1379,9 @@ class ProjectManager:
         default_model = str(tts_cfg.get("model") or "cosyvoice3").strip()
         groups = OrderedDict()
         for idx in indices:
-            m = self.effective_model(chunks[idx], tts_cfg)
-            key = "__default__" if m == default_model else m
+            models = self.routing_models(chunks[idx], tts_cfg)
+            key = ("__default__" if models == [default_model]
+                   else " + ".join(models))
             groups.setdefault(key, []).append(idx)
 
         cancelled = False
@@ -1535,7 +1566,7 @@ class ProjectManager:
         # 批处理无法按模型拆批，退回按模型分组的并行生成。
         tts_cfg = self._load_tts_config()
         default_model = str(tts_cfg.get("model") or "cosyvoice3").strip()
-        if chunks and any(self.effective_model(chunks[i], tts_cfg) != default_model
+        if chunks and any(self.routing_models(chunks[i], tts_cfg) != [default_model]
                           for i in indices if 0 <= i < len(chunks)):
             print("Effective model overrides present; using grouped parallel generation")
             return self.generate_chunks_parallel(

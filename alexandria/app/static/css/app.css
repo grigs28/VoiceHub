@@ -2916,6 +2916,24 @@
     line-height: 1.65;
     color: #dce8e4;
 }
+/* 鼠标悬停提示图标：说明文字收进 title，避免抽屉被静态帮助文字占满 */
+.vh-hint-icon {
+    color: var(--teal);
+    font-size: 12px;
+    margin-left: 4px;
+    cursor: help;
+    opacity: 0.9;
+}
+.vh-voice-model-list {
+    max-height: 150px;
+    overflow-y: auto;
+}
+.vh-voice-model-list .form-check {
+    margin-bottom: 0.1rem;
+}
+.vh-voice-model-list .form-check-label {
+    font-size: 13px;
+}
 .vh-voice-label-white {
     color: #fff;
 }
