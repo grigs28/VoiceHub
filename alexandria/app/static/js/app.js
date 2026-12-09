@@ -375,6 +375,7 @@
                 vhUpdateQuickDesignVisibility();
                 vhUpdateTtsSummary();
                 showToast('TTS 模型已切换：' + value, 'success');
+                if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('切换 TTS 模型失败：' + (e.message || e), 'error');
             }
@@ -411,6 +412,7 @@
                 VH_TTS_TITLE_MODEL = value || '';
                 showToast('回名模型：' + (value || '跟随全局') +
                     '；字典标记已清除，请重新检查', 'success', 6000);
+                if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('保存回名模型失败：' + (e.message || e), 'error');
             }
@@ -432,6 +434,7 @@
                     : '';
                 showToast('字典模型：' + (value || '跟随全局') + tip +
                     '；字典标记已清除，请重新检查', value && !pinyin.has(value) ? 'warning' : 'success', 7000);
+                if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('保存字典模型失败：' + (e.message || e), 'error');
             }
@@ -2283,15 +2286,84 @@
                 escapeHtml(tip) + '">字' + (chunk.dict_count || 0) + '</span>';
         }
 
-        function vhChunkModelOptionsHtml(current) {
+        function vhChunkModelCategory(chunk) {
+            const text = String((chunk && chunk.text) || '').trim();
+            if (/^[。，]第[一二三四五六七八九十百零〇两0-9]+回[。.：:]/.test(text)) {
+                return {type: 'title', model: String(VH_TTS_TITLE_MODEL || '').trim()};
+            }
+            if (chunk && chunk.dict_hit) {
+                return {type: 'dict', model: String(VH_TTS_DICT_MODEL || '').trim()};
+            }
+            return {type: 'body', model: ''};
+        }
+
+        function vhChunkModelLabel(id) {
+            return VH_MODEL_LABELS[id] || id || '';
+        }
+
+        function vhChunkModelEffective(chunk) {
+            const cat = vhChunkModelCategory(chunk);
+            if (cat.model) return cat.model;
+            const own = String((chunk && chunk.model) || '').trim();
+            if (own) return own;
+            return String(VH_TTS_CURRENT_MODEL || '').trim();
+        }
+
+        function vhChunkModelHint(chunk) {
+            const cat = vhChunkModelCategory(chunk);
+            const eff = vhChunkModelEffective(chunk);
+            const effLabel = vhChunkModelLabel(eff) || '未设置';
+            if (cat.type === 'title') {
+                if (cat.model) {
+                    return '回名分段由回名模型决定：' + effLabel +
+                        '；如需更改请到 TTS 模型设置修改回名模型';
+                }
+                return '回名分段默认使用回名模型；当前回名模型跟随全局 TTS 模型（' +
+                    effLabel + '）。手动选择仅在回名模型为空时生效';
+            }
+            if (cat.type === 'dict') {
+                if (cat.model) {
+                    return '字典命中正文由字典模型决定：' + effLabel +
+                        '；如需更改请到 TTS 模型设置修改字典模型';
+                }
+                return '字典命中正文默认使用字典模型；当前字典模型跟随全局 TTS 模型（' +
+                    effLabel + '）。手动选择仅在字典模型为空时生效';
+            }
+            return '该分段使用的 TTS 模型；未指定时跟随全局 TTS 模型（' +
+                effLabel + '）';
+        }
+
+        function vhChunkModelDisabled(chunk) {
+            const cat = vhChunkModelCategory(chunk);
+            return !!(cat.model && (cat.type === 'title' || cat.type === 'dict'));
+        }
+
+        function vhChunkModelOptionsHtml(current, chunk) {
             const models = (window._chunkModels && window._chunkModels.length)
                 ? window._chunkModels : VH_MODEL_FALLBACK;
             const cur = current || '';
-            let html = '<option value="">默认（当前模型）</option>';
+            const cat = vhChunkModelCategory(chunk);
+            if (cat.model && (cat.type === 'title' || cat.type === 'dict')) {
+                const kind = cat.type === 'title' ? '回名模型' : '字典模型';
+                return '<option value="">由' + kind + '决定：' +
+                    escapeHtml(vhChunkModelLabel(cat.model)) + '</option>';
+            }
+            let defLabel;
+            if (cat.type === 'title') {
+                defLabel = '默认（回名模型：' +
+                    (VH_TTS_TITLE_MODEL ? vhChunkModelLabel(VH_TTS_TITLE_MODEL) : '跟随全局') + '）';
+            } else if (cat.type === 'dict') {
+                defLabel = '默认（字典模型：' +
+                    (VH_TTS_DICT_MODEL ? vhChunkModelLabel(VH_TTS_DICT_MODEL) : '跟随全局') + '）';
+            } else {
+                defLabel = '默认（全局 TTS 模型：' +
+                    (vhChunkModelLabel(VH_TTS_CURRENT_MODEL) || '未设置') + '）';
+            }
+            let html = '<option value="">' + escapeHtml(defLabel) + '</option>';
             html += models.map(m => {
                 const id = m.id || m;
                 const label = (VH_PINYIN_MODELS.has(id) ? '拼 ' : '') +
-                    (VH_MODEL_LABELS[id] || id);
+                    vhChunkModelLabel(id);
                 return '<option value="' + escapeHtml(id) + '"' +
                     (id === cur ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
             }).join('');
@@ -2311,9 +2383,15 @@
                 window._chunkModels = [];
             }
             window._chunkModelsLoaded = true;
+            const chunks = (typeof editorFilteredChunks !== 'undefined' && editorFilteredChunks)
+                ? editorFilteredChunks : [];
             document.querySelectorAll('.chunk-model-select').forEach(sel => {
                 const cur = sel.value;
-                sel.innerHTML = vhChunkModelOptionsHtml(cur);
+                const id = parseInt(sel.dataset.chunkId, 10);
+                const chunk = chunks.find(c => c.id === id) || null;
+                sel.innerHTML = vhChunkModelOptionsHtml(cur, chunk);
+                sel.title = vhChunkModelHint(chunk);
+                sel.disabled = vhChunkModelDisabled(chunk);
             });
         }
 
@@ -2528,9 +2606,11 @@
                             <td>
                                 <span class="badge bg-${statusColor}">${escapeHtml(chunk.status)}</span>
                                 <select class="form-select form-select-sm mt-1 chunk-model-select"
-                                        title="该分段使用的 TTS 模型；默认跟随全局设置"
+                                        data-chunk-id="${chunk.id}"
+                                        title="${escapeHtml(vhChunkModelHint(chunk))}"
+                                        ${vhChunkModelDisabled(chunk) ? 'disabled' : ''}
                                         onchange="updateEditorChunk(${chunk.id}, 'model', this.value)">
-                                    ${vhChunkModelOptionsHtml(chunk.model || '')}
+                                    ${vhChunkModelOptionsHtml(chunk.model || '', chunk)}
                                 </select>
                             </td>
                             <td>

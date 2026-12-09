@@ -2846,15 +2846,29 @@
 
 /* STEP 05 字典命中徽章 */
 .vh-dict-badge {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
     margin-left: 6px;
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 10px;
-    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
     color: #fff;
-    vertical-align: 1px;
+    white-space: nowrap;
+    vertical-align: middle;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 4px rgba(0, 0, 0, 0.45);
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
 }
-.vh-dict-red { background: #dc3545; }
-.vh-dict-orange { background: #fd7e14; }
-.vh-dict-cyan { background: #0d9488; }
+.vh-dict-red { background: #ef4444; }
+.vh-dict-orange {
+    background: #f59e0b;
+    color: #1f2937;
+    text-shadow: none;
+    border-color: rgba(0, 0, 0, 0.25);
+}
+.vh-dict-cyan { background: #14b8a6; }
