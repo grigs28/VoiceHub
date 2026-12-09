@@ -65,7 +65,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.3.2"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4058,6 +4058,14 @@ class VoiceDesignDiscardRequest(BaseModel):
     audio_path: str = ""
 
 
+class VoiceClonePreviewRequest(BaseModel):
+    name: str = ""
+    text: str = ""
+    ref_audio: str = ""
+    ref_text: str = ""
+    model: Optional[str] = None
+
+
 @app.post("/api/voice_design_preview")
 async def voice_design_preview(request: VoiceDesignPreviewRequest):
     """只生成设计音色试听副本，不写 voice_config；保存由前端完成。"""
@@ -4112,7 +4120,8 @@ async def voice_design_preview(request: VoiceDesignPreviewRequest):
 async def voice_design_preview_discard(request: VoiceDesignDiscardRequest):
     """丢弃未保存的设计试听副本；只允许删除 designed_voices 下的 preview_*.wav。"""
     name = os.path.basename((request.audio_path or "").strip())
-    if not name.startswith("preview_") or not name.endswith(".wav"):
+    if not (name.startswith("preview_") or name.startswith("speak_preview_")) \
+            or not name.endswith(".wav"):
         return {"status": "ignored"}
     root = os.path.realpath(DESIGNED_VOICES_DIR)
     path = os.path.realpath(os.path.join(root, name))
@@ -4124,6 +4133,75 @@ async def voice_design_preview_discard(request: VoiceDesignDiscardRequest):
     if os.path.isfile(path):
         os.remove(path)
     return {"status": "discarded"}
+
+
+@app.post("/api/voice_clone_preview")
+async def voice_clone_preview(request: VoiceClonePreviewRequest):
+    """用当前克隆音色朗读一段试听文本；只生成副本，不写 voice_config。"""
+    text = (request.text or "").strip()
+    ref_audio = (request.ref_audio or "").strip()
+    ref_text = (request.ref_text or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="请输入试听文本")
+    if len(text) > 200:
+        raise HTTPException(status_code=400, detail="试听文本最多 200 字")
+    if not ref_audio:
+        raise HTTPException(status_code=400, detail="请先选择参考音频")
+    if not ref_text:
+        raise HTTPException(status_code=400, detail="请先填写参考文本")
+    if process_state["audio"].get("running") or process_state["audio"].get("starting"):
+        raise HTTPException(status_code=400, detail="音频渲染中，暂不能试听")
+    if process_state["persona"].get("running"):
+        raise HTTPException(status_code=400, detail="角色音色生成中，请稍后")
+    root = os.path.realpath(ROOT_DIR)
+    ref_path = ref_audio if os.path.isabs(ref_audio) else os.path.join(root, ref_audio)
+    ref_path = os.path.realpath(ref_path)
+    if not (ref_path == root or ref_path.startswith(root + os.sep)) \
+            or not os.path.isfile(ref_path):
+        raise HTTPException(status_code=400, detail="参考音频不存在")
+    engine = project_manager.get_engine()
+    if not engine:
+        raise HTTPException(status_code=503, detail="TTS 引擎未就绪")
+    tts_cfg = project_manager._load_tts_config()
+    target_model = ((request.model or "").strip() or
+                    str(tts_cfg.get("model") or "").strip())
+    safe = (_sanitize_name(request.name or "voice") or "voice")[:40]
+    speaker = f"__preview__{safe}"
+    voice_data = {
+        "type": "clone",
+        "ref_audio": ref_audio,
+        "ref_text": ref_text,
+        "seed": "-1",
+        "character_style": "",
+    }
+    voice_config = {speaker: voice_data}
+    filename = f"speak_preview_{safe}_{int(time.time() * 1000)}.wav"
+    dest = _safe_join(DESIGNED_VOICES_DIR, filename)
+    tts_text = None
+    try:
+        pron = pronunciation_lib.apply_to_text(
+            project_manager.data_dir, project_manager.novel_dir(), text, target_model)
+        if pron.get("applied"):
+            tts_text = pron.get("tts_text")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("clone preview pronunciation skipped: %s", e)
+    try:
+        ok = await asyncio.to_thread(
+            engine.generate_voice, text, "", speaker, voice_config, dest,
+            target_model, tts_text)
+    except Exception as e:  # noqa: BLE001
+        logger.error("clone preview failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"试听合成失败：{e}")
+    if not ok or not os.path.isfile(dest):
+        raise HTTPException(status_code=500, detail="试听合成失败")
+    _log_event("voice_config", f"克隆音色试听：{request.name or 'voice'}（{filename}）")
+    return {
+        "status": "ok",
+        "audio_path": f"designed_voices/{filename}",
+        "audio_url": f"/designed_voices/{filename}",
+        "model": target_model,
+        "text": text,
+    }
 
 
 @app.post("/api/cancel_persona")

@@ -1629,6 +1629,7 @@
         let VH_EDIT_PREVIEW_PATH = '';
         let VH_EDIT_PREVIEW_TEXT = '';
         let VH_EDIT_PREVIEW_SAVED = false;
+        let VH_EDIT_SPEAK_PATH = '';
 
         function vhVoiceEditTypeChange(initialModel) {
             const type = document.getElementById('ve-type').value;
@@ -1681,6 +1682,25 @@
             if (previewBox) previewBox.style.display = 'none';
             const previewAudio = document.getElementById('ve-preview-audio');
             if (previewAudio) { previewAudio.pause(); previewAudio.removeAttribute('src'); }
+            if (VH_EDIT_SPEAK_PATH) {
+                const oldSpeak = VH_EDIT_SPEAK_PATH;
+                VH_EDIT_SPEAK_PATH = '';
+                API.post('/api/voice_design_preview/discard',
+                    {audio_path: oldSpeak}).catch(() => {});
+            }
+            const speakAudioEl = document.getElementById('ve-clone-speak-audio');
+            if (speakAudioEl) {
+                speakAudioEl.pause();
+                speakAudioEl.removeAttribute('src');
+                speakAudioEl.load();
+                speakAudioEl.classList.add('d-none');
+            }
+            const speakButtonEl = document.getElementById('ve-clone-speak-btn');
+            if (speakButtonEl) {
+                speakButtonEl.innerHTML = '<i class="fas fa-play me-1"></i>朗读';
+            }
+            const cloneSampleEl = document.getElementById('ve-clone-sample');
+            if (cloneSampleEl) cloneSampleEl.value = cfg.ref_text || '';
             document.getElementById('ve-title').textContent = '编辑角色音色 · ' + name;
             document.getElementById('ve-name').value = name;
             document.getElementById('ve-type').value = cfg.type || 'custom';
@@ -2022,6 +2042,62 @@
             }
         }
 
+        window.vhSpeakClonePreview = async function () {
+            const btn = document.getElementById('ve-clone-speak-btn');
+            const audio = document.getElementById('ve-clone-speak-audio');
+            const textEl = document.getElementById('ve-clone-sample');
+            if (!audio || !textEl) return;
+            if (!audio.paused) {
+                audio.pause();
+                return;
+            }
+            const text = textEl.value.trim();
+            if (!text) {
+                showToast('请输入试听文本', 'warning');
+                textEl.focus();
+                return;
+            }
+            const name = document.getElementById('ve-name').value;
+            const refAudio = (document.getElementById('ve-ref-audio')?.value || '').trim();
+            const refText = (document.getElementById('ve-ref-text')?.value || '').trim();
+            if (!refAudio) {
+                showToast('请先选择参考音频', 'warning');
+                return;
+            }
+            if (!refText) {
+                showToast('请先填写参考文本', 'warning');
+                return;
+            }
+            const model = (document.getElementById('ve-model')?.value || '').trim();
+            const idle = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>合成中…';
+            }
+            try {
+                const r = await API.post('/api/voice_clone_preview', {
+                    name, text, ref_audio: refAudio, ref_text: refText, model
+                });
+                if (VH_EDIT_SPEAK_PATH) {
+                    const old = VH_EDIT_SPEAK_PATH;
+                    VH_EDIT_SPEAK_PATH = '';
+                    API.post('/api/voice_design_preview/discard',
+                        {audio_path: old}).catch(() => {});
+                }
+                VH_EDIT_SPEAK_PATH = r.audio_path || '';
+                audio.classList.remove('d-none');
+                audio.src = (r.audio_url || '') + '?t=' + Date.now();
+                audio.play().catch(() => {});
+            } catch (e) {
+                showToast('试听合成失败：' + (e.message || String(e)), 'error');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = idle;
+                }
+            }
+        };
+
         document.addEventListener('DOMContentLoaded', function () {
             const el = document.getElementById('voiceEditModal');
             const audition = document.getElementById('ve-audition-audio');
@@ -2035,6 +2111,18 @@
                 audition.addEventListener('play', () => setState(true));
                 audition.addEventListener('pause', () => setState(false));
                 audition.addEventListener('ended', () => setState(false));
+            }
+            const speakAudio = document.getElementById('ve-clone-speak-audio');
+            const speakBtn = document.getElementById('ve-clone-speak-btn');
+            if (speakAudio && speakBtn) {
+                const setSpeakState = playing => {
+                    speakBtn.innerHTML = playing
+                        ? '<i class="fas fa-stop me-1"></i>停止'
+                        : '<i class="fas fa-play me-1"></i>朗读';
+                };
+                speakAudio.addEventListener('play', () => setSpeakState(true));
+                speakAudio.addEventListener('pause', () => setSpeakState(false));
+                speakAudio.addEventListener('ended', () => setSpeakState(false));
             }
             if (!el) return;
             el.addEventListener('hidden.bs.offcanvas', function () {
@@ -2065,6 +2153,23 @@
                 const auditionButton = document.getElementById('ve-audition-btn');
                 if (auditionButton) {
                     auditionButton.innerHTML = '<i class="fas fa-play me-1"></i>试听';
+                }
+                if (VH_EDIT_SPEAK_PATH) {
+                    const speakPath = VH_EDIT_SPEAK_PATH;
+                    VH_EDIT_SPEAK_PATH = '';
+                    API.post('/api/voice_design_preview/discard',
+                        {audio_path: speakPath}).catch(() => {});
+                }
+                const speakAudio = document.getElementById('ve-clone-speak-audio');
+                if (speakAudio) {
+                    speakAudio.pause();
+                    speakAudio.removeAttribute('src');
+                    speakAudio.load();
+                    speakAudio.classList.add('d-none');
+                }
+                const speakButton = document.getElementById('ve-clone-speak-btn');
+                if (speakButton) {
+                    speakButton.innerHTML = '<i class="fas fa-play me-1"></i>朗读';
                 }
             });
         });

@@ -2511,6 +2511,20 @@ sudo update-ca-certificates</pre>
                             <input type="text" class="form-control form-control-sm" id="ve-ref-text"
                                    placeholder="与参考音频逐字对应的文字">
                         </div>
+                        <div class="col-12">
+                            <label class="form-label vh-voice-label-white" for="ve-clone-sample">试听文本</label>
+                            <textarea class="form-control form-control-sm vh-voice-white-input" id="ve-clone-sample" rows="2"
+                                      maxlength="200"
+                                      placeholder="输入要让这个克隆音色朗读的文字，例如：人生南北多歧路，将相神仙，也要凡人做。"></textarea>
+                            <div class="d-flex align-items-center gap-2 mt-1">
+                                <button class="btn btn-sm btn-outline-primary" type="button"
+                                        id="ve-clone-speak-btn" onclick="vhSpeakClonePreview()">
+                                    <i class="fas fa-play me-1"></i>朗读
+                                </button>
+                                <span class="vh-voice-help">用当前克隆音色读这段文字；不会保存配置。</span>
+                            </div>
+                            <audio id="ve-clone-speak-audio" class="w-100 mt-1 d-none" controls></audio>
+                        </div>
                     </div>
                     <audio id="ve-audition-audio" class="d-none"></audio>
                     <div class="mt-2" id="ve-design-group">
