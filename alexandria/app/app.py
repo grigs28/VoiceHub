@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.21"
+APP_VERSION = "0.3.22"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4659,8 +4659,6 @@ async def get_chunks():
             chunk["voice_model"], chunk["voice_models"] = cache[speaker]
     except Exception as e:  # noqa: BLE001
         logger.warning("chunks voice_model enrichment failed: %s", e)
-    for idx, chunk in enumerate(chunks):
-        chunk["render_log"] = project_manager.chunk_logs(idx)
     return chunks
 
 class ChunkRestoreRequest(BaseModel):
