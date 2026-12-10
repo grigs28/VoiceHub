@@ -236,6 +236,16 @@ POST /api/voices/design
 
 代价：首次合成/首次设计请求会包含模型冷加载时间；失败也通过对应请求返回。
 
+实测（2026-12-11 00:32:22，50 → 70）：
+
+```text
+POST /api/voices/clone  200 OK
+POST /api/speak        200 OK
+没有 /api/load
+```
+
+`breeze-tts` 由 `/api/speak` 内部 `_service_ready()` 加载，VoiceHub 不再预热。
+
 ## 十一、当前结论
 
 ```text
