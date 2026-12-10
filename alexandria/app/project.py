@@ -149,13 +149,18 @@ class ProjectManager:
         self._chunks_lock = threading.Lock()  # Thread-safe file writes
         self._chunk_logs = {}                 # 分段运行日志（内存，不落盘）
         self._chunk_logs_lock = threading.Lock()
+        self.chunk_log_sink = None            # 可选：把分段日志同步到全局运行日志
         self.data_dir = os.path.dirname(self.config_path)
         self.merge_assets_dir = os.path.join(self.data_dir, "merge_assets")
         self.chapter_audio_dir = os.path.join(self.data_dir, "chapter_audio")
         os.makedirs(self.merge_assets_dir, exist_ok=True)
         os.makedirs(self.chapter_audio_dir, exist_ok=True)
 
-    def append_chunk_log(self, index, event, message="", model="", reset=False):
+    def set_chunk_log_sink(self, sink):
+        self.chunk_log_sink = sink
+
+    def append_chunk_log(self, index, event, message="", model="", reset=False,
+                         to_global=False):
         """记录分段生成日志（内存，最多保留最近 10 条）。"""
         entry = {
             "time": time.strftime("%H:%M:%S"),
@@ -167,6 +172,12 @@ class ProjectManager:
             logs = [] if reset else list(self._chunk_logs.get(index) or [])
             logs.append(entry)
             self._chunk_logs[index] = logs[-10:]
+        sink = self.chunk_log_sink
+        if to_global and callable(sink):
+            try:
+                sink(index, dict(entry))
+            except Exception:
+                pass
 
     def chunk_logs(self, index):
         with self._chunk_logs_lock:
@@ -610,14 +621,15 @@ class ProjectManager:
         return None
 
     def generate_chunk_audio(self, index, qc_enabled=True, cancel_check=None,
-                             reset_log=True):
+                             reset_log=True, log_to_global=False):
         chunks = self.load_chunks()
         if not (0 <= index < len(chunks)):
             return False, "Invalid chunk index"
 
         def log(event, message="", model="", reset=False):
             try:
-                self.append_chunk_log(index, event, message, model=model, reset=reset)
+                self.append_chunk_log(index, event, message, model=model,
+                                      reset=reset, to_global=log_to_global)
             except Exception:
                 pass
 

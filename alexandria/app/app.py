@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.20"
+APP_VERSION = "0.3.21"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -496,6 +496,19 @@ app.mount("/dataset_builder", StaticFiles(directory=DATASET_BUILDER_DIR), name="
 
 # Initialize Project Manager
 project_manager = ProjectManager(ROOT_DIR)
+
+
+def _chunk_log_sink(index, entry):
+    """把手动分段日志同步到全局“运行日志”。"""
+    message = f"分段 #{index + 1} {entry.get('event') or ''}"
+    if entry.get("message"):
+        message += " · " + str(entry["message"])
+    if entry.get("model"):
+        message += " · " + str(entry["model"])
+    _log_event("audio", message)
+
+
+project_manager.set_chunk_log_sink(_chunk_log_sink)
 app.include_router(create_volume_router(project_manager))
 app.include_router(create_sfx_router())
 app.include_router(create_voice_router())
@@ -5131,10 +5144,12 @@ async def generate_chunk_endpoint(index: int, background_tasks: BackgroundTasks,
     if not chunks[index].get("text", "").strip():
         raise HTTPException(status_code=400, detail="Cannot generate audio for an empty line")
 
-    project_manager.append_chunk_log(index, "提交", "已提交到 VoiceHub", reset=True)
+    project_manager.append_chunk_log(
+        index, "提交", "已提交到 VoiceHub", reset=True, to_global=True)
 
     def task():
-        project_manager.generate_chunk_audio(index, qc_enabled=qc, reset_log=False)
+        project_manager.generate_chunk_audio(
+            index, qc_enabled=qc, reset_log=False, log_to_global=True)
 
     background_tasks.add_task(task)
     return {"status": "started"}
