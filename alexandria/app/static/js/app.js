@@ -222,8 +222,12 @@
             const need = mode === 'gateway';
             const designGroup = document.getElementById('tts-design-model-group');
             const batchGroup = document.getElementById('tts-persona-batch-group');
+            const titleGroup = document.getElementById('tts-title-model-group');
+            const dictGroup = document.getElementById('tts-dict-model-group');
             if (designGroup) designGroup.style.display = need ? '' : 'none';
             if (batchGroup) batchGroup.style.display = need ? '' : 'none';
+            if (titleGroup) titleGroup.style.display = need ? '' : 'none';
+            if (dictGroup) dictGroup.style.display = need ? '' : 'none';
         };
 
         window.vhLoadTtsModels = async function (force = false) {
@@ -324,6 +328,8 @@
                 };
                 fillRouting('vh-quick-title-model', VH_TTS_TITLE_MODEL);
                 fillRouting('vh-quick-dict-model', VH_TTS_DICT_MODEL);
+                fillRouting('tts-title-model', VH_TTS_TITLE_MODEL);
+                fillRouting('tts-dict-model', VH_TTS_DICT_MODEL);
                 VH_PENDING_DESIGN_MODEL = '';
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
@@ -399,8 +405,12 @@
             } catch (e) { /* keep current */ }
             const titleSel = document.getElementById('vh-quick-title-model');
             const dictSel = document.getElementById('vh-quick-dict-model');
+            const mainTitleSel = document.getElementById('tts-title-model');
+            const mainDictSel = document.getElementById('tts-dict-model');
             if (titleSel) titleSel.value = VH_TTS_TITLE_MODEL;
             if (dictSel) dictSel.value = VH_TTS_DICT_MODEL;
+            if (mainTitleSel) mainTitleSel.value = VH_TTS_TITLE_MODEL;
+            if (mainDictSel) mainDictSel.value = VH_TTS_DICT_MODEL;
         }
 
         window.vhQuickSetTitleModel = async function (value) {
@@ -410,6 +420,10 @@
                 cfg.tts.title_model = value || '';
                 await API.post('/api/config', cfg);
                 VH_TTS_TITLE_MODEL = value || '';
+                ['vh-quick-title-model', 'tts-title-model'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = VH_TTS_TITLE_MODEL;
+                });
                 showToast('回名模型：' + (value || '跟随全局') +
                     '；未单独指定模型的回名段已重新判定', 'success', 6000);
                 if (typeof loadChunks === 'function') loadChunks(false);
@@ -425,6 +439,10 @@
                 cfg.tts.dict_model = value || '';
                 await API.post('/api/config', cfg);
                 VH_TTS_DICT_MODEL = value || '';
+                ['vh-quick-dict-model', 'tts-dict-model'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = VH_TTS_DICT_MODEL;
+                });
                 const pinyin = new Set([
                     'indextts2-5', 'indextts2', 'moss15', 'moss15-8b',
                     'fish-s2-pro', 'voxcpm2'
@@ -894,6 +912,16 @@
                     gateway_url: (document.getElementById('tts-gateway-url') || {}).value || 'http://192.168.0.70:5576',
                     model: (document.getElementById('tts-gateway-model') || {}).value || 'cosyvoice3',
                     design_model: (document.getElementById('tts-design-model') || {}).value || '',
+                    title_model: (() => {
+                        const el = document.getElementById('tts-title-model');
+                        return (el && el.options.length > 1)
+                            ? (el.value || '') : (VH_TTS_TITLE_MODEL || '');
+                    })(),
+                    dict_model: (() => {
+                        const el = document.getElementById('tts-dict-model');
+                        return (el && el.options.length > 1)
+                            ? (el.value || '') : (VH_TTS_DICT_MODEL || '');
+                    })(),
                     persona_batch_size: parseInt((document.getElementById('tts-persona-batch-size') || {}).value) || 10,
                     device: document.getElementById('tts-device').value,
                     language: document.getElementById('tts-language').value,

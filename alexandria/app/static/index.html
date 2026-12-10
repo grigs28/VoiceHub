@@ -327,6 +327,24 @@
                                 <div class="form-text" id="batch-seed-help">Same seed = reproducible; empty / -1 = random</div>
                             </div>
                         </div>
+                        <div class="row mb-3">
+                            <div class="col-md-3" id="tts-title-model-group" style="display:none;">
+                                <label class="form-label" for="tts-title-model">回名模型</label>
+                                <select class="form-select" id="tts-title-model"
+                                        onchange="vhQuickSetTitleModel(this.value)">
+                                    <option value="">跟随全局 TTS 模型</option>
+                                </select>
+                                <div class="form-text">回名段默认使用；分段手动选过模型则以手动选择为准。</div>
+                            </div>
+                            <div class="col-md-3" id="tts-dict-model-group" style="display:none;">
+                                <label class="form-label" for="tts-dict-model">字典模型</label>
+                                <select class="form-select" id="tts-dict-model"
+                                        onchange="vhQuickSetDictModel(this.value)">
+                                    <option value="">跟随全局 TTS 模型</option>
+                                </select>
+                                <div class="form-text">字典命中段默认使用；分段手动选过模型则以手动选择为准。</div>
+                            </div>
+                        </div>
                         <div class="form-text" id="tts-gateway-note" style="display:none;">
                             网关于 70:5576，支持 CosyVoice3 / IndexTTS2 / MOSS-TTS；首次合成按模型加载，单卡同时只驻留一个模型。
                         </div>
