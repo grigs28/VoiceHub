@@ -215,7 +215,28 @@ curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:5576/api/status/detail
 nvidia-smi
 ```
 
-## 十、当前结论
+## 十、VoiceHub 已去掉自动 load（2026-12-11）
+
+VoiceHub 不再参与调度，已删除：
+
+- `_gateway_ensure_model()` 及其本地 `_gateway_loaded` 缓存
+- `_gateway_speak()` 前的自动 `/api/load`
+- `_gateway_register_clone()` / `_gateway_register_design()` 前的自动 `/api/load`
+- `design_voice()`、`_gateway_generate_design()` 里的自动 `/api/load`
+
+现在 VoiceHub 只发：
+
+```text
+POST /api/speak
+POST /api/voices/clone
+POST /api/voices/design
+```
+
+由 ImageHub 的 `queue_sched` 和 `_service_ready()` 决定加载、排队、切换、卸载。
+
+代价：首次合成/首次设计请求会包含模型冷加载时间；失败也通过对应请求返回。
+
+## 十一、当前结论
 
 ```text
 VoiceHub 没有无故 unload

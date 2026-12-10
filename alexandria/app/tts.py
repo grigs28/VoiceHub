@@ -158,13 +158,11 @@ class TTSEngine:
         self._persona_batch_size = max(1, int(tts_config.get("persona_batch_size", 10) or 10))
         self._gateway_verify = self._parse_verify(
             os.environ.get("VOICEHUB_TTS_GATEWAY_VERIFY", ""))
-        self._gateway_loaded = None
         self._gateway_voice_ids = {}
         self._gateway_timeout = self._timeout_cfg or int(
             os.environ.get("VOICEHUB_TTS_GATEWAY_TIMEOUT", "7200"))
         # 网关并发：同时最多发起多少个 /api/speak 请求（不超过目标模型 worker 数）
         self._parallel_workers = max(1, int(tts_config.get("parallel_workers", 1) or 1))
-        self._gateway_lock = threading.Lock()
         self._gateway_voice_lock = threading.Lock()
 
         # Language setting (passed to Qwen3-TTS)
@@ -1077,19 +1075,6 @@ class TTSEngine:
             return "chinese"
         return lang
 
-    def _gateway_ensure_model(self, model=None):
-        target = (model or self._gateway_model or "").strip() or self._gateway_model
-        with self._gateway_lock:
-            if self._gateway_loaded == target:
-                return target
-            print(f"TTS gateway: loading model {target} ...")
-            r = self._gateway_post("/api/load", {"model": target},
-                                   timeout=900)
-            if r.status_code != 200:
-                raise RuntimeError(f"网关加载模型失败: {r.status_code} {r.text[:300]}")
-            self._gateway_loaded = target
-            return target
-
     def _gateway_register_clone(self, speaker, voice_data, model=None):
         ref = self._imagehub_ref_path(voice_data.get("ref_audio"))
         ref_text = (voice_data.get("ref_text") or "").strip()
@@ -1108,7 +1093,6 @@ class TTSEngine:
             cached = self._gateway_voice_ids.get(key)
             if cached:
                 return cached
-            self._gateway_ensure_model(target)
             files = {"file": (os.path.basename(ref), raw, "audio/wav")}
             r = self._gateway_post(
                 "/api/voices/clone",
@@ -1125,7 +1109,6 @@ class TTSEngine:
     def _gateway_speak(self, text, instruct_text, speaker, voice_data, output_path, model=None,
                        tts_text=None):
         target = (model or self._gateway_model).strip() or self._gateway_model
-        self._gateway_ensure_model(target)
         payload = {
             "model": target,
             "text": text,
@@ -1213,7 +1196,6 @@ class TTSEngine:
             cached = self._gateway_voice_ids.get(key)
             if cached:
                 return cached
-            self._gateway_ensure_model(target)
             description = (voice_data.get("description") or "").strip()
             if not description:
                 raise RuntimeError(f"设计音色 '{speaker}' 缺少描述")
@@ -1299,12 +1281,6 @@ class TTSEngine:
         """只做设计，返回可复用的 voice_id（两阶段角色生成的第一阶段）。"""
         design_model = self._design_model or self._gateway_model
         if self._mode == "gateway":
-            if design_model != self._gateway_model:
-                r = self._gateway_post("/api/load", {"model": design_model},
-                                       timeout=900)
-                if r.status_code != 200:
-                    raise RuntimeError(
-                        f"网关加载设计模型失败: {r.status_code} {r.text[:300]}")
             r = self._gateway_post("/api/voices/design", {
                 "model": design_model,
                 "description": description,
@@ -1354,10 +1330,6 @@ class TTSEngine:
 
     def _gateway_generate_design(self, description, sample_text, language=None, seed=-1, model=None):
         design_model = (model or self._design_model or self._gateway_model).strip() or self._gateway_model
-        if design_model == self._gateway_model:
-            self._gateway_ensure_model(design_model)
-        else:
-            self._gateway_ensure_model(design_model)
         r = self._gateway_post("/api/voices/design", {
             "model": design_model,
             "description": description,
