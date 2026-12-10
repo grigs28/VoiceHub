@@ -224,4 +224,75 @@ BFF 图像互斥是频繁 unload 的主要外部来源
 drain 不卸载，只是等待窗口
 ```
 
-本文只做分析，未修改代码。
+本文初版只做分析，未修改代码。ImageHub 侧已按本文结论完成修复，见第十一节。
+
+## 十一、ImageHub 侧修复与核实（2026-12-10）
+
+### 1. 与本文一致的结论
+
+- VoiceHub 不自动 `/api/unload`，只发 `/api/load`：属实；
+- 31 次 `/api/load` 来自 `192.168.0.50`：属实；
+- 同秒 breeze ×5 + indextts2 ×5：任务表确认（创建时间 `1796916389`，22:46:29），
+  同批 indextts2 请求实际耗时 258s；
+- 网关 `_service_ready` 加载任一模型前卸载全部其它模型、不区分 GPU：属实。
+
+### 2. 需要修正的一处归因
+
+本文第四节把 14 次 `/api/unload` 主要归给“BFF 图像会话”。实际时间线：
+
+- 22:53~22:56 在 ImageHub 上跑了 **3 条 + 5 条 Tela 视频并发测试**，视频同样走
+  `_image_session()`，每个任务一次 `_gateway_drain` + `_gateway_unload_all`；
+- 8 次 drain 与其中 8 次 unload 正好对应这批测试；
+- 其余 unload 来自图像会话与网关内部调用。
+
+结论方向不变（BFF 图像互斥是外部主要来源），但数字里含测试流量。
+
+### 3. 已实施修复（ImageHub 仓库）
+
+四个“跨域空转卸载”方向全部加上**明确空闲才跳过**的判断，判断一律 fail-closed
+（状态查不到就照原逻辑卸载）：
+
+| 方向 | 位置 | 版本 | 跳过条件 |
+|---|---|---|---|
+| TTS 网关 → BFF TTS | `tts_multi/gateway.py` `_bff_tts_unload()` | 1.29.35/1.29.36 | workers 非空且全部 `stopped` 且 `loaded` 为假 |
+| BFF → ASR 网关 | `app.py` `_asr_gateway_unload()` | 1.29.37 | `/api/models` 所有模型 `running=0` 且 `loaded=0` |
+| ASR → TTS 网关 | `asr_multi/gateway.py` `_unload_tts()` | 1.29.37 | `/health` 无 `resident`、无存活 worker、无 loading |
+| TTS → ASR 网关 | `tts_multi/gateway.py` `_unload_asr()` | 1.29.38 | `/api/models` 所有模型 `running=0` 且 `loaded=0` |
+| **BFF 图像互斥 → TTS 网关** | `app.py` `_gateway_unload_all()` | **1.29.39** | `/health` 无 `resident`、无存活 worker、无 loading |
+
+本文第八节第 1 条（BFF 不要每个图像请求都 unload）已由 1.29.39 完成。
+
+### 4. 现场验证
+
+```text
+45 秒窗口（期间有真实 TTS 流量）：
+  imagehub  /api/unload 次数: 0
+  asr-multi /api/unload 次数: 0
+  tts-multi /api/unload 次数: 0
+
+23:26 重启（v1.29.38）后至 23:34：
+  /api/load 4 次（目标模型已驻留，走快速路径）
+  ASR /api/unload 0 次
+```
+
+### 5. 尚未实施及原因
+
+1. **网关按 GPU 判断冲突、允许两个模型分卡驻留**：当前不可行。实测 breeze-tts
+   4 个 worker 占 ~17GB，indextts2 一套相近；两张 24GB 卡放不下两套模型。
+   除非减少每卡 worker 数，否则“一次驻留一个模型”仍是硬约束。
+2. **VoiceHub 侧两项（本文第八节第 3 条）仍未做**：
+   - 对比页复用 `TTSEngine`，避免每个任务都发 `/api/load`；
+   - 混合模型请求按模型分组/排队，减少整池换模型次数。
+   这两项是降低切换成本的主要杠杆；修复后每批切换可从几十次降到 1~2 次。
+
+### 6. 补充核对命令
+
+```bash
+# 网关健康（判断是否“明确空闲”的口径）
+curl -s http://127.0.0.1:5576/health
+# resident / loading_total / workers 计数 均为空，才算空闲
+
+# ASR 网关模型状态
+curl -s http://127.0.0.1:5577/api/models
+# 所有模型 running=0 且 loaded=0，才算空闲
+```
