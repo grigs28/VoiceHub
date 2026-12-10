@@ -1053,9 +1053,29 @@
             }
         }
 
-        window.vhRegenerateScript = async () => {
-            if (!await showConfirm('将按当前提示词重新生成所有选中章节的脚本，覆盖已有脚本分段，继续？')) return;
-            startScriptGeneration(true);
+        window.vhScriptModeChanged = function () {
+            const modeEl = document.getElementById('vh-script-existing-mode');
+            const btn = document.getElementById('btn-gen-script');
+            if (!modeEl || !btn) return;
+            const regen = modeEl.value === 'regenerate';
+            btn.innerHTML = regen
+                ? '<i class="fas fa-rotate me-1"></i>重新生成标注脚本'
+                : '<i class="fas fa-magic me-1"></i>生成标注脚本';
+            btn.title = regen
+                ? '忽略已完成章节，按当前提示词重新生成全部选中章节'
+                : '跳过已完成章节，只生成未完成章节';
+            btn.classList.toggle('btn-warning', regen);
+            btn.classList.toggle('btn-primary', !regen);
+        };
+
+        window.vhGenerateScriptFromMode = async function () {
+            const modeEl = document.getElementById('vh-script-existing-mode');
+            const regen = !!(modeEl && modeEl.value === 'regenerate');
+            if (regen && !await showConfirm(
+                    '将按当前提示词重新生成所有选中章节的脚本，覆盖已有脚本分段，继续？')) {
+                return;
+            }
+            startScriptGeneration(regen);
         };
 
         document.getElementById('btn-review-script').addEventListener('click', async () => {
@@ -10516,14 +10536,16 @@
                     vhSetParseButtons(vhParseBusy());
                 } else if (VH_STEP === 3) {
                     extra.innerHTML =
-                        '<button type="button" class="btn btn-secondary" id="btn-regen-script"' +
-                        ' data-run-task="script" data-stop-label="停止生成脚本"' +
-                        ' onclick="vhRegenerateScript()"' +
-                        ' title="忽略已完成章节，按当前提示词重新生成全部选中章节">' +
-                        '<i class="fas fa-rotate me-1"></i>重新生成标注脚本</button>' +
+                        '<span class="small text-muted">已有章节</span>' +
+                        '<select class="form-select form-select-sm" id="vh-script-existing-mode"' +
+                        ' style="width:150px;" onchange="vhScriptModeChanged()"' +
+                        ' title="选择已有脚本章节的处理方式">' +
+                        '<option value="resume">续跑未完成</option>' +
+                        '<option value="regenerate">重新生成已有</option>' +
+                        '</select>' +
                         '<button type="button" class="btn btn-primary" id="btn-gen-script"' +
                         ' data-run-task="script" data-stop-label="停止生成脚本"' +
-                        ' onclick="startScriptGeneration(false)"' +
+                        ' onclick="vhGenerateScriptFromMode()"' +
                         ' title="按当前提示词生成标注脚本">' +
                         '<i class="fas fa-magic me-1"></i>生成标注脚本</button>';
                 } else if (VH_STEP === 4 && genBtn) {
