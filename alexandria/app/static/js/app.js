@@ -2470,6 +2470,14 @@
                 badge.className = `badge bg-${statusColor}`;
                 badge.innerText = chunk.status;
             }
+            const logHost = tr.querySelector('.chunk-log-host');
+            if (logHost) {
+                logHost.innerHTML = vhChunkLogInner(chunk);
+                if (tr.classList.contains('expanded')) {
+                    logHost.querySelectorAll('.chunk-log-full')
+                        .forEach(el => el.classList.remove('d-none'));
+                }
+            }
 
             // Update action area (button/progress)
             const actionContainer = tr.querySelector('.d-flex');
@@ -2801,6 +2809,22 @@
             chunk_title: '本段使用回名模型：',
             chunk_dict: '本段使用字典模型：'
         };
+
+        function vhChunkLogInner(chunk) {
+            const logs = (chunk && Array.isArray(chunk.render_log)) ? chunk.render_log : [];
+            if (!logs.length) return '';
+            const lines = logs.map(l => {
+                let line = (l.time || '') + ' ' + (l.event || '');
+                if (l.message) line += ' · ' + l.message;
+                if (l.model) line += ' · ' + l.model;
+                return line;
+            });
+            const last = lines[lines.length - 1] || '';
+            return '<div class="chunk-log" title="' + escapeHtml(lines.join('\n')) + '">' +
+                '<div class="chunk-log-last">' + escapeHtml(last) + '</div>' +
+                '<div class="chunk-log-full d-none">' +
+                lines.map(escapeHtml).join('<br>') + '</div></div>';
+        }
 
         function vhDictBadgeHtml(chunk) {
             if (!chunk || !chunk.dict_hit) return '';
@@ -3566,6 +3590,7 @@
                                         onchange="vhChunkModelChange(${chunk.id}, this.value)">
                                     ${vhChunkModelOptionsHtml(chunk.model || '', chunk)}
                                 </select>
+                                <div class="chunk-log-host mt-1">${vhChunkLogInner(chunk)}</div>
                             </td>
                             <td>
                                 <div class="d-flex align-items-center gap-2 chunk-action-row">
@@ -3654,6 +3679,11 @@
                     el.classList.remove('d-flex');
                     el.classList.add('d-none');
                 }
+            });
+
+            // 展开时显示完整分段日志
+            row.querySelectorAll('.chunk-log-full').forEach(el => {
+                el.classList.toggle('d-none', !expanding);
             });
         };
 

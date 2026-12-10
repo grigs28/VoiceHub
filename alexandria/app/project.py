@@ -147,11 +147,38 @@ class ProjectManager:
 
         self.engine = None
         self._chunks_lock = threading.Lock()  # Thread-safe file writes
+        self._chunk_logs = {}                 # 分段运行日志（内存，不落盘）
+        self._chunk_logs_lock = threading.Lock()
         self.data_dir = os.path.dirname(self.config_path)
         self.merge_assets_dir = os.path.join(self.data_dir, "merge_assets")
         self.chapter_audio_dir = os.path.join(self.data_dir, "chapter_audio")
         os.makedirs(self.merge_assets_dir, exist_ok=True)
         os.makedirs(self.chapter_audio_dir, exist_ok=True)
+
+    def append_chunk_log(self, index, event, message="", model="", reset=False):
+        """记录分段生成日志（内存，最多保留最近 10 条）。"""
+        entry = {
+            "time": time.strftime("%H:%M:%S"),
+            "event": str(event or ""),
+            "message": str(message or ""),
+            "model": str(model or ""),
+        }
+        with self._chunk_logs_lock:
+            logs = [] if reset else list(self._chunk_logs.get(index) or [])
+            logs.append(entry)
+            self._chunk_logs[index] = logs[-10:]
+
+    def chunk_logs(self, index):
+        with self._chunk_logs_lock:
+            return list(self._chunk_logs.get(index) or [])
+
+    def clear_chunk_logs(self, indices=None):
+        with self._chunk_logs_lock:
+            if indices is None:
+                self._chunk_logs.clear()
+            else:
+                for index in indices:
+                    self._chunk_logs.pop(index, None)
 
     def novel_dir(self):
         """当前作品目录；root_dir 下的数据文件可能是切换作品的符号链接。"""
@@ -582,10 +609,17 @@ class ProjectManager:
             return chunk
         return None
 
-    def generate_chunk_audio(self, index, qc_enabled=True, cancel_check=None):
+    def generate_chunk_audio(self, index, qc_enabled=True, cancel_check=None,
+                             reset_log=True):
         chunks = self.load_chunks()
         if not (0 <= index < len(chunks)):
             return False, "Invalid chunk index"
+
+        def log(event, message="", model="", reset=False):
+            try:
+                self.append_chunk_log(index, event, message, model=model, reset=reset)
+            except Exception:
+                pass
 
         def cancelled():
             return bool(cancel_check and cancel_check())
@@ -644,6 +678,8 @@ class ProjectManager:
             tts_cfg = self._load_tts_config()
             target_models = self.routing_models(chunk, tts_cfg)
             target_model = target_models[0] if target_models else ""
+            log("开始", "后台开始执行", model=" + ".join(target_models),
+                reset=reset_log)
             tts_texts = {}
             try:
                 for mid in target_models:
@@ -658,6 +694,7 @@ class ProjectManager:
                 print(f"Chunk {index}: pronunciation skipped: {e}")
 
             # Pass canonical speaker to the TTS engine so it uses the aliased config
+            log("网关", "提交 TTS 网关", model=" + ".join(target_models))
             success = engine.generate_voice(
                 text, instruct, speaker_to_use, voice_config, temp_path,
                 model=target_model, tts_text=tts_texts.get(target_model),
@@ -671,6 +708,7 @@ class ProjectManager:
                 except OSError:
                     pass
                 mark_cancelled()
+                log("取消", "渲染已取消，音频丢弃")
                 print(f"Chunk {index}: cancelled after TTS response; audio discarded")
                 return False, "cancelled"
 
@@ -678,6 +716,7 @@ class ProjectManager:
                 # Check file size
                 if not os.path.exists(temp_path) or os.path.getsize(temp_path) == 0:
                      msg = "Generated audio file is missing or empty"
+                     log("失败", msg)
                      self._update_chunk_fields(
                          index, status="error",
                          qc=qc_lib.error_result("generation_failed", len(text), msg))
@@ -694,6 +733,7 @@ class ProjectManager:
 
                     if len(segment) == 0:
                          msg = "Generated audio has 0 duration"
+                         log("失败", msg)
                          self._update_chunk_fields(
                              index, status="error",
                              qc=qc_lib.error_result("generation_failed", len(text), msg))
@@ -736,6 +776,7 @@ class ProjectManager:
                         print(f"QC check failed for chunk {index}: {qc_err}")
                 self._update_chunk_fields(index, status="done", audio_path=audio_path,
                                           qc=qc_result)
+                log("完成", audio_path)
 
                 # Cleanup with retry (may be locked by pydub/ffmpeg on Windows)
                 if os.path.exists(temp_path):
@@ -755,6 +796,7 @@ class ProjectManager:
                     mark_cancelled()
                     return False, "cancelled"
                 msg = "Generation failed"
+                log("失败", msg)
                 self._update_chunk_fields(
                     index, status="error",
                     qc=qc_lib.error_result("generation_failed", len(text), msg))
@@ -774,6 +816,7 @@ class ProjectManager:
                         "generation_failed", len(chunk.get("text") or ""), str(e)))
             except Exception as update_err:
                 print(f"Warning: Failed to update chunk {index} status to error: {update_err}")
+            log("失败", str(e))
             return False, str(e)
 
     def _load_pause_defaults(self):

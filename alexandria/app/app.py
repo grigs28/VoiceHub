@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.19"
+APP_VERSION = "0.3.20"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4646,6 +4646,8 @@ async def get_chunks():
             chunk["voice_model"], chunk["voice_models"] = cache[speaker]
     except Exception as e:  # noqa: BLE001
         logger.warning("chunks voice_model enrichment failed: %s", e)
+    for idx, chunk in enumerate(chunks):
+        chunk["render_log"] = project_manager.chunk_logs(idx)
     return chunks
 
 class ChunkRestoreRequest(BaseModel):
@@ -5129,8 +5131,10 @@ async def generate_chunk_endpoint(index: int, background_tasks: BackgroundTasks,
     if not chunks[index].get("text", "").strip():
         raise HTTPException(status_code=400, detail="Cannot generate audio for an empty line")
 
+    project_manager.append_chunk_log(index, "提交", "已提交到 VoiceHub", reset=True)
+
     def task():
-        project_manager.generate_chunk_audio(index, qc_enabled=qc)
+        project_manager.generate_chunk_audio(index, qc_enabled=qc, reset_log=False)
 
     background_tasks.add_task(task)
     return {"status": "started"}
