@@ -9758,6 +9758,8 @@
                 if (m && Number(m[2]) > 0
                         && Number(m[1]) <= Number(m[2])
                         && Number(m[2]) <= 100000) {
+                    doneCount = Number(m[1]);
+                    totalCount = Number(m[2]);
                     pct = Math.min(100, Math.round(Number(m[1]) / Number(m[2]) * 100));
                     detail = m[1] + '/' + m[2];
                     break;
@@ -9771,29 +9773,70 @@
             } else if (!detail) {
                 detail = lastLine.slice(0, 90) || '运行中';
             }
-            // 任务进度显示累积已用时间与预计剩余（日志里保留每段用时）
+            // 任务进度显示累积已用时间、当前组预计和整体预计
             const _ts = (line) => {
                 const m = String(line).match(/^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]/);
                 return m ? Date.parse(m[1].replace(' ', 'T')) : NaN;
+            };
+            const _fmtDur = (seconds) => {
+                const secs = Math.max(0, Math.round(seconds));
+                const hh = Math.floor(secs / 3600);
+                const mm = Math.floor((secs % 3600) / 60);
+                const ss = secs % 60;
+                return (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm)) +
+                    ':' + String(ss).padStart(2, '0');
             };
             const t0 = activeLogs.length ? _ts(activeLogs[0]) : NaN;
             const t1 = activeLogs.length ? _ts(activeLogs[activeLogs.length - 1]) : NaN;
             if (Number.isFinite(t0) && Number.isFinite(t1) && t1 >= t0) {
                 const secs = Math.round((t1 - t0) / 1000);
-                const hh = Math.floor(secs / 3600);
-                const mm = Math.floor((secs % 3600) / 60);
-                const ss = secs % 60;
-                const elapsed = (hh ? hh + ':' + String(mm).padStart(2, '0') : String(mm))
-                    + ':' + String(ss).padStart(2, '0');
-                detail = (detail ? detail + ' · ' : '') + '已用 ' + elapsed;
+                detail = (detail ? detail + ' · ' : '') + '已用 ' + _fmtDur(secs);
+
                 if (doneCount > 0 && totalCount > doneCount) {
-                    const remain = Math.round(secs * (totalCount - doneCount) / doneCount);
-                    const rh = Math.floor(remain / 3600);
-                    const rm = Math.floor((remain % 3600) / 60);
-                    const rs = remain % 60;
-                    const remainText = (rh ? rh + ':' + String(rm).padStart(2, '0') : String(rm))
-                        + ':' + String(rs).padStart(2, '0');
-                    detail += ' · 剩余 ' + remainText;
+                    // 当前模型组的开始时间
+                    let groupStart = NaN;
+                    for (let i = rawLogs.length - 1; i >= 0; i -= 1) {
+                        const line = String(rawLogs[i]).replace(/^\[[^\]]+\]\s*/, '');
+                        if (/^\[[^\]]+\]\s*开始\s+\d+\s*段/.test(line)) {
+                            groupStart = _ts(rawLogs[i]);
+                            break;
+                        }
+                    }
+                    const groupBase = Number.isFinite(groupStart) && t1 >= groupStart
+                        ? (t1 - groupStart) / 1000 : secs;
+                    const groupRemain = groupBase * (totalCount - doneCount) / doneCount;
+                    detail += ' · 分段预计 ' + _fmtDur(groupRemain);
+
+                    // 整体任务：从最近一次 Starting background render 开始
+                    let overallStart = NaN;
+                    let overallTotal = 0;
+                    let overallStartIdx = -1;
+                    for (let i = rawLogs.length - 1; i >= 0; i -= 1) {
+                        const line = String(rawLogs[i]).replace(/^\[[^\]]+\]\s*/, '');
+                        const m = line.match(/Starting background render:.*total=(\d+)/);
+                        if (m) {
+                            overallStart = _ts(rawLogs[i]);
+                            overallTotal = Number(m[1]);
+                            overallStartIdx = i;
+                            break;
+                        }
+                    }
+                    if (overallStartIdx >= 0 && overallTotal > 0
+                            && Number.isFinite(overallStart) && t1 >= overallStart) {
+                        // 之前已完成的模型组 + 当前组已完成
+                        let overallDone = doneCount;
+                        for (let i = overallStartIdx + 1; i < rawLogs.length; i += 1) {
+                            const line = String(rawLogs[i]).replace(/^\[[^\]]+\]\s*/, '');
+                            const m = line.match(/^\[[^\]]+\]\s*完成：(\d+)\s*成功/);
+                            if (m) overallDone += Number(m[1]);
+                        }
+                        if (overallDone > 0 && overallDone < overallTotal) {
+                            const overallSecs = (t1 - overallStart) / 1000;
+                            const overallRemain = overallSecs *
+                                (overallTotal - overallDone) / overallDone;
+                            detail += ' · 整体预计 ' + _fmtDur(overallRemain);
+                        }
+                    }
                 }
             }
             return {pct, detail};
