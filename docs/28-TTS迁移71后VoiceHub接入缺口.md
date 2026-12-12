@@ -126,11 +126,36 @@ POST /api/speak { pronunciations: [...] }
 
 VoiceHub 当前使用 `tts_text`，与文档推荐一致，无需改成 `pronunciations`。
 
+### 5. 71 TTS 表由中心抽屉管理，不要直接改本机 settings
+
+参考 `/opt/vLLM/ImageHub/docs/中心配置下拉方案-2026-12-12.md`（0.39.7~0.39.44）。
+
+- 中心 `settings.servers[].domains.TTS.models` 是托管配置的唯一真源；
+- 节点 BFF 启动后、TTL 60s、`acquire_model()` 前，用 `X-Agent-Token` 拉取并原子写入本机 `settings.json`；
+- 只要中心把 TTS 域标为 `managed`，直接改 71 的 `settings.json` 会在下次拉取时被覆盖；
+- 改模型启用、GPU、每卡 worker、兜底、超时、入库、保留天数，都应走 50 中心的服务器编辑抽屉；
+- 改完不一定立即生效：TTS 要等下一次请求/启动，抽屉显示 applied revision 与“待重启”；
+- TTS 卡数固定 1，并发只读 = 各卡 worker 之和，至少保留一个模型；
+- `api_store` 的 `voice` 键只作用于 `/v1/audio/speech`，不影响网关裸 `/api/speak`；但 `/api/tts/gw/*` 透传仍应默认不落语音库。
+
+2026-12-13 实查 71 `/api/config/status`：
+
+```text
+applied_epoch: null
+pending_restart: []
+last_error: ""
+TTL 拉取已开启，但中心当前没有托管 71 的域，生效的是 71 本地 settings
+```
+
+71 当前生效的 TTS 表（单卡 GPU0）：cosyvoice3 4、indextts2 2、breeze-tts 2、
+indextts2-5 1、voxcpm2 2，其余各 1；`tts_fallback = moss-vg`。
+
 ## 五、待办
 
 | 项 | 归属 |
 |---|---|
 | 增加 `/api/tts/gw/*` 透传并纳入租约 | ImageHub |
+| 71 TTS 表改中心抽屉，不直接改本机 settings.json | 运维 |
 | 确认 71 单卡并发与租约宽限 | ImageHub |
 | 改 `tts.gateway_url` 指向中心入口 | VoiceHub（等透传上线） |
 | 重新测渲染 ETA（单卡） | VoiceHub |
