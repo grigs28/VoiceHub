@@ -82,20 +82,10 @@ tts.gateway_url = https://192.168.0.50:8443/api/tts/gw
 
 VoiceHub 现有路径拼接（`/api/speak`、`/api/models`…）完全不用改。
 
-### B. 临时方案：走 71 Agent 代理 5576
+### B. 不使用
 
-```text
-gateway_url = http://192.168.0.71:5578/agent/proxy/5576
-```
-
-- 需要 Agent 令牌；
-- **不经过 TTS 租约**，绕过中心账本；
-- 与 ImageHub `CLAUDE.md` 的「不能经代理直调模型服务端口」冲突；
-- 只适合临时验证，不建议长期使用。
-
-### C. 不使用
-
-把 VoiceHub 迁到 71、或把 5576 开放到 `0.0.0.0`，都不符合现行部署规则。
+Agent 代理 `/agent/proxy/*` 是 ImageHub 的运维内部通道，需要 Agent 令牌、指向 BFF 而不是 TTS API，并绕过 TTS 租约；VoiceHub 不使用。  
+把 VoiceHub 迁到 71、或把 5576 开放到 `0.0.0.0`，同样不符合现行部署规则。
 
 ## 四、迁移到 71 后的额外影响
 
