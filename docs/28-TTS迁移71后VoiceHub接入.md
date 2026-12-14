@@ -93,7 +93,9 @@ VoiceHub `TTSEngine` + 生产克隆音色（NARRATOR）：
 
 ## 五、注意
 
-- 71 单卡 GPU0，同一时间只驻留一个模型；切换有加载时间，空闲后租约释放，下一次约 8 秒冷加载。
+- 71 单卡 GPU0，同一时间只驻留一个模型；切换模型有加载时间。请求结束后中心租约会被释放，BFF 的 `_tts_stop()` 只停 Qwen 托管 worker，**不会卸载 tts_multi 网关里的 breeze/indextts2/cosyvoice worker**；同一模型连续批次会复用 resident，不必然每次冷加载，切模型才会（实测 indextts2 切换后单段约 93s/44s）。
+- 已知风险（Aster 侧待修，不影响本批渲染）：租约释放后中心可能把 GPU 记为空闲，而网关模型仍驻留占用显存，OCR 等域有抢卡可能。正确方向是“网关卸载成功后再 release”或“租约保持到卸载完成”，不是单纯加空闲宽限。
+- VoiceHub 代码默认值仍是 `http://192.168.0.70:5576`（`app.py`、`static/js/app.js`、`static/index.html`），生产由 `/app/data/config.json` 与 `VOICEHUB_TTS_GATEWAY_URL` 覆盖为 `50:8443/api/tts/gw`，不影响运行；属 VoiceHub 侧代码清理项，不是 Aster 的要求。
 - VoiceHub `parallel_workers=8`，qwen 只有 1 个 worker、网关并发 2；按实际模型调整，`docs/27` 的预计时间需重新校准。
 - 当前分段状态（2026-12-14 已重置）：8359 段，`532` 个此前因模型加载失败留下的 `error` 已全部改为 `pending`（未锁定段，同时清除旧 QC 标记），现状 **8357 pending + 2 done**。备份：`/mnt/HDD/voicehub/novels/儒林外史_b9b34e/chunks.json.bak-reset-error-20261214-152152`。重置在无渲染任务时直接原子写回 JSON，未重启容器；重新渲染可覆盖全部未完成段。
 - 文本最长 862 字；qwen 上限 2000、voxcpm2 5000，breeze/indextts2 无此约束。
