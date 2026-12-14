@@ -81,6 +81,14 @@ VoiceHub `TTSEngine` + 生产克隆音色（NARRATOR）：
 | 第 0 段 | qwen3-tts（临时测试） | done，`voicelines/voiceline_0001_narrator.mp3` |
 | 第 1 段 | breeze-tts（恢复后） | done，`voicelines/voiceline_0002_narrator.mp3` |
 
+批量测试（2026-12-14 15:30，6 段 / 4 workers）：
+
+```text
+第 2–5 段   breeze-tts     4 段全部成功，约 36s
+第 19–20 段 indextts2      字典命中；切模型后分别 93s、44s
+总计                        174s，6 成功 / 0 失败
+```
+
 71 上 breeze / indextts2 / cosyvoice3 已可用；文档已把“只有 Qwen”改为“以 `/api/models` 实时为准”。
 
 ## 五、注意
@@ -88,4 +96,4 @@ VoiceHub `TTSEngine` + 生产克隆音色（NARRATOR）：
 - 71 单卡 GPU0，同一时间只驻留一个模型；切换有加载时间，空闲后租约释放，下一次约 8 秒冷加载。
 - VoiceHub `parallel_workers=8`，qwen 只有 1 个 worker、网关并发 2；按实际模型调整，`docs/27` 的预计时间需重新校准。
 - 当前分段状态（2026-12-14 已重置）：8359 段，`532` 个此前因模型加载失败留下的 `error` 已全部改为 `pending`（未锁定段，同时清除旧 QC 标记），现状 **8357 pending + 2 done**。备份：`/mnt/HDD/voicehub/novels/儒林外史_b9b34e/chunks.json.bak-reset-error-20261214-152152`。重置在无渲染任务时直接原子写回 JSON，未重启容器；重新渲染可覆盖全部未完成段。
-- 文本最长 862 字，未超过 qwen 2000 字上限。
+- 文本最长 862 字；qwen 上限 2000、voxcpm2 5000，breeze/indextts2 无此约束。

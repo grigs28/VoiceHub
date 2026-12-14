@@ -4,6 +4,8 @@
 范围：70 ImageHub TTS 网关、70 BFF、50 VoiceHub  
 现象：40 分钟内 `/api/load` 31 次、`/api/unload` 14 次、`/api/drain` 8 次；GPU 显存在 17GB 上下反复分配。
 
+> 历史分析（2026-12-10）。TTS 已于 2026-12-12 迁到 71；VoiceHub 已删除自动 `/api/load`，现行接入见 `28-TTS迁移71后VoiceHub接入.md`。本文保留 70 时期现场记录。
+
 ## 一、结论
 
 1. **VoiceHub 没有自动调用 `/api/unload`。**  
