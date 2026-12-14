@@ -87,5 +87,5 @@ VoiceHub `TTSEngine` + 生产克隆音色（NARRATOR）：
 
 - 71 单卡 GPU0，同一时间只驻留一个模型；切换有加载时间，空闲后租约释放，下一次约 8 秒冷加载。
 - VoiceHub `parallel_workers=8`，qwen 只有 1 个 worker、网关并发 2；按实际模型调整，`docs/27` 的预计时间需重新校准。
-- 当前分段状态：8359 段，532 个 error 是之前模型加载失败留下的；重新渲染前先把 error 重置为 pending。
+- 当前分段状态（2026-12-14 已重置）：8359 段，`532` 个此前因模型加载失败留下的 `error` 已全部改为 `pending`（未锁定段，同时清除旧 QC 标记），现状 **8357 pending + 2 done**。备份：`/mnt/HDD/voicehub/novels/儒林外史_b9b34e/chunks.json.bak-reset-error-20261214-152152`。重置在无渲染任务时直接原子写回 JSON，未重启容器；重新渲染可覆盖全部未完成段。
 - 文本最长 862 字，未超过 qwen 2000 字上限。
