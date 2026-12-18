@@ -1406,8 +1406,6 @@ class ProjectManager:
         Returns:
             dict with 'completed', 'failed', and 'cancelled' keys
         """
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
         results = {"completed": [], "failed": [], "cancelled": 0}
 
         # Filter out empty-text and locked chunks
@@ -1445,40 +1443,35 @@ class ProjectManager:
                 break
             if model != "__default__":
                 print(f"Model group '{model}': {len(group)} chunks")
-            executor = ThreadPoolExecutor(max_workers=max_workers)
-            try:
-                futures = {
-                    executor.submit(self.generate_chunk_audio, idx, qc_enabled, cancel_check): idx
-                    for idx in group
-                }
-                for future in as_completed(futures):
-                    if cancel_check and cancel_check():
-                        cancelled = True
-                        print("[CANCEL] Cancellation requested — stopping parallel generation")
-                        executor.shutdown(wait=False, cancel_futures=True)
-                        break
 
-                    idx = futures[future]
-                    try:
-                        success, msg = future.result()
-                        if success:
-                            results["completed"].append(idx)
-                            print(f"Chunk {idx} completed: {msg}")
-                        elif msg == "cancelled":
-                            print(f"Chunk {idx} cancelled")
-                        else:
-                            results["failed"].append((idx, msg))
-                            print(f"Chunk {idx} failed: {msg}")
-                    except Exception as e:
-                        results["failed"].append((idx, str(e)))
-                        print(f"Chunk {idx} error: {e}")
+            def task(idx):
+                ok, err = self.generate_chunk_audio(idx, qc_enabled, cancel_check)
+                return (idx, bool(ok), err or "")
 
-                    if progress_callback:
-                        progress_callback(len(results["completed"]), len(results["failed"]), total)
-            finally:
-                # 取消时不要在 with 退出处等待在途 TTS；线程是 daemon 化的队列任务，
-                # 它们返回后由 generate_chunk_audio 自行丢弃结果。
-                executor.shutdown(wait=False)
+            def on_result(res):
+                idx, ok, err = res
+                if ok:
+                    results["completed"].append(idx)
+                    print(f"Chunk {idx} completed: {err}")
+                elif err == "cancelled":
+                    # 在途请求被丢弃；最终按 indices 里未完成的数量计入 cancelled
+                    print(f"Chunk {idx} cancelled")
+                else:
+                    results["failed"].append((idx, err))
+                    print(f"Chunk {idx} failed: {err}")
+                if progress_callback and err != "cancelled":
+                    progress_callback(len(results["completed"]),
+                                      len(results["failed"]), total)
+
+            # 滚动队列：取消时主循环 0.2s 内返回，不等在途 TTS 请求；
+            # 在途线程是 daemon，返回后由 generate_chunk_audio 自行丢弃结果。
+            QueueRunner(group, task, concurrency=max_workers).run(
+                cancel_check=cancel_check, on_result=on_result)
+
+            if cancel_check and cancel_check():
+                cancelled = True
+                print("[CANCEL] Cancellation requested — stopping parallel generation")
+                break
 
         # Reset remaining "generating" chunks to "pending"
         if cancelled:
@@ -1486,10 +1479,11 @@ class ProjectManager:
             chunks = self.load_chunks()
             if chunks:
                 for idx in indices:
-                    if idx not in done_indices and 0 <= idx < len(chunks) and chunks[idx].get("status") == "generating":
+                    if (idx not in done_indices and 0 <= idx < len(chunks)
+                            and chunks[idx].get("status") == "generating"):
                         chunks[idx]["status"] = "pending"
-                        results["cancelled"] += 1
                 self.save_chunks(chunks)
+            results["cancelled"] = max(0, total - len(done_indices))
 
         print(f"Parallel generation complete: {len(results['completed'])} succeeded, "
               f"{len(results['failed'])} failed, {results['cancelled']} cancelled")
