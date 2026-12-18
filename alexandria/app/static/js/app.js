@@ -181,14 +181,12 @@
             const workerGroup = document.getElementById('parallel-workers-group');
             const seedHelp = document.getElementById('batch-seed-help');
             if (mode === 'gateway') {
-                workers.max = 8;
                 if (!workers.value || Number(workers.value) < 1) workers.value = 2;
                 workerHelp.textContent = '网关并发请求数：CosyVoice3 可到 worker 数（默认 5），IndexTTS2 2，MOSS 1';
                 if (workerGroup) workerGroup.style.display = '';
                 seedHelp.textContent = '网关模式暂不使用批量种子。';
                 vhLoadTtsModels();
             } else {
-                workers.max = 16;
                 workerHelp.textContent = '并发 TTS 请求数';
                 if (workerGroup) workerGroup.style.display = '';
                 seedHelp.textContent = '相同种子可复现同一音频；留空或 -1 = 每次随机。';
