@@ -491,7 +491,7 @@
 
         window.vhQuickSetParallelWorkers = async function (value) {
             try {
-                const n = Math.max(1, Math.min(parseInt(value, 10) || 1, 16));
+                const n = Math.max(1, parseInt(value, 10) || 1);
                 const cfg = await API.get('/api/config');
                 cfg.tts = cfg.tts || {};
                 cfg.tts.parallel_workers = n;
@@ -883,7 +883,6 @@
             let parallelWorkers = parseInt(document.getElementById('parallel-workers').value) || 2;
             parallelWorkers = Math.max(1, parallelWorkers);
             const ttsMode = document.getElementById('tts-mode').value;
-            parallelWorkers = Math.min(16, parallelWorkers);
             document.getElementById('parallel-workers').value = parallelWorkers;
 
             vhLlmCaptureActive();

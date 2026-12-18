@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.26"
+APP_VERSION = "0.3.27"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1810,7 +1810,7 @@ def _pipeline_audio_stage(chapters_with_script):
     cancelled = False
     try:
         if mode == "external":
-            workers = max(1, min(int(tts_cfg.get("parallel_workers", 2) or 2), 8))
+            workers = max(1, int(tts_cfg.get("parallel_workers", 2) or 2))
             results = project_manager.generate_chunks_parallel(
                 indices, workers, progress_callback, cancel_check=cancel_check)
         else:

@@ -312,7 +312,7 @@
                             </div>
                             <div class="col-md-2" id="parallel-workers-group">
                                 <label class="form-label">Parallel Workers</label>
-                                <input type="number" class="form-control" id="parallel-workers" value="2" min="1" max="16">
+                                <input type="number" class="form-control" id="parallel-workers" value="2" min="1">
                                 <div class="form-text" id="parallel-workers-help">Concurrent TTS requests</div>
                             </div>
                             <div class="col-md-2" id="tts-timeout-group">
@@ -2042,7 +2042,7 @@
             <div class="mb-3">
                 <label class="form-label">并发数</label>
                 <input class="form-control form-control-sm" id="vh-quick-parallel-workers"
-                       type="number" min="1" max="16" value="5"
+                       type="number" min="1" value="5"
                        onchange="vhQuickSetParallelWorkers(this.value)">
                 <div class="form-text">同时影响角色生成和音频渲染；运行中的任务不改变</div>
             </div>
