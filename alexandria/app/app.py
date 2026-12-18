@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.25"
+APP_VERSION = "0.3.26"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -2432,6 +2432,17 @@ async def llm_models(request: LLMProbeRequest):
     return {"models": models}
 
 
+def _gateway_tls_verify():
+    """TTS 网关 TLS 校验，与 TTSEngine 一致：读 VOICEHUB_TTS_GATEWAY_VERIFY。
+
+    空 → True（系统 CA）；false/0/no/off → False；其它值按 CA 文件路径。
+    """
+    v = (os.environ.get("VOICEHUB_TTS_GATEWAY_VERIFY", "") or "").strip()
+    if v.lower() in ("0", "false", "no", "off"):
+        return False
+    return v or True
+
+
 @app.get("/api/tts/models")
 async def tts_gateway_models():
     """从 70:5576 网关读取可用 TTS 模型，供设置页下拉自动填充。"""
@@ -2445,7 +2456,8 @@ async def tts_gateway_models():
 
     def _fetch():
         headers = {"X-Api-Key": key} if key else {}
-        r = requests.get(gw + "/api/models", headers=headers, timeout=10)
+        r = requests.get(gw + "/api/models", headers=headers, timeout=10,
+                         verify=_gateway_tls_verify())
         r.raise_for_status()
         data = r.json()
         models = []
@@ -2483,7 +2495,8 @@ async def tts_gateway_lora(model: str = "voxcpm2"):
         if write_key:
             headers = {"X-LoRA-Key": write_key, "X-Principal": principal}
         r = requests.get(gw + "/api/lora", params={"model": model},
-                         headers=headers, timeout=10)
+                         headers=headers, timeout=10,
+                         verify=_gateway_tls_verify())
         r.raise_for_status()
         return r.json()
 
@@ -2576,7 +2589,8 @@ async def tts_gateway_lora_upload(
             headers=headers,
             data=data,
             files=files,
-            timeout=600)
+            timeout=600,
+            verify=_gateway_tls_verify())
 
     try:
         r = await asyncio.to_thread(_post)
@@ -2603,7 +2617,8 @@ async def tts_gateway_lora_delete(adapter_id: str, model: str = "voxcpm2"):
         headers["X-LoRA-Key"] = write_key
         headers["X-Principal"] = principal
         return requests.delete(gw + "/api/lora/" + adapter_id,
-                               headers=headers, params={"model": model}, timeout=30)
+                               headers=headers, params={"model": model}, timeout=30,
+                               verify=_gateway_tls_verify())
 
     try:
         r = await asyncio.to_thread(_delete)
@@ -2635,7 +2650,8 @@ async def tts_gateway_lora_unload(request: LoraUnloadRequest):
         headers = {"X-LoRA-Key": write_key, "X-Principal": principal}
         return requests.post(gw + "/api/lora/unload",
                              json={"model": request.model, "adapter_id": adapter_id},
-                             headers=headers, timeout=900)
+                             headers=headers, timeout=900,
+                             verify=_gateway_tls_verify())
 
     try:
         r = await asyncio.to_thread(_unload)
