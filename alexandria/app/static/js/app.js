@@ -1760,6 +1760,10 @@
                         ' 试听失败：' + (it.error || '未知错误'), 'error', 6000);
                 }
             });
+            // 重绘前先停掉旧试听，避免旧音频在后台继续播放
+            box.querySelectorAll('audio').forEach(a => {
+                try { a.pause(); } catch (e) { /* ignore */ }
+            });
             box.innerHTML = list.map(it => {
                 const mid = (it && it.model) || '';
                 const label = vhPreviewModelLabel(mid);
@@ -2339,6 +2343,18 @@
 
         document.addEventListener('DOMContentLoaded', function () {
             const el = document.getElementById('voiceEditModal');
+            if (el) {
+                // 抽屉内所有试听播放互斥：任意一条开始播放，暂停其它音频
+                el.addEventListener('play', function (ev) {
+                    const playing = ev.target;
+                    if (!playing || playing.tagName !== 'AUDIO') return;
+                    el.querySelectorAll('audio').forEach(a => {
+                        if (a !== playing && !a.paused) {
+                            try { a.pause(); } catch (e) { /* ignore */ }
+                        }
+                    });
+                }, true);
+            }
             const audition = document.getElementById('ve-audition-audio');
             const auditionBtn = document.getElementById('ve-audition-btn');
             if (audition && auditionBtn) {
