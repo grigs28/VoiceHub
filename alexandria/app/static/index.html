@@ -2736,7 +2736,7 @@ sudo update-ca-certificates</pre>
                                     <i class="fas fa-play me-1"></i>朗读
                                 </button>
                             </div>
-                            <audio id="ve-clone-speak-audio" class="w-100 mt-1 d-none" controls></audio>
+                            <div id="ve-clone-speak-results" class="mt-1 d-none"></div>
                         </div>
                     </div>
                     <audio id="ve-audition-audio" class="d-none"></audio>
@@ -2752,7 +2752,7 @@ sudo update-ca-certificates</pre>
                     </div>
                     <div class="mt-2" id="ve-preview-box" style="display:none;">
                         <label class="form-label vh-voice-label-white">试听结果</label>
-                        <audio id="ve-preview-audio" controls class="w-100"></audio>
+                        <div id="ve-design-preview-results"></div>
                         <div class="vh-voice-help" id="ve-preview-note">保存后用这个试听作为克隆参考；关闭抽屉会丢弃。</div>
                     </div>
                     <div class="mt-2" id="ve-lora-group">

@@ -164,6 +164,7 @@ class TTSEngine:
         # 网关并发：同时最多发起多少个 /api/speak 请求（不超过目标模型 worker 数）
         self._parallel_workers = max(1, int(tts_config.get("parallel_workers", 1) or 1))
         self._gateway_voice_lock = threading.Lock()
+        self._gateway_voice_locks = {}
 
         # Language setting (passed to Qwen3-TTS)
         self._language = tts_config.get("language", "English")
@@ -1075,6 +1076,15 @@ class TTSEngine:
             return "chinese"
         return lang
 
+    def _gateway_voice_key_lock(self, key):
+        """按 key 取独立锁：不同模型/音色可并发注册，同一 key 仍只注册一次。"""
+        with self._gateway_voice_lock:
+            lock = self._gateway_voice_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._gateway_voice_locks[key] = lock
+            return lock
+
     def _gateway_register_clone(self, speaker, voice_data, model=None):
         ref = self._imagehub_ref_path(voice_data.get("ref_audio"))
         ref_text = (voice_data.get("ref_text") or "").strip()
@@ -1089,7 +1099,7 @@ class TTSEngine:
         # 同一参考音在不同模型下要分别注册，voice_id 不能跨模型复用
         text_digest = hashlib.sha256(ref_text.encode("utf-8")).hexdigest()[:16]
         key = f"clone:{target}:{hashlib.sha256(raw).hexdigest()}:{text_digest}"
-        with self._gateway_voice_lock:
+        with self._gateway_voice_key_lock(key):
             cached = self._gateway_voice_ids.get(key)
             if cached:
                 return cached
@@ -1192,7 +1202,7 @@ class TTSEngine:
     def _gateway_register_design(self, speaker, voice_data, model=None):
         target = (model or self._gateway_model).strip() or self._gateway_model
         key = "design:" + target + ":" + speaker + ":" + (voice_data.get("description") or "")
-        with self._gateway_voice_lock:
+        with self._gateway_voice_key_lock(key):
             cached = self._gateway_voice_ids.get(key)
             if cached:
                 return cached
@@ -1350,10 +1360,14 @@ class TTSEngine:
         if r.status_code != 200:
             raise RuntimeError(f"网关试听合成失败: {r.status_code} {r.text[:300]}")
         import time
+        import uuid
         previews_dir = os.path.join(
             os.path.dirname(os.path.dirname(__file__)), "designed_voices", "previews")
         os.makedirs(previews_dir, exist_ok=True)
-        path = os.path.join(previews_dir, f"preview_{int(time.time() * 1000)}.wav")
+        # 并发设计试听时避免同一毫秒文件名冲突
+        path = os.path.join(
+            previews_dir,
+            f"preview_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}.wav")
         with open(path, "wb") as f:
             f.write(r.content)
         try:
@@ -1464,16 +1478,34 @@ class TTSEngine:
         segments = []
         temps = []
         try:
-            for i, mid in enumerate(models):
+            from concurrent.futures import ThreadPoolExecutor
+
+            def synth(model_index):
+                i, mid = model_index
                 tmp = f"{output_path}.model{i}.wav"
-                temps.append(tmp)
                 mid_text = (tts_texts.get(mid) if isinstance(tts_texts, dict)
                             else None)
-                ok = self.generate_voice(
-                    text, instruct_text, speaker, voice_config, tmp,
-                    model=mid, tts_text=mid_text,
-                    models=[mid], tts_texts=None)
-                if not ok or not os.path.exists(tmp):
+                try:
+                    ok = self.generate_voice(
+                        text, instruct_text, speaker, voice_config, tmp,
+                        model=mid, tts_text=mid_text,
+                        models=[mid], tts_texts=None)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"Multi-model: '{speaker}' model '{mid}' failed: {exc}")
+                    return (i, mid, tmp, False)
+                return (i, mid, tmp, bool(ok and os.path.exists(tmp)))
+
+            jobs = list(enumerate(models))
+            if len(jobs) > 1:
+                with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+                    outcomes = list(pool.map(synth, jobs))
+            else:
+                outcomes = [synth(j) for j in jobs]
+
+            # 按勾选顺序混音：第一个模型是主模型，后续模型加延迟/增益
+            for i, mid, tmp, ok in outcomes:
+                temps.append(tmp)
+                if not ok:
                     print(f"Multi-model: '{speaker}' model '{mid}' failed, skipping")
                     continue
                 seg = AudioSegment.from_file(tmp)

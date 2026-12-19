@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.29"
+APP_VERSION = "0.3.30"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4443,6 +4443,7 @@ class VoiceDesignPreviewRequest(BaseModel):
     description: str = ""
     sample_text: str = ""
     model: Optional[str] = None
+    models: Optional[List[str]] = None
 
 
 class VoiceDesignDiscardRequest(BaseModel):
@@ -4462,7 +4463,7 @@ class VoiceClonePreviewRequest(BaseModel):
 
 @app.post("/api/voice_design_preview")
 async def voice_design_preview(request: VoiceDesignPreviewRequest):
-    """只生成设计音色试听副本，不写 voice_config；保存由前端完成。"""
+    """只生成设计音色试听副本，不写 voice_config；多选模型时并发、每个模型单独试听。"""
     description = (request.description or "").strip()
     sample_text = (request.sample_text or "").strip()[:500]
     if not description:
@@ -4476,37 +4477,70 @@ async def voice_design_preview(request: VoiceDesignPreviewRequest):
     engine = project_manager.get_engine()
     if not engine:
         raise HTTPException(status_code=503, detail="TTS 引擎未就绪")
-    model = (request.model or "").strip() or None
-    try:
-        wav_path, sample_rate = await asyncio.to_thread(
-            engine.generate_voice_design,
-            description, sample_text, None, -1, model)
-    except Exception as e:  # noqa: BLE001
-        logger.error("voice design preview failed: %s", e)
-        raise HTTPException(status_code=500, detail=f"生成试听失败：{e}")
+    raw_models = [str(m).strip() for m in (request.models or []) if str(m).strip()]
+    if not raw_models:
+        raw_models = [((request.model or "").strip() or None)]
+    models = list(dict.fromkeys(raw_models))
     safe = (_sanitize_name(request.name or "voice") or "voice")[:40]
-    filename = f"preview_{safe}_{int(time.time() * 1000)}.wav"
-    dest = _safe_join(DESIGNED_VOICES_DIR, filename)
-    try:
-        shutil.copy2(wav_path, dest)
-    except OSError as e:
-        raise HTTPException(status_code=500, detail=f"保存试听失败：{e}")
-    try:
-        src = os.path.realpath(wav_path)
-        previews_dir = os.path.realpath(os.path.join(DESIGNED_VOICES_DIR, "previews"))
-        if src.startswith(previews_dir + os.sep) and os.path.isfile(src):
-            os.remove(src)
-    except OSError:
-        pass
-    _log_event("voice_config", f"生成设计音色试听：{request.name or 'voice'}（{filename}）")
+    stamp = int(time.time() * 1000)
+
+    def synth_one(mid):
+        mid_safe = (re.sub(r"[^A-Za-z0-9._-]+", "_", str(mid or "default"))[:32]
+                    or "model")
+        try:
+            wav_path, sample_rate = engine.generate_voice_design(
+                description, sample_text, None, -1, mid)
+        except Exception as e:  # noqa: BLE001
+            logger.error("voice design preview failed (%s): %s", mid, e)
+            return {"model": mid or "", "ok": False,
+                    "error": f"生成试听失败：{e}"}
+        filename = f"preview_{safe}_{stamp}_{mid_safe}.wav"
+        dest = _safe_join(DESIGNED_VOICES_DIR, filename)
+        try:
+            shutil.copy2(wav_path, dest)
+        except OSError as e:
+            return {"model": mid or "", "ok": False,
+                    "error": f"保存试听失败：{e}"}
+        try:
+            src = os.path.realpath(wav_path)
+            previews_dir = os.path.realpath(
+                os.path.join(DESIGNED_VOICES_DIR, "previews"))
+            if src.startswith(previews_dir + os.sep) and os.path.isfile(src):
+                os.remove(src)
+        except OSError:
+            pass
+        return {
+            "model": mid or "",
+            "ok": True,
+            "audio_path": f"designed_voices/{filename}",
+            "audio_url": f"/designed_voices/{filename}",
+            "sample_rate": sample_rate,
+        }
+
+    if len(models) > 1 and getattr(engine, "mode", "") == "gateway":
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(models)) as pool:
+            items = list(pool.map(synth_one, models))
+    else:
+        items = [synth_one(m) for m in models]
+    first = next((it for it in items if it.get("ok")), None)
+    if first is None:
+        raise HTTPException(
+            status_code=500,
+            detail=(items[0].get("error") if items else "生成试听失败"))
+    _log_event("voice_config",
+               f"生成设计音色试听：{request.name or 'voice'}"
+               f"（{' + '.join(str(it.get('model') or '默认') for it in items)}）")
     return {
         "status": "ok",
-        "audio_path": f"designed_voices/{filename}",
-        "audio_url": f"/designed_voices/{filename}",
+        "audio_path": first["audio_path"],
+        "audio_url": first["audio_url"],
         "ref_text": sample_text,
         "description": description,
-        "sample_rate": sample_rate,
-        "model": model or "",
+        "sample_rate": first.get("sample_rate") or 0,
+        "model": first.get("model") or "",
+        "models": [it.get("model") for it in items if it.get("model")],
+        "items": items,
     }
 
 
@@ -4566,20 +4600,7 @@ async def voice_clone_preview(request: VoiceClonePreviewRequest):
     target_model = models[0] if models else default_model
     safe = (_sanitize_name(request.name or "voice") or "voice")[:40]
     speaker = f"__preview__{safe}"
-    voice_data = {
-        "type": "clone",
-        "ref_audio": ref_audio,
-        "ref_text": ref_text,
-        "seed": "-1",
-        "character_style": "",
-        "models": models if len(models) > 1 else [],
-    }
-    if len(models) > 1:
-        voice_data["model_delay_ms"] = request.model_delay_ms
-        voice_data["model_gain_db"] = request.model_gain_db
-    voice_config = {speaker: voice_data}
-    filename = f"speak_preview_{safe}_{int(time.time() * 1000)}.wav"
-    dest = _safe_join(DESIGNED_VOICES_DIR, filename)
+    stamp = int(time.time() * 1000)
     tts_texts = {}
     for mid in models:
         try:
@@ -4589,26 +4610,61 @@ async def voice_clone_preview(request: VoiceClonePreviewRequest):
                 tts_texts[mid] = pron.get("tts_text")
         except Exception as e:  # noqa: BLE001
             logger.warning("clone preview pronunciation skipped (%s): %s", mid, e)
-    try:
-        ok = await asyncio.to_thread(
-            engine.generate_voice, text, "", speaker, voice_config, dest,
-            model=target_model, tts_text=tts_texts.get(target_model),
-            models=models, tts_texts=tts_texts or None)
-    except Exception as e:  # noqa: BLE001
-        logger.error("clone preview failed: %s", e)
-        raise HTTPException(status_code=500, detail=f"试听合成失败：{e}")
-    if not ok or not os.path.isfile(dest):
-        raise HTTPException(status_code=500, detail="试听合成失败")
+
+    def synth_one(mid):
+        mid_safe = (re.sub(r"[^A-Za-z0-9._-]+", "_", str(mid or "default"))[:32]
+                    or "model")
+        voice_data = {
+            "type": "clone",
+            "ref_audio": ref_audio,
+            "ref_text": ref_text,
+            "seed": "-1",
+            "character_style": "",
+            "models": [],
+        }
+        voice_config = {speaker: voice_data}
+        filename = f"speak_preview_{safe}_{stamp}_{mid_safe}.wav"
+        dest = _safe_join(DESIGNED_VOICES_DIR, filename)
+        try:
+            ok = engine.generate_voice(
+                text, "", speaker, voice_config, dest,
+                model=mid, tts_text=tts_texts.get(mid),
+                models=[mid], tts_texts=None)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("clone preview failed (%s): %s", mid, e)
+            return {"model": mid or "", "ok": False,
+                    "error": f"试听合成失败：{e}"}
+        if not ok or not os.path.isfile(dest):
+            return {"model": mid or "", "ok": False, "error": "试听合成失败"}
+        return {
+            "model": mid or "",
+            "ok": True,
+            "audio_path": f"designed_voices/{filename}",
+            "audio_url": f"/designed_voices/{filename}",
+        }
+
+    if len(models) > 1 and getattr(engine, "mode", "") == "gateway":
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(models)) as pool:
+            items = list(pool.map(synth_one, models))
+    else:
+        items = [synth_one(m) for m in models]
+    first = next((it for it in items if it.get("ok")), None)
+    if first is None:
+        raise HTTPException(
+            status_code=500,
+            detail=(items[0].get("error") if items else "试听合成失败"))
     _log_event("voice_config",
-               f"克隆音色试听：{request.name or 'voice'}（{filename}，模型 "
-               f"{' + '.join(models) if models else '默认'}）")
+               f"克隆音色试听：{request.name or 'voice'}"
+               f"（模型 {' + '.join(models)}，每个模型单独试听）")
     return {
         "status": "ok",
-        "audio_path": f"designed_voices/{filename}",
-        "audio_url": f"/designed_voices/{filename}",
+        "audio_path": first["audio_path"],
+        "audio_url": first["audio_url"],
         "model": target_model,
         "models": models,
         "text": text,
+        "items": items,
     }
 
 

@@ -1672,9 +1672,10 @@
 
         let VH_EDIT_VOICE_CFG = {};
         let VH_EDIT_PREVIEW_PATH = '';
+        let VH_EDIT_PREVIEW_PATHS = [];
         let VH_EDIT_PREVIEW_TEXT = '';
         let VH_EDIT_PREVIEW_SAVED = false;
-        let VH_EDIT_SPEAK_PATH = '';
+        let VH_EDIT_SPEAK_PATHS = [];
         let VH_EDIT_MODEL_ORDER = [];
 
         function vhVoiceEditTypeChange(initialModels) {
@@ -1717,6 +1718,77 @@
             });
         }
 
+        function vhDiscardPreviewPaths(paths, keepPath) {
+            (paths || []).forEach(p => {
+                if (!p || p === keepPath) return;
+                API.post('/api/voice_design_preview/discard', {audio_path: p}).catch(() => {});
+            });
+        }
+
+        function vhDiscardSpeakPreviews() {
+            const paths = VH_EDIT_SPEAK_PATHS.slice();
+            VH_EDIT_SPEAK_PATHS = [];
+            vhDiscardPreviewPaths(paths, '');
+        }
+
+        function vhPreviewModelLabel(mid) {
+            if (!mid) return '默认模型';
+            try {
+                const lbl = (typeof vhChunkModelLabel === 'function')
+                    ? vhChunkModelLabel(mid) : mid;
+                return (lbl && lbl !== mid) ? (lbl + '（' + mid + '）') : mid;
+            } catch (e) {
+                return mid;
+            }
+        }
+
+        function vhRenderModelPreviews(containerId, items, opts) {
+            const box = document.getElementById(containerId);
+            const options = opts || {};
+            if (!box) return [];
+            const list = items || [];
+            box.classList.remove('d-none');
+            if (!list.length) {
+                box.innerHTML = '<div class="small text-danger">' +
+                    escapeHtml(options.emptyText || '试听生成失败') + '</div>';
+                return [];
+            }
+            box.innerHTML = list.map(it => {
+                const mid = (it && it.model) || '';
+                const label = vhPreviewModelLabel(mid);
+                if (!it || !it.ok) {
+                    return '<div class="mb-1 small text-danger">' +
+                        escapeHtml(label) + '：' +
+                        escapeHtml((it && it.error) || '失败') + '</div>';
+                }
+                return '<div class="mb-2 vh-preview-item" data-model="' +
+                    escapeHtml(mid) + '" data-audio-path="' +
+                    escapeHtml(it.audio_path || '') + '">' +
+                    '<label class="form-check d-flex align-items-center gap-2 mb-1">' +
+                    '<input type="checkbox" class="form-check-input vh-preview-model-check" value="' +
+                    escapeHtml(mid) + '" checked>' +
+                    '<span class="small fw-semibold">' + escapeHtml(label) + '</span></label>' +
+                    '<audio controls class="w-100" src="' +
+                    escapeHtml(it.audio_url || '') + '?t=' + Date.now() +
+                    '"></audio></div>';
+            }).join('');
+            if (options.autoplayFirst) {
+                const firstAudio = box.querySelector('audio');
+                if (firstAudio) firstAudio.play().catch(() => {});
+            }
+            return list.map(it => (it && it.ok && it.audio_path) || '')
+                .filter(Boolean);
+        }
+
+        function vhPreviewCheckedModels(containerId) {
+            const box = document.getElementById(containerId);
+            if (!box) return null;
+            const checks = Array.from(
+                box.querySelectorAll('input.vh-preview-model-check'));
+            if (!checks.length) return null;
+            return checks.filter(c => c.checked).map(c => c.value);
+        }
+
         function vhOpenVoiceEdit(name) {
             const entry = VH_VOICES.find(v => v.name === name);
             if (!entry) {
@@ -1725,29 +1797,25 @@
             }
             const cfg = entry.config || {};
             VH_EDIT_VOICE_CFG = Object.assign({}, cfg);
-            if (VH_EDIT_PREVIEW_PATH && !VH_EDIT_PREVIEW_SAVED) {
-                vhDiscardVoicePreview();
-            } else {
-                VH_EDIT_PREVIEW_PATH = '';
+            const previewKeep = VH_EDIT_PREVIEW_SAVED ? VH_EDIT_PREVIEW_PATH : '';
+            const oldPreviewPaths = VH_EDIT_PREVIEW_PATHS.slice();
+            if (VH_EDIT_PREVIEW_PATH && !oldPreviewPaths.includes(VH_EDIT_PREVIEW_PATH)) {
+                oldPreviewPaths.push(VH_EDIT_PREVIEW_PATH);
             }
+            vhDiscardPreviewPaths(oldPreviewPaths, previewKeep);
+            VH_EDIT_PREVIEW_PATH = '';
+            VH_EDIT_PREVIEW_PATHS = [];
             VH_EDIT_PREVIEW_TEXT = '';
             VH_EDIT_PREVIEW_SAVED = false;
             const previewBox = document.getElementById('ve-preview-box');
             if (previewBox) previewBox.style.display = 'none';
-            const previewAudio = document.getElementById('ve-preview-audio');
-            if (previewAudio) { previewAudio.pause(); previewAudio.removeAttribute('src'); }
-            if (VH_EDIT_SPEAK_PATH) {
-                const oldSpeak = VH_EDIT_SPEAK_PATH;
-                VH_EDIT_SPEAK_PATH = '';
-                API.post('/api/voice_design_preview/discard',
-                    {audio_path: oldSpeak}).catch(() => {});
-            }
-            const speakAudioEl = document.getElementById('ve-clone-speak-audio');
-            if (speakAudioEl) {
-                speakAudioEl.pause();
-                speakAudioEl.removeAttribute('src');
-                speakAudioEl.load();
-                speakAudioEl.classList.add('d-none');
+            const designPreviewBox = document.getElementById('ve-design-preview-results');
+            if (designPreviewBox) designPreviewBox.innerHTML = '';
+            vhDiscardSpeakPreviews();
+            const speakResultsEl = document.getElementById('ve-clone-speak-results');
+            if (speakResultsEl) {
+                speakResultsEl.innerHTML = '';
+                speakResultsEl.classList.add('d-none');
             }
             const speakButtonEl = document.getElementById('ve-clone-speak-btn');
             if (speakButtonEl) {
@@ -1869,12 +1937,24 @@
                 character_style: document.getElementById('ve-style').value.trim(),
                 seed: String(VH_EDIT_VOICE_CFG.seed ?? '-1')
             });
-            const selectedModels = vhVoiceModelSelected();
+            let selectedModels = vhVoiceModelSelected();
             const followGlobal = vhVoiceModelInputs()
                 .some(el => el.checked && !el.value);
             if (!selectedModels.length && !followGlobal) {
                 showToast('请至少选择一个 TTS 模型', 'warning');
                 return;
+            }
+            // 按试听结果里的勾选过滤要保存的模型（未勾选的不保存到角色）
+            const previewContainerId = type === 'clone'
+                ? 've-clone-speak-results' : 've-design-preview-results';
+            const previewChecked = vhPreviewCheckedModels(previewContainerId);
+            if (previewChecked !== null && selectedModels.length) {
+                const keepModels = new Set(previewChecked);
+                selectedModels = selectedModels.filter(m => keepModels.has(m));
+                if (!selectedModels.length) {
+                    showToast('请至少勾选一个要保存的模型', 'warning');
+                    return;
+                }
             }
             cfg.model = followGlobal ? '' : selectedModels[0];
             cfg.models = (!followGlobal && selectedModels.length > 1)
@@ -1918,8 +1998,24 @@
             const designSampleEl = document.getElementById('ve-design-sample');
             cfg.design_sample_text = designSampleEl ? designSampleEl.value.trim() : '';
             if (type === 'design' && VH_EDIT_PREVIEW_PATH) {
+                let chosenPreview = '';
+                const previewBoxEl = document.getElementById('ve-design-preview-results');
+                const previewRows = previewBoxEl
+                    ? Array.from(previewBoxEl.querySelectorAll('.vh-preview-item'))
+                    : [];
+                for (const mid of selectedModels) {
+                    const row = previewRows.find(r =>
+                        (r.dataset.model || '') === mid &&
+                        (r.dataset.audioPath || ''));
+                    if (row) {
+                        chosenPreview = row.dataset.audioPath;
+                        break;
+                    }
+                }
+                if (!chosenPreview) chosenPreview = VH_EDIT_PREVIEW_PATH;
+                VH_EDIT_PREVIEW_PATH = chosenPreview;
                 cfg.type = 'clone';
-                cfg.ref_audio = VH_EDIT_PREVIEW_PATH;
+                cfg.ref_audio = chosenPreview;
                 cfg.ref_text = (document.getElementById('ve-ref-text').value.trim() ||
                     VH_EDIT_PREVIEW_TEXT);
                 for (const mid of selectedModels) {
@@ -2057,12 +2153,20 @@
         }
 
         async function vhDiscardVoicePreview() {
-            const path = VH_EDIT_PREVIEW_PATH;
+            const keep = VH_EDIT_PREVIEW_SAVED ? VH_EDIT_PREVIEW_PATH : '';
+            const paths = VH_EDIT_PREVIEW_PATHS.slice();
+            if (VH_EDIT_PREVIEW_PATH && !paths.includes(VH_EDIT_PREVIEW_PATH)) {
+                paths.push(VH_EDIT_PREVIEW_PATH);
+            }
+            VH_EDIT_PREVIEW_PATHS = [];
             VH_EDIT_PREVIEW_PATH = '';
-            if (!path) return;
-            try {
-                await API.post('/api/voice_design_preview/discard', {audio_path: path});
-            } catch (e) { /* ignore */ }
+            for (const p of paths) {
+                if (!p || p === keep) continue;
+                try {
+                    await API.post('/api/voice_design_preview/discard',
+                        {audio_path: p});
+                } catch (e) { /* ignore */ }
+            }
         }
 
         async function vhRegenerateVoice() {
@@ -2093,29 +2197,42 @@
                 btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>生成中…';
             }
             try {
+                const selected = (typeof vhVoiceModelSelected === 'function')
+                    ? vhVoiceModelSelected().filter(Boolean) : [];
+                const modelsToUse = selected.length
+                    ? selected
+                    : (() => {
+                        const m = vhVoicePreviewModel();
+                        return m ? [m] : [];
+                    })();
                 const r = await API.post('/api/voice_design_preview', {
                     name,
                     description,
                     sample_text: sampleText,
-                    model: vhVoicePreviewModel()
+                    model: modelsToUse[0] || vhVoicePreviewModel(),
+                    models: modelsToUse
                 });
                 await vhDiscardVoicePreview();
-                VH_EDIT_PREVIEW_PATH = r.audio_path || '';
+                const items = (r.items && r.items.length)
+                    ? r.items
+                    : [{model: r.model || modelsToUse[0] || '', ok: !!r.audio_path,
+                        audio_path: r.audio_path || '', audio_url: r.audio_url || '',
+                        error: r.audio_path ? '' : '生成试听失败'}];
+                VH_EDIT_PREVIEW_PATHS = vhRenderModelPreviews(
+                    've-design-preview-results', items, {autoplayFirst: true});
+                const firstOk = items.find(it => it && it.ok && it.audio_path);
+                VH_EDIT_PREVIEW_PATH = (firstOk && firstOk.audio_path) ||
+                    r.audio_path || '';
                 VH_EDIT_PREVIEW_TEXT = r.ref_text || sampleText;
                 VH_EDIT_PREVIEW_SAVED = false;
                 const refEl = document.getElementById('ve-ref-audio');
                 const textEl = document.getElementById('ve-ref-text');
-                if (refEl) refEl.value = r.audio_path || '';
+                if (refEl) refEl.value = VH_EDIT_PREVIEW_PATH;
                 if (textEl) textEl.value = r.ref_text || sampleText;
                 if (descEl && r.description) descEl.value = r.description;
                 const box = document.getElementById('ve-preview-box');
-                const audio = document.getElementById('ve-preview-audio');
                 if (box) box.style.display = '';
-                if (audio) {
-                    audio.src = (r.audio_url || '') + '?t=' + Date.now();
-                    audio.play().catch(() => {});
-                }
-                showToast('试听已生成；点保存才会替换当前音色', 'success', 6000);
+                showToast('试听已生成（每个模型单独试听）；点保存才会替换当前音色', 'success', 6000);
             } catch (e) {
                 showToast('生成试听失败：' + (e.message || String(e)), 'error');
             } finally {
@@ -2128,13 +2245,9 @@
 
         window.vhSpeakClonePreview = async function () {
             const btn = document.getElementById('ve-clone-speak-btn');
-            const audio = document.getElementById('ve-clone-speak-audio');
+            const resultsEl = document.getElementById('ve-clone-speak-results');
             const textEl = document.getElementById('ve-clone-sample');
-            if (!audio || !textEl) return;
-            if (!audio.paused) {
-                audio.pause();
-                return;
-            }
+            if (!resultsEl || !textEl) return;
             const text = textEl.value.trim();
             if (!text) {
                 showToast('请输入试听文本', 'warning');
@@ -2154,12 +2267,6 @@
             }
             const model = vhVoiceModelPrimary();
             const models = vhVoiceModelSelected();
-            const delayEl = document.getElementById('ve-model-delay');
-            const gainEl = document.getElementById('ve-model-gain');
-            let previewDelay = parseInt(delayEl ? delayEl.value : '100', 10);
-            if (!Number.isFinite(previewDelay)) previewDelay = 100;
-            let previewGain = parseFloat(gainEl ? gainEl.value : '-1.5');
-            if (!Number.isFinite(previewGain)) previewGain = -1.5;
             const idle = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.disabled = true;
@@ -2167,20 +2274,17 @@
             }
             try {
                 const r = await API.post('/api/voice_clone_preview', {
-                    name, text, ref_audio: refAudio, ref_text: refText, model,
-                    models, model_delay_ms: previewDelay,
-                    model_gain_db: previewGain
+                    name, text, ref_audio: refAudio, ref_text: refText,
+                    model, models
                 });
-                if (VH_EDIT_SPEAK_PATH) {
-                    const old = VH_EDIT_SPEAK_PATH;
-                    VH_EDIT_SPEAK_PATH = '';
-                    API.post('/api/voice_design_preview/discard',
-                        {audio_path: old}).catch(() => {});
-                }
-                VH_EDIT_SPEAK_PATH = r.audio_path || '';
-                audio.classList.remove('d-none');
-                audio.src = (r.audio_url || '') + '?t=' + Date.now();
-                audio.play().catch(() => {});
+                vhDiscardSpeakPreviews();
+                const items = (r.items && r.items.length)
+                    ? r.items
+                    : [{model: r.model || model || '', ok: !!r.audio_path,
+                        audio_path: r.audio_path || '', audio_url: r.audio_url || '',
+                        error: r.audio_path ? '' : '试听合成失败'}];
+                VH_EDIT_SPEAK_PATHS = vhRenderModelPreviews(
+                    've-clone-speak-results', items, {autoplayFirst: true});
             } catch (e) {
                 showToast('试听合成失败：' + (e.message || String(e)), 'error');
             } finally {
@@ -2205,38 +2309,26 @@
                 audition.addEventListener('pause', () => setState(false));
                 audition.addEventListener('ended', () => setState(false));
             }
-            const speakAudio = document.getElementById('ve-clone-speak-audio');
             const speakBtn = document.getElementById('ve-clone-speak-btn');
-            if (speakAudio && speakBtn) {
-                const setSpeakState = playing => {
-                    speakBtn.innerHTML = playing
-                        ? '<i class="fas fa-stop me-1"></i>停止'
-                        : '<i class="fas fa-play me-1"></i>朗读';
-                };
-                speakAudio.addEventListener('play', () => setSpeakState(true));
-                speakAudio.addEventListener('pause', () => setSpeakState(false));
-                speakAudio.addEventListener('ended', () => setSpeakState(false));
+            if (speakBtn) {
+                speakBtn.innerHTML = '<i class="fas fa-play me-1"></i>朗读';
             }
             if (!el) return;
             el.addEventListener('hidden.bs.offcanvas', function () {
-                if (VH_EDIT_PREVIEW_PATH && !VH_EDIT_PREVIEW_SAVED) {
-                    const path = VH_EDIT_PREVIEW_PATH;
-                    VH_EDIT_PREVIEW_PATH = '';
-                    API.post('/api/voice_design_preview/discard',
-                        {audio_path: path}).catch(() => {});
-                } else {
-                    VH_EDIT_PREVIEW_PATH = '';
+                const keep = VH_EDIT_PREVIEW_SAVED ? VH_EDIT_PREVIEW_PATH : '';
+                const previewPaths = VH_EDIT_PREVIEW_PATHS.slice();
+                if (VH_EDIT_PREVIEW_PATH && !previewPaths.includes(VH_EDIT_PREVIEW_PATH)) {
+                    previewPaths.push(VH_EDIT_PREVIEW_PATH);
                 }
+                vhDiscardPreviewPaths(previewPaths, keep);
+                VH_EDIT_PREVIEW_PATH = '';
+                VH_EDIT_PREVIEW_PATHS = [];
                 VH_EDIT_PREVIEW_TEXT = '';
                 VH_EDIT_PREVIEW_SAVED = false;
                 const box = document.getElementById('ve-preview-box');
                 if (box) box.style.display = 'none';
-                const audio = document.getElementById('ve-preview-audio');
-                if (audio) {
-                    audio.pause();
-                    audio.removeAttribute('src');
-                    audio.load();
-                }
+                const designResults = document.getElementById('ve-design-preview-results');
+                if (designResults) designResults.innerHTML = '';
                 const auditionAudio = document.getElementById('ve-audition-audio');
                 if (auditionAudio) {
                     auditionAudio.pause();
@@ -2247,18 +2339,11 @@
                 if (auditionButton) {
                     auditionButton.innerHTML = '<i class="fas fa-play me-1"></i>试听';
                 }
-                if (VH_EDIT_SPEAK_PATH) {
-                    const speakPath = VH_EDIT_SPEAK_PATH;
-                    VH_EDIT_SPEAK_PATH = '';
-                    API.post('/api/voice_design_preview/discard',
-                        {audio_path: speakPath}).catch(() => {});
-                }
-                const speakAudio = document.getElementById('ve-clone-speak-audio');
-                if (speakAudio) {
-                    speakAudio.pause();
-                    speakAudio.removeAttribute('src');
-                    speakAudio.load();
-                    speakAudio.classList.add('d-none');
+                vhDiscardSpeakPreviews();
+                const speakResults = document.getElementById('ve-clone-speak-results');
+                if (speakResults) {
+                    speakResults.innerHTML = '';
+                    speakResults.classList.add('d-none');
                 }
                 const speakButton = document.getElementById('ve-clone-speak-btn');
                 if (speakButton) {
@@ -2804,7 +2889,12 @@
             voxcpm2: 'VoxCPM2',
             cosyvoice3: 'CosyVoice3 0.5B',
             indextts2: 'IndexTTS2 1.5B',
+            'indextts2-5': 'IndexTTS-2.5',
+            'breeze-tts': 'Breeze TTS 2',
+            'fish-s2-pro': 'Fish Audio S2 Pro',
+            'gpt-sovits': 'GPT-SoVITS V5',
             moss: 'MOSS-TTS 1.7B',
+            'moss-vg': 'MOSS-VG',
             moss15: 'MOSS-TTS v1.5 4B',
             'moss15-q8': 'MOSS-TTS v1.5 Q8',
             'moss15-q6': 'MOSS-TTS v1.5 Q6',
