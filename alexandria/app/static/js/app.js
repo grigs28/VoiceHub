@@ -1751,8 +1751,15 @@
             if (!list.length) {
                 box.innerHTML = '<div class="small text-danger">' +
                     escapeHtml(options.emptyText || '试听生成失败') + '</div>';
+                showToast(options.emptyText || '试听生成失败', 'error', 6000);
                 return [];
             }
+            list.forEach(it => {
+                if (it && it.ok === false) {
+                    showToast('模型 ' + vhPreviewModelLabel(it.model || '') +
+                        ' 试听失败：' + (it.error || '未知错误'), 'error', 6000);
+                }
+            });
             box.innerHTML = list.map(it => {
                 const mid = (it && it.model) || '';
                 const label = vhPreviewModelLabel(mid);
@@ -2312,7 +2319,13 @@
                 if (descEl && r.description) descEl.value = r.description;
                 const box = document.getElementById('ve-preview-box');
                 if (box) box.style.display = '';
-                showToast('试听已生成（每个模型单独试听）；点保存才会替换当前音色', 'success', 6000);
+                const failedCount = items.filter(it => it && it.ok === false).length;
+                if (failedCount) {
+                    showToast('部分模型试听失败（' + failedCount + ' 个），成功 ' +
+                        (items.length - failedCount) + ' 个', 'warning', 6000);
+                } else {
+                    showToast('试听已生成（每个模型单独试听）；点保存才会替换当前音色', 'success', 6000);
+                }
             } catch (e) {
                 showToast('生成试听失败：' + (e.message || String(e)), 'error');
             } finally {
