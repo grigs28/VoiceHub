@@ -2169,7 +2169,70 @@
             }
         }
 
+        async function vhRunClonePreview(btn) {
+            const resultsEl = document.getElementById('ve-clone-speak-results');
+            const textEl = document.getElementById('ve-clone-sample');
+            if (!resultsEl || !textEl) return false;
+            const text = textEl.value.trim();
+            if (!text) {
+                showToast('请输入试听文本', 'warning');
+                textEl.focus();
+                return false;
+            }
+            const name = document.getElementById('ve-name').value;
+            const refAudio = (document.getElementById('ve-ref-audio')?.value || '').trim();
+            const refText = (document.getElementById('ve-ref-text')?.value || '').trim();
+            if (!refAudio) {
+                showToast('请先选择参考音频', 'warning');
+                return false;
+            }
+            if (!refText) {
+                showToast('请先填写参考文本', 'warning');
+                return false;
+            }
+            const model = vhVoiceModelPrimary();
+            const models = vhVoiceModelSelected();
+            const idle = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>合成中…';
+            }
+            try {
+                const r = await API.post('/api/voice_clone_preview', {
+                    name, text, ref_audio: refAudio, ref_text: refText,
+                    model, models
+                });
+                vhDiscardSpeakPreviews();
+                const items = (r.items && r.items.length)
+                    ? r.items
+                    : [{model: r.model || model || '', ok: !!r.audio_path,
+                        audio_path: r.audio_path || '', audio_url: r.audio_url || '',
+                        error: r.audio_path ? '' : '试听合成失败'}];
+                VH_EDIT_SPEAK_PATHS = vhRenderModelPreviews(
+                    've-clone-speak-results', items, {autoplayFirst: true});
+                return true;
+            } catch (e) {
+                showToast('试听合成失败：' + (e.message || String(e)), 'error');
+                return false;
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = idle;
+                }
+            }
+        }
+
+        window.vhSpeakClonePreview = async function () {
+            await vhRunClonePreview(document.getElementById('ve-clone-speak-btn'));
+        };
+
         async function vhRegenerateVoice() {
+            const type = document.getElementById('ve-type').value;
+            const regenBtn = document.getElementById('ve-regenerate');
+            if (type === 'clone') {
+                await vhRunClonePreview(regenBtn);
+                return;
+            }
             const name = document.getElementById('ve-name').value;
             if (!name) return;
             const descEl = document.getElementById('ve-description');
@@ -2199,12 +2262,29 @@
             try {
                 const selected = (typeof vhVoiceModelSelected === 'function')
                     ? vhVoiceModelSelected().filter(Boolean) : [];
-                const modelsToUse = selected.length
+                let modelsToUse = selected.length
                     ? selected
                     : (() => {
                         const m = vhVoicePreviewModel();
                         return m ? [m] : [];
                     })();
+                // 设计试听只发支持音色设计的模型，避免网关 501
+                const allModels = (window._allTtsModels && window._allTtsModels.length)
+                    ? window._allTtsModels
+                    : (window._chunkModels || []);
+                modelsToUse = modelsToUse.filter(id => {
+                    const m = allModels.find(x => (x.id || x) === id);
+                    if (!m) return true;
+                    if (typeof vhModelSupportsCapability === 'function') {
+                        return vhModelSupportsCapability(m, 'design');
+                    }
+                    return !!(m.design ||
+                        (m.capabilities && m.capabilities.design));
+                });
+                if (!modelsToUse.length) {
+                    showToast('所选模型不支持音色设计，请改选支持设计的模型，或切到「声音克隆」使用克隆试听', 'warning');
+                    return;
+                }
                 const r = await API.post('/api/voice_design_preview', {
                     name,
                     description,
@@ -2243,57 +2323,6 @@
             }
         }
 
-        window.vhSpeakClonePreview = async function () {
-            const btn = document.getElementById('ve-clone-speak-btn');
-            const resultsEl = document.getElementById('ve-clone-speak-results');
-            const textEl = document.getElementById('ve-clone-sample');
-            if (!resultsEl || !textEl) return;
-            const text = textEl.value.trim();
-            if (!text) {
-                showToast('请输入试听文本', 'warning');
-                textEl.focus();
-                return;
-            }
-            const name = document.getElementById('ve-name').value;
-            const refAudio = (document.getElementById('ve-ref-audio')?.value || '').trim();
-            const refText = (document.getElementById('ve-ref-text')?.value || '').trim();
-            if (!refAudio) {
-                showToast('请先选择参考音频', 'warning');
-                return;
-            }
-            if (!refText) {
-                showToast('请先填写参考文本', 'warning');
-                return;
-            }
-            const model = vhVoiceModelPrimary();
-            const models = vhVoiceModelSelected();
-            const idle = btn ? btn.innerHTML : '';
-            if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i>合成中…';
-            }
-            try {
-                const r = await API.post('/api/voice_clone_preview', {
-                    name, text, ref_audio: refAudio, ref_text: refText,
-                    model, models
-                });
-                vhDiscardSpeakPreviews();
-                const items = (r.items && r.items.length)
-                    ? r.items
-                    : [{model: r.model || model || '', ok: !!r.audio_path,
-                        audio_path: r.audio_path || '', audio_url: r.audio_url || '',
-                        error: r.audio_path ? '' : '试听合成失败'}];
-                VH_EDIT_SPEAK_PATHS = vhRenderModelPreviews(
-                    've-clone-speak-results', items, {autoplayFirst: true});
-            } catch (e) {
-                showToast('试听合成失败：' + (e.message || String(e)), 'error');
-            } finally {
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = idle;
-                }
-            }
-        };
 
         document.addEventListener('DOMContentLoaded', function () {
             const el = document.getElementById('voiceEditModal');
