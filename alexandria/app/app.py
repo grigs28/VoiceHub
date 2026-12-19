@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.31"
+APP_VERSION = "0.3.32"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -733,6 +733,15 @@ class _SessionAuthMiddleware(BaseHTTPMiddleware):
 
 
 app.add_middleware(_SessionAuthMiddleware)
+
+
+@app.middleware("http")
+async def _static_revalidate(request, call_next):
+    """静态 JS/CSS 每次向服务器校验，避免升级后浏览器继续用旧脚本。"""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 _LOGIN_HTML = r"""<!DOCTYPE html>
 <html lang="zh-CN">
