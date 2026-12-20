@@ -71,7 +71,10 @@
 .vh-qc-toolbar{display:flex;gap:4px;align-items:center;margin-bottom:6px}
 .vh-qc-toolbar .form-select{min-width:0;flex:1}
 .vh-qc-list{display:flex;flex-direction:column;gap:2px}
-.vh-qc-row{display:flex;gap:6px;padding:5px 4px;border-bottom:1px solid var(--bs-border-color);font-size:12px;align-items:flex-start}
+.vh-qc-row{display:flex;gap:6px;padding:5px 4px;border-bottom:1px solid var(--bs-border-color);font-size:12px;align-items:flex-start;transition:background .15s,box-shadow .15s}
+.vh-qc-row.vh-qc-playing{background:rgba(77,171,247,.18);box-shadow:inset 3px 0 0 #4dabf7}
+.vh-qc-table tr.vh-qc-playing > td{background:rgba(77,171,247,.18)!important}
+.vh-qc-table tr.vh-qc-playing > td:first-child{box-shadow:inset 3px 0 0 #4dabf7}
 .vh-qc-row-main{flex:1;min-width:0;cursor:pointer}
 .vh-qc-row-title{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:#cbd5e1}
 .vh-qc-row-text{color:var(--bs-body-color);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
@@ -355,7 +358,7 @@
         const qc = item.qc || {};
         const status = qc.status || 'unchecked';
         const checked = QC.selected.has(item.id) ? ' checked' : '';
-        return '<div class="vh-qc-row">' +
+        return '<div class="vh-qc-row" data-qc-row="' + item.id + '">' +
             '<input type="checkbox" class="form-check-input mt-1" data-qc-id="' + item.id + '" ' + checked +
             ' onchange="vhQcToggle(' + item.id + ', this.checked)">' +
             '<div class="vh-qc-row-main">' +
@@ -384,7 +387,7 @@
         const qc = item.qc || {};
         const status = qc.status || 'unchecked';
         const checked = QC.selected.has(item.id) ? ' checked' : '';
-        return '<tr>' +
+        return '<tr data-qc-row="' + item.id + '">' +
             '<td><input type="checkbox" class="form-check-input" data-qc-id="' + item.id + '" ' + checked +
             ' onchange="vhQcToggle(' + item.id + ', this.checked)"></td>' +
             '<td>' + item.id + '</td><td>' + (item.chapter || '?') + '</td>' +
@@ -690,6 +693,34 @@
             btn.innerText = (QC.queueMode && QC.playingId) ? '停止试听' : '试听选中';
             btn.classList.toggle('btn-danger', QC.queueMode && !!QC.playingId);
         });
+        // 当前播放行高亮 + 自动跟随滚动
+        document.querySelectorAll('[data-qc-row]').forEach(row => {
+            const id = parseInt(row.getAttribute('data-qc-row'), 10);
+            row.classList.toggle('vh-qc-playing',
+                QC.playingId != null && id === QC.playingId);
+        });
+        if (QC.playingId != null && QC._followedId !== QC.playingId) {
+            QC._followedId = QC.playingId;
+            requestAnimationFrame(() => {
+                const modalList = document.getElementById('vh-qc-modal-list');
+                const railList = document.getElementById('vh-qc-rail-list');
+                const modalOpen = modalList && modalList.closest('.modal') &&
+                    modalList.closest('.modal').classList.contains('show');
+                const scopes = modalOpen ? [modalList, railList]
+                    : [railList, modalList];
+                for (const scope of scopes) {
+                    if (!scope) continue;
+                    const row = scope.querySelector(
+                        '[data-qc-row="' + QC.playingId + '"]');
+                    if (row && row.offsetParent !== null) {
+                        row.scrollIntoView({behavior: 'smooth', block: 'center'});
+                        break;
+                    }
+                }
+            });
+        } else if (QC.playingId == null) {
+            QC._followedId = null;
+        }
         const player = document.getElementById('vh-qc-player');
         if (!player) return;
         if (!QC.audio || QC.playingId == null) {
