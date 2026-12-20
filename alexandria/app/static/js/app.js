@@ -3150,17 +3150,16 @@
             if (own === VH_MODEL_ALIAS_DICT) {
                 return String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
             }
-            const cat = vhChunkModelCategory(chunk);
-            // 旁白：除章回、字典外一律使用旁白模型，优先于本段显式模型
-            if (cat.type === 'narrator') {
-                return String(VH_TTS_NARRATOR_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
-            }
             if (own) return own;
+            const cat = vhChunkModelCategory(chunk);
             if (cat.type === 'title') {
                 return String(VH_TTS_TITLE_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
             }
             if (cat.type === 'dict') {
                 return String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            }
+            if (cat.type === 'narrator') {
+                return String(VH_TTS_NARRATOR_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
             }
             if (cat.type === 'voice') {
                 return String(cat.model || VH_TTS_CURRENT_MODEL || '').trim();
@@ -3178,15 +3177,10 @@
             if (own === VH_MODEL_ALIAS_DICT) {
                 return '本段使用字典模型：' + effLabel + '；字典检查按此模型判定';
             }
-            const cat = vhChunkModelCategory(chunk);
-            if (cat.type === 'narrator') {
-                return '由旁白模型决定：' + effLabel +
-                    (VH_TTS_NARRATOR_MODEL ? '' : '（旁白模型为空，跟随全局）') +
-                    (own ? '；本段指定模型不生效' : '');
-            }
             if (own) {
                 return '本段指定模型：' + effLabel + '；字典检查按此模型判定';
             }
+            const cat = vhChunkModelCategory(chunk);
             if (cat.type === 'title') {
                 return '由回名模型决定：' + effLabel +
                     (VH_TTS_TITLE_MODEL ? '' : '（回名模型为空，跟随全局）');
@@ -3194,6 +3188,10 @@
             if (cat.type === 'dict') {
                 return '由字典模型决定：' + effLabel +
                     (VH_TTS_DICT_MODEL ? '' : '（字典模型为空，跟随全局）');
+            }
+            if (cat.type === 'narrator') {
+                return '由旁白模型决定：' + effLabel +
+                    (VH_TTS_NARRATOR_MODEL ? '' : '（旁白模型为空，跟随全局）');
             }
             if (cat.type === 'voice') {
                 const speaker = String((chunk && chunk.speaker) || '').trim();
