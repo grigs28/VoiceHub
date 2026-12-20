@@ -210,6 +210,7 @@
         let VH_TTS_CURRENT_MODE = '';
         let VH_TTS_TITLE_MODEL = '';
         let VH_TTS_DICT_MODEL = '';
+        let VH_TTS_NARRATOR_MODEL = '';
 
         window.vhUpdateQuickDesignVisibility = function () {
             const quick = document.getElementById('vh-quick-tts-model');
@@ -228,10 +229,12 @@
             const batchGroup = document.getElementById('tts-persona-batch-group');
             const titleGroup = document.getElementById('tts-title-model-group');
             const dictGroup = document.getElementById('tts-dict-model-group');
+            const narratorGroup = document.getElementById('tts-narrator-model-group');
             if (designGroup) designGroup.style.display = need ? '' : 'none';
             if (batchGroup) batchGroup.style.display = need ? '' : 'none';
             if (titleGroup) titleGroup.style.display = need ? '' : 'none';
             if (dictGroup) dictGroup.style.display = need ? '' : 'none';
+            if (narratorGroup) narratorGroup.style.display = need ? '' : 'none';
         };
 
         window.vhLoadTtsModels = async function (force = false) {
@@ -332,8 +335,10 @@
                 };
                 fillRouting('vh-quick-title-model', VH_TTS_TITLE_MODEL);
                 fillRouting('vh-quick-dict-model', VH_TTS_DICT_MODEL);
+                fillRouting('vh-quick-narrator-model', VH_TTS_NARRATOR_MODEL);
                 fillRouting('tts-title-model', VH_TTS_TITLE_MODEL);
                 fillRouting('tts-dict-model', VH_TTS_DICT_MODEL);
+                fillRouting('tts-narrator-model', VH_TTS_NARRATOR_MODEL);
                 VH_PENDING_DESIGN_MODEL = '';
                 vhUpdateDesignModelVisibility();
                 vhUpdateQuickDesignVisibility();
@@ -406,15 +411,20 @@
                 const tts = (cfg && cfg.tts) || {};
                 VH_TTS_TITLE_MODEL = tts.title_model || '';
                 VH_TTS_DICT_MODEL = tts.dict_model || '';
+                VH_TTS_NARRATOR_MODEL = tts.narrator_model || '';
             } catch (e) { /* keep current */ }
             const titleSel = document.getElementById('vh-quick-title-model');
             const dictSel = document.getElementById('vh-quick-dict-model');
+            const narratorSel = document.getElementById('vh-quick-narrator-model');
             const mainTitleSel = document.getElementById('tts-title-model');
             const mainDictSel = document.getElementById('tts-dict-model');
+            const mainNarratorSel = document.getElementById('tts-narrator-model');
             if (titleSel) titleSel.value = VH_TTS_TITLE_MODEL;
             if (dictSel) dictSel.value = VH_TTS_DICT_MODEL;
+            if (narratorSel) narratorSel.value = VH_TTS_NARRATOR_MODEL;
             if (mainTitleSel) mainTitleSel.value = VH_TTS_TITLE_MODEL;
             if (mainDictSel) mainDictSel.value = VH_TTS_DICT_MODEL;
+            if (mainNarratorSel) mainNarratorSel.value = VH_TTS_NARRATOR_MODEL;
         }
 
         window.vhQuickSetTitleModel = async function (value) {
@@ -459,6 +469,25 @@
                 if (typeof loadChunks === 'function') loadChunks(false);
             } catch (e) {
                 showToast('保存字典模型失败：' + (e.message || e), 'error');
+            }
+        };
+
+        window.vhQuickSetNarratorModel = async function (value) {
+            try {
+                const cfg = await API.get('/api/config');
+                cfg.tts = cfg.tts || {};
+                cfg.tts.narrator_model = value || '';
+                await API.post('/api/config', cfg);
+                VH_TTS_NARRATOR_MODEL = value || '';
+                ['vh-quick-narrator-model', 'tts-narrator-model'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = VH_TTS_NARRATOR_MODEL;
+                });
+                showToast('旁白模型：' + (value || '跟随全局') +
+                    '；旁白正文段已重新判定', 'success', 6000);
+                if (typeof loadChunks === 'function') loadChunks(false);
+            } catch (e) {
+                showToast('保存旁白模型失败：' + (e.message || e), 'error');
             }
         };
 
@@ -593,6 +622,7 @@
                 VH_TTS_CURRENT_MODE = uiMode;
                 VH_TTS_TITLE_MODEL = config.tts.title_model || '';
                 VH_TTS_DICT_MODEL = config.tts.dict_model || '';
+                VH_TTS_NARRATOR_MODEL = config.tts.narrator_model || '';
                 const personaBatchEl = document.getElementById('tts-persona-batch-size');
                 if (personaBatchEl) personaBatchEl.value = config.tts.persona_batch_size || 10;
                 const quickBatchEl = document.getElementById('vh-quick-persona-batch');
@@ -925,6 +955,11 @@
                         return (el && el.options.length > 1)
                             ? (el.value || '') : (VH_TTS_DICT_MODEL || '');
                     })(),
+                    narrator_model: (() => {
+                        const el = document.getElementById('tts-narrator-model');
+                        return (el && el.options.length > 1)
+                            ? (el.value || '') : (VH_TTS_NARRATOR_MODEL || '');
+                    })(),
                     persona_batch_size: parseInt((document.getElementById('tts-persona-batch-size') || {}).value) || 10,
                     device: document.getElementById('tts-device').value,
                     language: document.getElementById('tts-language').value,
@@ -971,6 +1006,7 @@
                 VH_TTS_CURRENT_MODE = config.tts.mode;
                 VH_TTS_TITLE_MODEL = (config.tts || {}).title_model || '';
                 VH_TTS_DICT_MODEL = (config.tts || {}).dict_model || '';
+                VH_TTS_NARRATOR_MODEL = (config.tts || {}).narrator_model || '';
                 const quickBatch = document.getElementById('vh-quick-persona-batch');
                 if (quickBatch) quickBatch.value = config.tts.persona_batch_size;
                 const quickWorkers = document.getElementById('vh-quick-parallel-workers');
@@ -3055,6 +3091,33 @@
             return String(cfg.model || cfg.tts_model || '').trim();
         }
 
+        const VH_NARRATOR_LABELS = new Set(['NARRATOR', 'NARRATION', 'NARRATIVE', '旁白']);
+
+        function vhResolveSpeakerAlias(speaker) {
+            const name = String(speaker || '').trim();
+            if (!name || typeof VH_VOICES === 'undefined' || !VH_VOICES.length) return name;
+            const byName = new Map(VH_VOICES.map(v => [v.name, v]));
+            let cur = name;
+            const seen = new Set();
+            for (let i = 0; i < 8; i++) {
+                if (!cur || seen.has(cur)) break;
+                seen.add(cur);
+                const entry = byName.get(cur);
+                const cfg = (entry && entry.config) || {};
+                const alias = String(cfg.alias_of || '').trim();
+                if (!alias || alias === cur) break;
+                cur = alias;
+            }
+            return cur;
+        }
+
+        function vhIsNarratorSpeaker(speaker) {
+            const raw = String(speaker || '').trim();
+            const canonical = vhResolveSpeakerAlias(raw);
+            return VH_NARRATOR_LABELS.has(raw.toUpperCase()) ||
+                VH_NARRATOR_LABELS.has(String(canonical || '').toUpperCase());
+        }
+
         function vhChunkModelCategory(chunk) {
             const text = String((chunk && chunk.text) || '').trim();
             if (/^[。，]第[一二三四五六七八九十百零〇两0-9]+回[。.：:]/.test(text)) {
@@ -3062,6 +3125,10 @@
             }
             if (chunk && chunk.dict_hit) {
                 return {type: 'dict', model: String(VH_TTS_DICT_MODEL || '').trim()};
+            }
+            const narratorModel = String(VH_TTS_NARRATOR_MODEL || '').trim();
+            if (narratorModel && vhIsNarratorSpeaker(chunk && chunk.speaker)) {
+                return {type: 'narrator', model: narratorModel};
             }
             const voiceModel = vhVoiceModelFor(chunk && chunk.speaker, chunk);
             const defaultModel = String(VH_TTS_CURRENT_MODEL || '').trim();
@@ -3091,6 +3158,9 @@
             if (cat.type === 'dict') {
                 return String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
             }
+            if (cat.type === 'narrator') {
+                return String(VH_TTS_NARRATOR_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            }
             if (cat.type === 'voice') {
                 return String(cat.model || VH_TTS_CURRENT_MODEL || '').trim();
             }
@@ -3119,6 +3189,10 @@
                 return '由字典模型决定：' + effLabel +
                     (VH_TTS_DICT_MODEL ? '' : '（字典模型为空，跟随全局）');
             }
+            if (cat.type === 'narrator') {
+                return '由旁白模型决定：' + effLabel +
+                    (VH_TTS_NARRATOR_MODEL ? '' : '（旁白模型为空，跟随全局）');
+            }
             if (cat.type === 'voice') {
                 const speaker = String((chunk && chunk.speaker) || '').trim();
                 return '由角色模型决定：' + effLabel +
@@ -3139,10 +3213,13 @@
             const cat = vhChunkModelCategory(chunk);
             const titleEff = String(VH_TTS_TITLE_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
             const dictEff = String(VH_TTS_DICT_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
+            const narratorEff = String(VH_TTS_NARRATOR_MODEL || VH_TTS_CURRENT_MODEL || '').trim();
             const titleLabel = (VH_PINYIN_MODELS.has(titleEff) ? '拼 ' : '') +
                 (vhChunkModelLabel(titleEff) || '跟随全局');
             const dictLabel = (VH_PINYIN_MODELS.has(dictEff) ? '拼 ' : '') +
                 (vhChunkModelLabel(dictEff) || '跟随全局');
+            const narratorLabel = (VH_PINYIN_MODELS.has(narratorEff) ? '拼 ' : '') +
+                (vhChunkModelLabel(narratorEff) || '跟随全局');
             let defLabel;
             if (cat.type === 'title') {
                 defLabel = '默认（回名模型：' +
@@ -3150,6 +3227,9 @@
             } else if (cat.type === 'dict') {
                 defLabel = '默认（字典模型：' +
                     (VH_TTS_DICT_MODEL ? dictLabel : '跟随全局') + '）';
+            } else if (cat.type === 'narrator') {
+                defLabel = '默认（旁白模型：' +
+                    (VH_TTS_NARRATOR_MODEL ? narratorLabel : '跟随全局') + '）';
             } else if (cat.type === 'voice') {
                 defLabel = '默认（角色模型：' +
                     (vhChunkModelLabel(cat.model) || '跟随全局') + '）';

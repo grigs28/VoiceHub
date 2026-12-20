@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.43"
+APP_VERSION = "0.3.44"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1215,6 +1215,7 @@ class TTSConfig(BaseModel):
     model: str = "cosyvoice3"
     title_model: str = ""   # 回名分段使用；空 = 跟随 model
     dict_model: str = ""    # 字典命中正文使用；空 = 跟随 model
+    narrator_model: str = ""  # 旁白正文使用；空 = 跟随 model
     design_model: str = ""  # 目标模型不支持设计时，用于生成参考音色的模型
     persona_batch_size: int = 10  # 角色音色设计/预览的分批数量
     device: str = "auto"  # local mode: "auto", "cuda:0", "cpu", etc.
@@ -2374,7 +2375,7 @@ async def save_config(config: AppConfig):
     old_tts = (old.get("tts") or {})
     new_tts = (data.get("tts") or {})
     model_changed = any((old_tts.get(k) or "") != (new_tts.get(k) or "")
-                        for k in ("model", "title_model", "dict_model"))
+                        for k in ("model", "title_model", "dict_model", "narrator_model"))
     if model_changed and not process_state["audio"].get("running"):
         stats = _refresh_dict_marks()
         _log_event("config", f"模型变更，字典徽章已重判：命中 {stats['hit_chunks']} 段 "

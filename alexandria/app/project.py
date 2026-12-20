@@ -133,6 +133,8 @@ MODEL_ALIAS_TITLE = "__title__"
 MODEL_ALIAS_DICT = "__dict__"
 
 # 模型能力（与网关/前端一致）：全局模型优先时用来判断它是否支持角色音色类型
+_NARRATOR_LABELS = frozenset({"NARRATOR", "NARRATION", "NARRATIVE", "旁白"})
+
 _MODEL_VOICE_CAPS = {
     "qwen3-tts": {"preset": True, "clone": True, "design": True},
     "cosyvoice3": {"preset": False, "clone": True, "design": True},
@@ -219,6 +221,16 @@ class ProjectManager:
 
     def is_title_chunk(self, chunk):
         return bool(_TITLE_RE.match(str((chunk or {}).get("text") or "").strip()))
+
+    def is_narrator_chunk(self, chunk):
+        """是否为旁白角色（NARRATOR/NARRATION/NARRATIVE/旁白，跟随别名）。"""
+        speaker = str((chunk or {}).get("speaker") or "").strip()
+        if not speaker:
+            return False
+        cfg = self._load_voice_config_cached()
+        canonical = self._resolve_alias(speaker, cfg) or speaker
+        return (speaker.upper() in _NARRATOR_LABELS
+                or str(canonical).strip().upper() in _NARRATOR_LABELS)
 
     def _load_voice_config_cached(self):
         """读取 voice_config.json，按 mtime 缓存，供逐段路由使用。"""
@@ -325,6 +337,9 @@ class ProjectManager:
         hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
         if hit:
             return [dict_model or default]
+        narrator_model = str(cfg.get("narrator_model") or "").strip()
+        if narrator_model and self.is_narrator_chunk(chunk):
+            return [narrator_model]
         entry = self._role_voice_entry(chunk)
         voice_type = str(entry.get("type") or "clone")
         role_models = self.voice_models_for(chunk)
@@ -369,6 +384,7 @@ class ProjectManager:
             model_key = " + ".join(models)
             chunk_model = str(chunk.get("model") or "").strip()
             default_list = [default_model] if default_model else []
+            narrator_model = str((tts_cfg or {}).get("narrator_model") or "").strip()
             if chunk_model == MODEL_ALIAS_TITLE or (
                     not chunk_model and self.is_title_chunk(chunk)):
                 category, rank = "回名", 0
@@ -376,11 +392,14 @@ class ProjectManager:
                     not chunk_model and chunk.get("dict_hit")):
                 category, rank = "字典", 1
             elif chunk_model:
-                category, rank = "显式", 2
+                category, rank = "显式", 3
+            elif (narrator_model and narrator_model != default_model
+                  and self.is_narrator_chunk(chunk)):
+                category, rank = "旁白", 2
             elif models and models != default_list:
-                category, rank = "角色", 2
+                category, rank = "角色", 3
             else:
-                category, rank = "全局", 3
+                category, rank = "全局", 4
             if category == "全局":
                 default_chapters.setdefault(chunk.get("chapter"), []).append(i)
                 continue
@@ -397,7 +416,7 @@ class ProjectManager:
             category = entry["category"]
             model = entry["model"]
             label = (f"{category}模型 {model}"
-                     if category in ("回名", "字典", "角色")
+                     if category in ("回名", "字典", "旁白", "角色")
                      else f"显式模型 {model}")
             descriptors.append({
                 "label": label, "ids": entry["ids"], "model": model,

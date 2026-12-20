@@ -344,6 +344,14 @@
                                 </select>
                                 <div class="form-text">字典命中段默认使用；分段手动选过模型则以手动选择为准。</div>
                             </div>
+                            <div class="col-md-3" id="tts-narrator-model-group" style="display:none;">
+                                <label class="form-label" for="tts-narrator-model">旁白模型</label>
+                                <select class="form-select" id="tts-narrator-model"
+                                        onchange="vhQuickSetNarratorModel(this.value)">
+                                    <option value="">跟随全局 TTS 模型</option>
+                                </select>
+                                <div class="form-text">旁白角色正文默认使用；分段手动选过模型则以手动选择为准。</div>
+                            </div>
                         </div>
                         <div class="form-text" id="tts-gateway-note" style="display:none;">
                             网关于 70:5576，支持 CosyVoice3 / IndexTTS2 / MOSS-TTS；首次合成按模型加载，单卡同时只驻留一个模型。
@@ -2039,6 +2047,13 @@
                         title="字典命中的正文默认使用的模型；分段手动改过则优先用手动选择"
                         onchange="vhQuickSetDictModel(this.value)"></select>
                 <div class="form-text">字典命中段默认使用；分段手动选过模型则以手动选择为准；留空跟随全局</div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">旁白模型</label>
+                <select class="form-select form-select-sm" id="vh-quick-narrator-model"
+                        title="旁白角色正文默认使用的模型；分段手动改过则优先用手动选择"
+                        onchange="vhQuickSetNarratorModel(this.value)"></select>
+                <div class="form-text">旁白角色正文默认使用；回名/字典/分段手动模型优先；留空跟随全局</div>
             </div>
             <div class="mb-3" id="vh-quick-batch-wrap">
                 <label class="form-label">每批角色数</label>
