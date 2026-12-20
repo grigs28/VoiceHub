@@ -317,6 +317,10 @@ class ProjectManager:
         - __title__：本段使用回名模型
         - __dict__：本段使用字典模型
 
+        旁白分段：除章回（回名）和字典命中外，一律使用旁白模型，
+        即使本段显式指定了具体模型也走旁白模型；未配置旁白模型时
+        退回普通路由。非旁白分段：显式 > 回名/字典 > 全局/角色兜底。
+
         普通克隆/预置/设计优先使用全局 TTS 模型；仅当角色类型需要特殊模型
         （LoRA 与 adapter 绑定、全局模型不支持预置/设计）时回退到角色音色里
         配置的模型/models。
@@ -330,16 +334,20 @@ class ProjectManager:
             return [title_model or default]
         if chunk_model == MODEL_ALIAS_DICT:
             return [dict_model or default]
+        hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
+        narrator_model = str(cfg.get("narrator_model") or "").strip()
+        if narrator_model and self.is_narrator_chunk(chunk):
+            if self.is_title_chunk(chunk):
+                return [title_model or default]
+            if hit:
+                return [dict_model or default]
+            return [narrator_model]
         if chunk_model:
             return [chunk_model]
         if self.is_title_chunk(chunk):
             return [title_model or default]
-        hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
         if hit:
             return [dict_model or default]
-        narrator_model = str(cfg.get("narrator_model") or "").strip()
-        if narrator_model and self.is_narrator_chunk(chunk):
-            return [narrator_model]
         entry = self._role_voice_entry(chunk)
         voice_type = str(entry.get("type") or "clone")
         role_models = self.voice_models_for(chunk)
@@ -366,9 +374,9 @@ class ProjectManager:
         """按类别 + 实际模型分组，段数少的组先跑。
 
         返回按 (段数, 类别优先级, 模型名) 升序排列的组描述列表：
-        - kind='parallel'：回名 / 字典 / 其他显式模型，交给并行生成
+        - kind='parallel'：回名 / 字典 / 旁白 / 其他显式模型，交给并行生成
         - kind='global'：全局模型，按章节拆成 chapters，交给批量生成
-        类别优先级：回名 0、字典 1、显式 2、全局 3。
+        类别优先级：回名 0、字典 1、旁白 2、显式/角色 3、全局 4。
         """
         groups = {}
         default_chapters = {}
@@ -385,17 +393,21 @@ class ProjectManager:
             chunk_model = str(chunk.get("model") or "").strip()
             default_list = [default_model] if default_model else []
             narrator_model = str((tts_cfg or {}).get("narrator_model") or "").strip()
+            is_narrator = bool(narrator_model) and self.is_narrator_chunk(chunk)
             if chunk_model == MODEL_ALIAS_TITLE or (
-                    not chunk_model and self.is_title_chunk(chunk)):
+                    (not chunk_model or is_narrator) and self.is_title_chunk(chunk)):
                 category, rank = "回名", 0
             elif chunk_model == MODEL_ALIAS_DICT or (
-                    not chunk_model and chunk.get("dict_hit")):
+                    (not chunk_model or is_narrator) and chunk.get("dict_hit")):
                 category, rank = "字典", 1
+            elif is_narrator:
+                # 旁白模型优先于本段显式模型；与全局同模型时仍归全局批处理
+                if narrator_model != default_model:
+                    category, rank = "旁白", 2
+                else:
+                    category, rank = "全局", 4
             elif chunk_model:
                 category, rank = "显式", 3
-            elif (narrator_model and narrator_model != default_model
-                  and self.is_narrator_chunk(chunk)):
-                category, rank = "旁白", 2
             elif models and models != default_list:
                 category, rank = "角色", 3
             else:
@@ -425,7 +437,7 @@ class ProjectManager:
             })
         if default_chapters:
             descriptors.append({
-                "label": "全局模型", "ids": [], "model": None, "rank": 3,
+                "label": "全局模型", "ids": [], "model": None, "rank": 4,
                 "size": sum(len(v) for v in default_chapters.values()),
                 "kind": "global", "chapters": default_chapters,
             })
