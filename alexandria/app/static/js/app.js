@@ -4711,7 +4711,14 @@
         function vhPlayChapterAudio(startChunkId = null) {
             return new Promise(resolve => {
                 const group = editorPageGroups[editorPage];
-                const items = ((group && group.chunks) || [])
+                let groupChunks = (group && group.chunks) || [];
+                if (editorCharLimit) {
+                    if (group && group.chapter != null && editorDrafts.has(group.chapter)) {
+                        groupChunks = editorDrafts.get(group.chapter).chunks;
+                    }
+                    groupChunks = groupChunks.filter(vhChunkMatchesCharLimit);
+                }
+                const items = groupChunks
                     .filter(c => c.audio_path && c.status === 'done');
                 if (!items.length) { resolve(); return; }
                 let index = 0;
@@ -4754,12 +4761,33 @@
                 return;
             }
             if (!editorPageGroups.length) return;
+            // 字数筛选生效时，只连续播放命中的分段
+            const playChunksByKey = {};
+            const matchingGroups = [];
+            editorPageGroups.forEach(group => {
+                let src = group.chunks;
+                if (editorCharLimit) {
+                    if (group.chapter != null && editorDrafts.has(group.chapter)) {
+                        src = editorDrafts.get(group.chapter).chunks;
+                    }
+                    src = src.filter(vhChunkMatchesCharLimit);
+                }
+                if (!src.length) return;
+                playChunksByKey[group.key] = src;
+                matchingGroups.push({key: group.key, chunks: src});
+            });
+            if (!matchingGroups.length) return;
             if (selectedChunkId !== null) {
-                const gi = editorPageGroups.findIndex(group =>
+                const gi = matchingGroups.findIndex(group =>
                     group.chunks.some(c => Number(c.id) === Number(selectedChunkId)));
-                if (gi >= 0) editorPage = gi;
+                if (gi >= 0) {
+                    const pageIdx = editorPageGroups.findIndex(
+                        g => g.key === matchingGroups[gi].key);
+                    if (pageIdx >= 0) editorPage = pageIdx;
+                }
             }
-            const keys = editorPageGroups.slice(editorPage).map(g => g.key);
+            const keys = editorPageGroups.slice(editorPage).map(g => g.key)
+                .filter(k => playChunksByKey[k] && playChunksByKey[k].length);
             if (!keys.length) return;
             let firstGroup = true;
             VH_PLAY_RUNNING = true;
@@ -4773,7 +4801,8 @@
                     if (index < 0) continue;
                     const group = editorPageGroups[index];
                     const ok = await vhEnsureChunksRendered(
-                        group.chunks.map(c => c.id), () => VH_PLAY_STOP);
+                        (playChunksByKey[key] || group.chunks).map(c => c.id),
+                        () => VH_PLAY_STOP);
                     if (VH_PLAY_STOP) break;
                     if (!ok) {
                         showToast('第 ' + key + ' 章补渲染失败，跳过本章', 'warning', 5000);
