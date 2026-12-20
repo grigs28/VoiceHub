@@ -1425,24 +1425,29 @@ class ProjectManager:
 
         print(f"Starting parallel generation of {total} chunks with {max_workers} workers...")
 
-        # 按分段实际模型分组（回名模型 / 字典模型 / 手动 / 全局）；
+        # 与全量渲染一致：按类别 + 实际模型归组，段数少的组先跑；
         # 网关同一时间只驻留一个模型，同组内并行、组间串行。
-        from collections import OrderedDict
         tts_cfg = self._load_tts_config()
-        default_model = str(tts_cfg.get("model") or "cosyvoice3").strip()
-        groups = OrderedDict()
-        for idx in indices:
-            models = self.routing_models(chunks[idx], tts_cfg)
-            key = ("__default__" if models == [default_model]
-                   else " + ".join(models))
-            groups.setdefault(key, []).append(idx)
+        descriptors = self.build_render_groups(chunks, tts_cfg, indices)
+        if descriptors:
+            print("Model group order: " + " -> ".join(
+                f"{g['label']}({g['size']})" for g in descriptors))
 
         cancelled = False
-        for model, group in groups.items():
+        for group_desc in descriptors:
             if cancelled:
                 break
-            if model != "__default__":
-                print(f"Model group '{model}': {len(group)} chunks")
+            if group_desc.get("kind") == "global":
+                group_ids = [i for ch in (group_desc.get("chapters") or {}).values()
+                             for i in ch]
+                group_label = group_desc.get("label") or "全局模型"
+            else:
+                group_ids = list(group_desc.get("ids") or [])
+                group_label = (group_desc.get("label")
+                               or group_desc.get("model") or "")
+            if not group_ids:
+                continue
+            print(f"Model group '{group_label}': {len(group_ids)} chunks")
 
             def task(idx):
                 ok, err = self.generate_chunk_audio(idx, qc_enabled, cancel_check)
@@ -1465,7 +1470,7 @@ class ProjectManager:
 
             # 滚动队列：取消时主循环 0.2s 内返回，不等在途 TTS 请求；
             # 在途线程是 daemon，返回后由 generate_chunk_audio 自行丢弃结果。
-            QueueRunner(group, task, concurrency=max_workers).run(
+            QueueRunner(group_ids, task, concurrency=max_workers).run(
                 cancel_check=cancel_check, on_result=on_result)
 
             if cancel_check and cancel_check():
