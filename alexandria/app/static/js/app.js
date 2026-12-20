@@ -1275,7 +1275,7 @@
 
         function createVoiceCard(voice, index) {
             const config = voice.config || {};
-            const voiceType = config.type || 'custom';
+            const voiceType = config.type || 'clone';
             const gainDb = Number(config.gain_db || 0);
 
             return `
@@ -1644,7 +1644,7 @@
                 const alias = card.querySelector('.alias-select') ? card.querySelector('.alias-select').value : '';
                 if (alias === '__new__') return;
                 const typeInput = card.querySelector('.voice-type:checked');
-                const type = typeInput ? typeInput.value : 'custom';
+                const type = typeInput ? typeInput.value : 'clone';
                 const existing = ((VH_VOICES.find(v => v.name === name) || {}).config) || {};
                 const cfg = Object.assign({}, existing, {type, seed: "-1"});
 
@@ -1842,7 +1842,7 @@
             if (cloneSampleEl) cloneSampleEl.value = cfg.ref_text || '';
             document.getElementById('ve-title').textContent = '编辑角色音色 · ' + name;
             document.getElementById('ve-name').value = name;
-            document.getElementById('ve-type').value = cfg.type || 'custom';
+            document.getElementById('ve-type').value = cfg.type || 'clone';
             document.getElementById('ve-style').value = cfg.character_style || cfg.default_style || '';
             document.getElementById('ve-ref-audio').value = cfg.ref_audio || '';
             document.getElementById('ve-ref-text').value = cfg.ref_text || '';
@@ -3383,7 +3383,7 @@
         }
 
         function vhVoiceModelHintText(type) {
-            const cap = vhVoiceModelCapability(type || 'custom');
+            const cap = vhVoiceModelCapability(type || 'clone');
             const capText = cap === 'preset'
                 ? '预置音色只列出 Qwen 模型'
                 : (cap === 'design'
@@ -3472,7 +3472,7 @@
                         ? window._chunkModels : []);
             }
             if (!models.length) models = VH_MODEL_FALLBACK;
-            const cap = vhVoiceModelCapability(type || 'custom');
+            const cap = vhVoiceModelCapability(type || 'clone');
             const filtered = models.filter(m => vhModelSupportsCapability(m, cap));
             const globalId = String(VH_TTS_CURRENT_MODEL || '').trim();
             const globalModel = models.find(m => (m.id || m) === globalId);
@@ -5410,7 +5410,7 @@
             const item = VH_COMPARE_VOICES.find(v => v.name === voice) || {};
             const typeEl = document.getElementById('vh-compare-type');
             const t = ['custom', 'clone', 'design', 'builtin_lora', 'lora'].includes(item.type)
-                ? item.type : 'custom';
+                ? item.type : 'clone';
             if (typeEl) typeEl.value = t;
             const preset = document.getElementById('vh-compare-preset-voice');
             if (preset) preset.value = item.voice || 'Serena';
@@ -5834,9 +5834,9 @@
                     return;
                 }
                 const typeByName = {};
-                VH_COMPARE_VOICES.forEach(v => { typeByName[v.name] = v.type || 'custom'; });
+                VH_COMPARE_VOICES.forEach(v => { typeByName[v.name] = v.type || 'clone'; });
                 models.forEach(m => voices.forEach(v => jobs.push({
-                    model: m, voice: v, text, type: typeByName[v] || 'custom',
+                    model: m, voice: v, text, type: typeByName[v] || 'clone',
                 })));
             }
             const total = jobs.length;

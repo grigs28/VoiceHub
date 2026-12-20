@@ -326,7 +326,7 @@ class ProjectManager:
         if hit:
             return [dict_model or default]
         entry = self._role_voice_entry(chunk)
-        voice_type = str(entry.get("type") or "custom")
+        voice_type = str(entry.get("type") or "clone")
         role_models = self.voice_models_for(chunk)
         if voice_type in ("lora", "builtin_lora"):
             # LoRA adapter 与模型绑定，不能被全局模型覆盖
@@ -1576,7 +1576,7 @@ class ProjectManager:
             # Resolve alias before grouping so alias groups collate with their canonical speaker
             canonical = self._resolve_alias(speaker, voice_config)
             voice_data = voice_config.get(canonical, {})
-            voice_type = voice_data.get("type", "custom")
+            voice_type = voice_data.get("type", "clone")
 
             if voice_type == "clone":
                 key = f"clone:{canonical}"

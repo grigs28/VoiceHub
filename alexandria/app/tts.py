@@ -911,7 +911,7 @@ class TTSEngine:
             idx = chunk["index"]
             speaker = chunk.get("speaker")
             voice_data = voice_config.get(speaker, {})
-            vtype = voice_data.get("type", "custom")
+            vtype = voice_data.get("type", "clone")
             item = {"id": str(idx), "text": chunk.get("text", ""),
                     "language": self._language}
             if vtype in ("lora", "builtin_lora"):
@@ -1405,7 +1405,7 @@ class TTSEngine:
             model_list = self._normalize_models(models)
         if not model_list and model:
             model_list = [str(model).strip()]
-        voice_type = voice_data.get("type", "custom")
+        voice_type = voice_data.get("type", "clone")
 
         # 多模型混音：LoRA 的 adapter 与模型绑定，不做混音。
         if len(model_list) > 1 and voice_type not in ("lora", "builtin_lora"):
@@ -1838,7 +1838,7 @@ class TTSEngine:
         for chunk in chunks:
             speaker = chunk.get("speaker")
             voice_data = voice_config.get(speaker, {})
-            voice_type = voice_data.get("type", "custom")
+            voice_type = voice_data.get("type", "clone")
 
             if voice_type == "clone":
                 clone_chunks.append(chunk)

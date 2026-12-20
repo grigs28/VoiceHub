@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.42"
+APP_VERSION = "0.3.43"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -1263,7 +1263,7 @@ class AppConfig(BaseModel):
     llm_active_id: Optional[str] = None
 
 class VoiceConfigItem(BaseModel):
-    type: str = "custom"
+    type: str = "clone"
     voice: Optional[str] = "Ryan"
     character_style: Optional[str] = ""
     default_style: Optional[str] = ""  # backward compat, prefer character_style
@@ -2716,7 +2716,7 @@ async def tts_compare_options():
             continue
         voices.append({
             "name": name,
-            "type": cfg.get("type") or "custom",
+            "type": cfg.get("type") or "clone",
             "description": cfg.get("character_style") or cfg.get("description") or "",
             "design_description": cfg.get("description") or "",
             "alias_of": cfg.get("alias_of") or "",
@@ -2758,7 +2758,7 @@ def _compare_voice_override(voice, base, override):
     incoming = {k: override.get(k) for k in _COMPARE_OVERRIDE_KEYS
                 if k in override and override.get(k) is not None}
     merged.update(incoming)
-    voice_type = str(merged.get("type") or "custom").strip()
+    voice_type = str(merged.get("type") or "clone").strip()
     if voice_type not in ("custom", "clone", "design", "builtin_lora", "lora"):
         raise HTTPException(status_code=400, detail=f"不支持的类型：{voice_type}")
     if voice_type == "clone":
@@ -2798,14 +2798,14 @@ async def tts_compare_speak(request: TtsCompareRequest):
     base = voice_config.get(voice)
     if not base and not request.voice_override:
         raise HTTPException(status_code=400, detail=f"音色不存在：{voice}")
-    voice_type = "custom"
+    voice_type = "clone"
     if request.voice_override:
         merged = _compare_voice_override(voice, base or {}, request.voice_override)
         voice_config = dict(voice_config)
         voice_config[voice] = merged
-        voice_type = str(merged.get("type") or "custom")
+        voice_type = str(merged.get("type") or "clone")
     elif isinstance(base, dict):
-        voice_type = str(base.get("type") or "custom")
+        voice_type = str(base.get("type") or "clone")
 
     config = _load_json_file(CONFIG_PATH, {}) or {}
     tts_cfg = dict(config.get("tts") or {})
@@ -4303,7 +4303,7 @@ def _voice_config_complete(cfg):
         return False
     if (cfg.get("alias_of") or "").strip():
         return True
-    vtype = cfg.get("type", "custom")
+    vtype = cfg.get("type", "clone")
     if vtype == "clone":
         return bool(cfg.get("ref_audio") and cfg.get("ref_text"))
     if vtype == "design":

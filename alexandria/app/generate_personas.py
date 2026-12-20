@@ -34,7 +34,7 @@ def _voice_complete(cfg):
         return False
     if (cfg.get("alias_of") or "").strip():
         return True
-    vtype = cfg.get("type", "custom")
+    vtype = cfg.get("type", "clone")
     if vtype == "clone":
         return bool(cfg.get("ref_audio") and cfg.get("ref_text"))
     if vtype == "design":
