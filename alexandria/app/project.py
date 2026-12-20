@@ -132,6 +132,25 @@ logger = logging.getLogger(__name__)
 MODEL_ALIAS_TITLE = "__title__"
 MODEL_ALIAS_DICT = "__dict__"
 
+# 模型能力（与网关/前端一致）：全局模型优先时用来判断它是否支持角色音色类型
+_MODEL_VOICE_CAPS = {
+    "qwen3-tts": {"preset": True, "clone": True, "design": True},
+    "cosyvoice3": {"preset": False, "clone": True, "design": True},
+    "indextts2": {"preset": False, "clone": True, "design": False},
+    "indextts2-5": {"preset": False, "clone": True, "design": False},
+    "breeze-tts": {"preset": False, "clone": True, "design": True},
+    "fish-s2-pro": {"preset": False, "clone": True, "design": False},
+    "gpt-sovits": {"preset": False, "clone": True, "design": False},
+    "voxcpm2": {"preset": False, "clone": True, "design": True},
+    "moss": {"preset": False, "clone": True, "design": False},
+    "moss-vg": {"preset": False, "clone": True, "design": True},
+    "moss15": {"preset": False, "clone": True, "design": False},
+    "moss15-8b": {"preset": False, "clone": True, "design": False},
+    "moss15-q8": {"preset": False, "clone": True, "design": False},
+    "moss15-q6": {"preset": False, "clone": True, "design": False},
+    "moss15-q4": {"preset": False, "clone": True, "design": False},
+}
+
 
 class ProjectManager:
     def __init__(self, root_dir):
@@ -250,17 +269,45 @@ class ProjectManager:
         model = str(entry.get("model") or entry.get("tts_model") or "").strip()
         return [model] if model else []
 
+    def _role_voice_entry(self, chunk):
+        """返回分段说话人（跟随别名后）的音色配置。"""
+        speaker = str((chunk or {}).get("speaker") or "").strip()
+        if not speaker:
+            return {}
+        cfg = self._load_voice_config_cached()
+        canonical = self._resolve_alias(speaker, cfg)
+        entry = cfg.get(canonical) or cfg.get(speaker) or {}
+        return entry if isinstance(entry, dict) else {}
+
+    @staticmethod
+    def _model_supports_voice_type(model, voice_type):
+        if not model:
+            return False
+        caps = _MODEL_VOICE_CAPS.get(str(model).strip())
+        if caps is None:
+            # 未知模型：克隆默认视为支持；预置/设计保守回退角色模型
+            return voice_type not in ("custom", "preset", "design")
+        if voice_type in ("custom", "preset"):
+            return bool(caps.get("preset"))
+        if voice_type == "design":
+            return bool(caps.get("design"))
+        return bool(caps.get("clone", True))
+
     def voice_model_for(self, chunk):
         """角色级 TTS 主模型；跟随别名到最终角色。"""
         models = self.voice_models_for(chunk)
         return models[0] if models else ""
 
     def routing_models(self, chunk, tts_cfg=None, is_dict_hit=None):
-        """按分段选择选模型列表：显式 > 回名/字典类别 > 角色模型 > 全局。
+        """按分段选择选模型列表：显式 > 回名/字典类别 > 全局 > 角色模型（特殊兜底）。
 
         显式选择包括具体模型，以及两个类别别名：
         - __title__：本段使用回名模型
         - __dict__：本段使用字典模型
+
+        普通克隆/预置/设计优先使用全局 TTS 模型；仅当角色类型需要特殊模型
+        （LoRA 与 adapter 绑定、全局模型不支持预置/设计）时回退到角色音色里
+        配置的模型/models。
         """
         cfg = tts_cfg if isinstance(tts_cfg, dict) else self._load_tts_config()
         title_model = str(cfg.get("title_model") or "").strip()
@@ -278,8 +325,19 @@ class ProjectManager:
         hit = (chunk or {}).get("dict_hit") if is_dict_hit is None else is_dict_hit
         if hit:
             return [dict_model or default]
-        models = self.voice_models_for(chunk)
-        return models or ([default] if default else [])
+        entry = self._role_voice_entry(chunk)
+        voice_type = str(entry.get("type") or "custom")
+        role_models = self.voice_models_for(chunk)
+        if voice_type in ("lora", "builtin_lora"):
+            # LoRA adapter 与模型绑定，不能被全局模型覆盖
+            return role_models or ([default] if default else [])
+        if default and self._model_supports_voice_type(default, voice_type):
+            # 全局模型优先：角色音色（参考音频/描述）保留，只换合成模型
+            return [default]
+        if role_models:
+            # 特殊兜底：全局模型不支持该音色类型时回退角色模型
+            return role_models
+        return [default] if default else []
 
     def routing_model(self, chunk, tts_cfg=None, is_dict_hit=None):
         """主模型（单个），供徽章、分组和旧调用点使用。"""
@@ -309,15 +367,17 @@ class ProjectManager:
             models = self.routing_models(chunk, tts_cfg)
             model = models[0] if models else ""
             model_key = " + ".join(models)
-            voice_models = self.voice_models_for(chunk)
-            voice_model = voice_models[0] if voice_models else ""
-            if self.is_title_chunk(chunk):
+            chunk_model = str(chunk.get("model") or "").strip()
+            default_list = [default_model] if default_model else []
+            if chunk_model == MODEL_ALIAS_TITLE or (
+                    not chunk_model and self.is_title_chunk(chunk)):
                 category, rank = "回名", 0
-            elif chunk.get("dict_hit"):
+            elif chunk_model == MODEL_ALIAS_DICT or (
+                    not chunk_model and chunk.get("dict_hit")):
                 category, rank = "字典", 1
-            elif str(chunk.get("model") or "").strip():
+            elif chunk_model:
                 category, rank = "显式", 2
-            elif voice_models and (voice_model != default_model or len(voice_models) > 1):
+            elif models and models != default_list:
                 category, rank = "角色", 2
             else:
                 category, rank = "全局", 3

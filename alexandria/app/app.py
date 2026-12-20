@@ -69,7 +69,7 @@ from story_arcs import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("VoiceHubUI")
 
-APP_VERSION = "0.3.41"
+APP_VERSION = "0.3.42"
 app = FastAPI(title="VoiceHub 书声")
 
 # Paths
@@ -4732,15 +4732,13 @@ async def get_audiobook():
 @app.get("/api/chunks")
 async def get_chunks():
     chunks = project_manager.load_chunks()
-    # 附带角色级模型，供 STEP 05 模型列显示；不落盘
+    # 附带实际生效模型（按路由优先级），供 STEP 05 模型列显示；不落盘
     try:
-        cache = {}
+        tts_cfg = project_manager._load_tts_config()
         for chunk in chunks:
-            speaker = str(chunk.get("speaker") or "")
-            if speaker not in cache:
-                models = project_manager.voice_models_for(chunk)
-                cache[speaker] = (models[0] if models else "", models)
-            chunk["voice_model"], chunk["voice_models"] = cache[speaker]
+            models = project_manager.routing_models(chunk, tts_cfg)
+            chunk["voice_model"] = models[0] if models else ""
+            chunk["voice_models"] = models
     except Exception as e:  # noqa: BLE001
         logger.warning("chunks voice_model enrichment failed: %s", e)
     return chunks
