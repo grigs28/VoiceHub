@@ -1586,6 +1586,14 @@
                          <button type="button" class="btn btn-sm btn-secondary" id="editor-chapter-select-btn"
                                  onclick="vhOpenChapterDrawer(5)" title="选择要制作的章节">选择章节…</button>
                          <span id="editor-scope-info" class="small text-muted"></span>
+                         <label class="small text-muted d-flex align-items-center gap-1 mb-0" for="editor-char-limit"
+                                title="只列出文本字数小于该值的分段；留空显示全部">
+                             字数 &lt;
+                             <input type="number" class="form-control form-control-sm" id="editor-char-limit"
+                                    min="0" step="1" placeholder="不限" style="width:78px;"
+                                    oninput="vhEditorCharLimitInput(this.value)">
+                             <span>字</span>
+                         </label>
                          <div class="d-flex align-items-center gap-2 ms-auto">
                              <span id="editor-page-info" class="vh-range-info"></span>
                              <button type="button" class="btn btn-sm btn-secondary vh-tts-settings-btn" onclick="vhOpenTtsSettings()"

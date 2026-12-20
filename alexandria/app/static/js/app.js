@@ -2674,8 +2674,28 @@
         }
 
         let editorScope = 'selected';
+        let editorCharLimit = 0;
+        let vhEditorCharLimitTimer = null;
         let mergeScope = 'selected';
         let editorAllChunks = [];
+
+        function vhChunkMatchesCharLimit(chunk) {
+            if (!editorCharLimit) return true;
+            const len = String((chunk && chunk.text) || '').trim().length;
+            return len < editorCharLimit;
+        }
+
+        window.vhEditorCharLimitInput = function (value) {
+            const n = parseInt(value, 10);
+            editorCharLimit = (Number.isFinite(n) && n > 0) ? n : 0;
+            clearTimeout(vhEditorCharLimitTimer);
+            vhEditorCharLimitTimer = setTimeout(() => {
+                if (!editorAllChunks) return;
+                const chunks = filterEditorChunks(editorAllChunks);
+                updateEditorScopeInfo(editorAllChunks, chunks);
+                renderEditorChunks(editorAllChunks, chunks, true);
+            }, 250);
+        };
 
         function filterEditorChunks(chunks) {
             if (editorScope === 'all') return chunks;
@@ -2696,7 +2716,12 @@
             const done = visibleChunks.filter(c => c.status === 'done').length;
             const pct = visibleChunks.length
                 ? Math.round(done / visibleChunks.length * 100) : 0;
-            el.textContent = `当前范围：${visibleChunks.length} 个分段，已完成 ${done}（${pct}%）`;
+            let extra = '';
+            if (editorCharLimit) {
+                const hit = visibleChunks.filter(vhChunkMatchesCharLimit).length;
+                extra = `，字数<${editorCharLimit} 命中 ${hit} 段`;
+            }
+            el.textContent = `当前范围：${visibleChunks.length} 个分段，已完成 ${done}（${pct}%）${extra}`;
         }
 
         function populateEditorChapterOptions(allChunks) {
@@ -2909,15 +2934,17 @@
                 : '渲染中不能修改章节选择；可用上一章 / 下一章 / 定位章节查看';
         }
 
-        function vhUpdateEditorPageInfo(total) {
+        function vhUpdateEditorPageInfo(total, shownCount) {
             const info = document.getElementById('editor-page-info');
             const prev = document.getElementById('editor-prev');
             const next = document.getElementById('editor-next');
             const pages = editorPageGroups.length;
             const pageChunks = pages ? editorPageGroups[editorPage].chunks : [];
             if (info) {
+                const filteredText = (editorCharLimit && Number.isFinite(shownCount))
+                    ? `（字数<${editorCharLimit} 显示 ${shownCount} 段）` : '';
                 info.textContent = pages
-                    ? `第 ${editorPage + 1}/${pages} 章 · 本章 ${pageChunks.length} 段 · 总 ${total} 段`
+                    ? `第 ${editorPage + 1}/${pages} 章 · 本章 ${pageChunks.length} 段${filteredText} · 总 ${total} 段`
                     : '';
             }
             if (prev) prev.disabled = editorPage <= 0;
@@ -3606,8 +3633,9 @@
             if (!tab || tab.style.display === 'none') return;
             const active = document.activeElement;
             if (active && (active.id === 'editor-jump-chapter'
-                    || active.id === 'editor-chapter-scope')) {
-                return; // 正在选章节时不刷新，避免下拉被重置
+                    || active.id === 'editor-chapter-scope'
+                    || active.id === 'editor-char-limit')) {
+                return; // 正在选章节/字数筛选时不刷新，避免下拉被重置
             }
             if (active && active.closest && active.closest('#chunks-table-body')
                 && ['TEXTAREA', 'INPUT', 'SELECT'].includes(active.tagName)) {
@@ -3645,7 +3673,28 @@
             }
 
             editorFilteredChunks = chunks;
-            editorPageGroups = vhBuildEditorGroups(chunks);
+            let editorGroups = vhBuildEditorGroups(chunks);
+            const prevPageGroup = editorPageGroups[editorPage];
+            const currentChapter = prevPageGroup ? prevPageGroup.chapter : null;
+            if (editorCharLimit) {
+                editorGroups = editorGroups.filter(g => {
+                    let src = g.chunks;
+                    if (g.chapter != null && g.chapter === currentChapter &&
+                            editorDrafts.has(g.chapter)) {
+                        src = editorDrafts.get(g.chapter).chunks;
+                    }
+                    return src.some(vhChunkMatchesCharLimit);
+                });
+                if (!editorGroups.length) {
+                    editorPageGroups = [];
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">' +
+                        '没有字数小于 ' + editorCharLimit + ' 的分段</td></tr>';
+                    cachedChunks = [];
+                    vhUpdateEditorPageInfo(0, 0);
+                    return;
+                }
+            }
+            editorPageGroups = editorGroups;
             if (editorPage >= editorPageGroups.length) editorPage = editorPageGroups.length - 1;
             if (editorPage < 0) editorPage = 0;
             const pageGroup = editorPageGroups[editorPage];
@@ -3653,6 +3702,9 @@
             if (pageGroup.chapter != null) {
                 pageChunks = vhDraftFor(pageGroup.chapter, pageGroup.chunks).chunks;
             }
+            const displayChunks = editorCharLimit
+                ? pageChunks.filter(vhChunkMatchesCharLimit)
+                : pageChunks;
 
             const completed = chunks.filter(c => c.status === 'done').length;
             const total = chunks.length;
@@ -3671,11 +3723,17 @@
                 progressBar.title = `${percentage}% (${completed}/${total})`;
                 progressBar.innerText = '';
             }
-            vhUpdateEditorPageInfo(total);
+            vhUpdateEditorPageInfo(total, displayChunks.length);
+            if (!displayChunks.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted">' +
+                    '当前章节没有字数小于 ' + editorCharLimit + ' 的分段</td></tr>';
+                cachedChunks = [];
+                return;
+            }
 
             if (!forceFullRedraw && (isPlayingSequence || isAudioPlaying())) {
-                pageChunks.forEach(chunk => updateChunkRow(chunk));
-                cachedChunks = pageChunks;
+                displayChunks.forEach(chunk => updateChunkRow(chunk));
+                cachedChunks = displayChunks;
                 if (chunks.some(c => c.status === 'generating')) {
                     setTimeout(() => loadChunks(false), 2000);
                 }
@@ -3683,18 +3741,18 @@
             }
 
             const canIncrement = !forceFullRedraw &&
-                                cachedChunks.length === pageChunks.length &&
-                                tbody.children.length === pageChunks.length;
+                                cachedChunks.length === displayChunks.length &&
+                                tbody.children.length === displayChunks.length;
 
             if (canIncrement) {
-                pageChunks.forEach((chunk, i) => {
+                displayChunks.forEach((chunk, i) => {
                     const cached = cachedChunks[i];
                     if (!cached || cached.status !== chunk.status || cached.audio_path !== chunk.audio_path) {
                         updateChunkRow(chunk);
                     }
                 });
             } else {
-                tbody.innerHTML = pageChunks.map(chunk => {
+                tbody.innerHTML = displayChunks.map(chunk => {
                     const statusColor = chunk.status === 'done' ? 'success' :
                                       chunk.status === 'generating' ? 'warning' :
                                       chunk.status === 'error' ? 'danger' : 'secondary';
@@ -3762,7 +3820,7 @@
                     '.chunk-row[data-id="' + selectedChunkId + '"]');
                 if (selectedRow) selectedRow.classList.add('is-selected');
             }
-            cachedChunks = pageChunks;
+            cachedChunks = displayChunks;
             if (chunks.some(c => c.status === 'generating')) {
                 setTimeout(() => loadChunks(false), 2000);
             }
