@@ -1,4 +1,10 @@
 // --- Toast & Confirm utilities ---
+        function vhIsPlayInterrupt(err) {
+            const msg = String((err && err.message) || err || '');
+            return (err && err.name === 'AbortError') ||
+                /interrupted by a call to pause/i.test(msg);
+        }
+
         function showToast(message, type = 'info', duration = 4000) {
             const container = document.getElementById('toast-container');
             const bgClass = type === 'success' ? 'bg-success' :
@@ -1897,6 +1903,7 @@
                 : '/' + ref.replace(/^\/+/, '');
             audio.src = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
             audio.play().catch(e => {
+                if (vhIsPlayInterrupt(e)) return;
                 showToast('试听失败：' + (e.message || String(e)), 'error');
             });
         };
@@ -5417,7 +5424,10 @@
             if (!ref) { showToast('没有可试听的参考音频', 'warning'); return; }
             audio.src = (typeof vhRefAudioUrl === 'function' ? vhRefAudioUrl(ref) : '/' + ref) +
                 '?t=' + Date.now();
-            audio.play().catch(e => showToast('试听失败：' + e.message, 'error'));
+            audio.play().catch(e => {
+                if (vhIsPlayInterrupt(e)) return;
+                showToast('试听失败：' + e.message, 'error');
+            });
         };
 
         async function vhCompareLoadLoraAdapters() {
